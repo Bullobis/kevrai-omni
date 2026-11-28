@@ -394,6 +394,17 @@ def test_svd_does_not_require_prompt(tmp_path):
     p.validate()  # SVD is image-only; no prompt may be supplied.
 
 
+def test_capabilities_filters_to_downloaded_models():
+    cap = capabilities(["Wan-AI/Wan2.2-T2V-A14B-Diffusers"])
+    ids = [m["id"] for m in cap["models"]]
+    assert ids == ["Wan-AI/Wan2.2-T2V-A14B-Diffusers", "kevrai/preview-video"]
+    assert cap["model"] == "Wan-AI/Wan2.2-T2V-A14B-Diffusers"
+
+    empty = capabilities([])
+    assert [m["id"] for m in empty["models"]] == ["kevrai/preview-video"]
+    assert empty["model"] == "kevrai/preview-video"
+
+
 def test_video_models_declare_capabilities():
     cap = capabilities()
     for m in cap["models"]:

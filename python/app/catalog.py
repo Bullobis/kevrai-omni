@@ -117,6 +117,12 @@ class ModelEntry(BaseModel):
     engine: list[str] = Field(default_factory=list)
     license: str = ""
     trending: bool = False
+    owner: str = ""
+    # Announced-but-not-shipped entries (e.g. Sand.ai MAGI-2 480B): False means
+    # the catalog card must never render an active download button.
+    downloadable: bool | None = None
+    release_state: str = ""
+    availability_note: str = ""
     description: str = ""
     files: list[str] = Field(default_factory=list)
     size_bytes: int = 0

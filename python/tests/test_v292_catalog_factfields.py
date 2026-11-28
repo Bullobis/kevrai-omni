@@ -32,7 +32,7 @@ def _models():
     ("qwen3.8-max", 4556),
     ("dots3-note-preview", 537),
     ("minimax-m3", 796),
-    ("magi2-preview", 286),
+    ("magi2-preview", 307),
     ("minimax-music3-gguf", 55),
     ("krea-2-turbo", 58),
     ("hunyuanimage-3.0", 157),

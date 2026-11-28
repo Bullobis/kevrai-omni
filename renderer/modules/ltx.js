@@ -12,7 +12,6 @@ const $ = (s) => document.querySelector(s);
 
 let cap = null;
 let pollTimer = null;
-let catalogVideoModels = [];
 // R4 — initLtx 由 switchView 的 dataset.rendered 守门只调一次，但再加一层
 // 模块内 guard，防止未来误调用导致按钮事件监听器重复绑定。
 let ltxInited = false;
@@ -73,51 +72,10 @@ export async function initLtx() {
   startPolling();
 }
 
-async function mergeCatalogVideoModels() {
-  catalogVideoModels = [];
-  try {
-    const res = await api.models({ category: "video" });
-    const rows = (res && (res.models || res.items)) || (res?.body?.models || []);
-    rows.forEach((m) => {
-      const c = m.capability || {};
-      const tasks = c.tasks || [];
-      if (!tasks.includes("text-to-video") && !tasks.includes("image-to-video")) return;
-      const inputs = c.inputs || {};
-      // 表单目前只覆盖文本 + 图片；音频/视频必填的模型不能假装能跑。
-      const repo = m.repo || m.id;
-      if ((cap.models || []).some((x) => x.id === repo)) return;
-      const modes = [];
-      if (tasks.includes("text-to-video")) modes.push("t2v");
-      if (tasks.includes("image-to-video")) modes.push("i2v");
-      if (!modes.length) return;
-      const prompt = (c.controls || []).includes("prompt")
-        ? (inputs.text?.required ? "required" : "optional") : "none";
-      catalogVideoModels.push({
-        id: repo,
-        label: `${m.name || m.id} · 市场`,
-        modes,
-        fromMarket: true,
-        capability: {
-          prompt,
-          negative: (c.controls || []).includes("negative_prompt"),
-          image: inputs.image || null,
-          audio: inputs.audio || null,
-          video: inputs.video || null,
-          duration: c.duration || null,
-        },
-      });
-    });
-  } catch (_) { catalogVideoModels = []; }
-  if (catalogVideoModels.length && cap && Array.isArray(cap.models)) {
-    cap.models = cap.models.concat(catalogVideoModels);
-  }
-}
-
 async function loadCapabilities() {
   try {
     const r = await api.ltxCapabilities();
     cap = r?.body || r;
-    await mergeCatalogVideoModels();
     renderCapabilities();
   } catch (e) {
     setStatus(t("ltx.loadCapsFailed", { err: e.message || e }), "error");
@@ -133,13 +91,17 @@ function renderCapabilities() {
     engineBadge.textContent = t("ltx.engineNotInstalled");
     engineBadge.className = "ltx-badge warn";
   }
-  // Populate video models (LTX / Wan / HunyuanVideo / CogVideoX / Mochi / SVD / preview)
+  // Populate video models: the API already filters to downloaded models plus
+  // the built-in preview, so never inject market-only entries here.
   const modelSel = document.getElementById("ltx-model");
   if (modelSel) {
-    const models = cap.models || [{ id: "Lightricks/LTX-2.5", label: "LTX-2.5" }];
+    const models = (cap.models && cap.models.length)
+      ? cap.models
+      : [{ id: "kevrai/preview-video", label: "轻量预览（离线，非 AI）" }];
     modelSel.innerHTML = models.map((m) =>
-      `<option value="${m.id}">${m.label || m.id}</option>`).join("");
-    modelSel.value = "Lightricks/LTX-2.5";
+      `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label || m.id)}</option>`).join("");
+    const preferred = models.some((m) => m.id === cap.model) ? cap.model : models[0].id;
+    modelSel.value = preferred;
     applyModelCapability();
   }
   // Populate presets
@@ -331,7 +293,7 @@ async function generate(forceOverDuration = false) {
     return;
   }
   const params = collectParams();
-  params.model_id = document.getElementById("ltx-model")?.value || "Lightricks/LTX-2.5";
+  params.model_id = document.getElementById("ltx-model")?.value || (cap && cap.model) || "kevrai/preview-video";
   const modelCap = currentVideoCapability();
   if (modelCap?.prompt !== "none" && !params.prompt) {
     toast(t("ltx.needPrompt"), { kind: "error" });

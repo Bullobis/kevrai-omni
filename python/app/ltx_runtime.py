@@ -669,8 +669,14 @@ DURATION_HINTS: dict[str, dict[str, Any]] = {
 # Capabilities descriptor (served to the UI)
 # ---------------------------------------------------------------------------
 
-def capabilities() -> dict[str, Any]:
-    """Return a JSON-serializable descriptor of LTX-2.5 capabilities."""
+def capabilities(installed_ids: list[str] | None = None) -> dict[str, Any]:
+    """Return a JSON-serializable descriptor of video-generation capabilities.
+
+    ``installed_ids`` is the set of locally downloaded video model repos. When
+    provided, models that are not on disk are removed from the selector; the
+    built-in lightweight preview stays available because it ships with the app.
+    Passing ``None`` keeps the full catalog for tests/diagnostics.
+    """
     engine_ready = False
     engine_error = ""
     cuda = False
@@ -703,6 +709,11 @@ def capabilities() -> dict[str, Any]:
             {"id": "kevrai/preview-video", "label": "轻量预览（离线，非 AI）", "modes": ["t2v", "i2v"],
              "capability": {"prompt": "required", "negative": False, "image": {"required": False, "role": "first_frame"}}},
         ]
+    if installed_ids is not None:
+        allowed = {str(x) for x in installed_ids if x}
+        allowed.add("kevrai/preview-video")
+        models = [m for m in models if m["id"] in allowed]
+    default_model = models[0]["id"] if models else "kevrai/preview-video"
     for item in models:
         hint = DURATION_HINTS.get(item["id"])
         if hint:
@@ -714,7 +725,7 @@ def capabilities() -> dict[str, Any]:
                 "enforced": False,
             }
     return {
-        "model": "Lightricks/LTX-2.5",
+        "model": default_model,
         "models": models,
         "engine_ready": engine_ready,
         "engine_error": engine_error,

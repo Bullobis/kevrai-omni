@@ -2390,7 +2390,7 @@ function registerIpc() {
       mode: opts.mode || "t2v",
       prompt: opts.prompt,
       negative_prompt: String(opts.negative_prompt || "").slice(0, 2000),
-      model_id: "Lightricks/LTX-2.5",
+      model_id: String(opts.model_id || "kevrai/preview-video").slice(0, 512),
       preset: opts.preset || "balanced",
       width: parseInt(opts.width, 10) || 768,
       height: parseInt(opts.height, 10) || 432,

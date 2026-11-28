@@ -278,8 +278,12 @@ function renderCard(m) {
     : `<p class="card-desc">${descHtml}</p>`;
   const statsHtml = heatText ? `<span class="card-stats">${heatText}</span>` : "";
   const engineBtn = cardEngineButtonHtml(engineList);
-  const downloadBtn = `<button class="primary small install-btn" type="button" data-action="download-model"
-    aria-label="${t("market.downloadModelAria")}" title="${t("market.downloadModelHint")}">${t("market.downloadModel")}</button>`;
+  const downloaded = canDownloadModel(m);
+  const downloadBtn = downloaded
+    ? `<button class="primary small install-btn" type="button" data-action="download-model"
+    aria-label="${t("market.downloadModelAria")}" title="${t("market.downloadModelHint")}">${t("market.downloadModel")}</button>`
+    : `<button class="secondary small install-btn" type="button" disabled
+    title="${escapeHtml((m.availability && m.availability.note) || t("market.comingSoonHint"))}">${t("market.comingSoon")}</button>`;
 
   root.innerHTML = `
     <div class="card-head">
@@ -543,6 +547,23 @@ function engineIdsOf(item) {
   return raw.map((e) => (typeof e === "string" ? e : (e && e.id))).filter(Boolean);
 }
 
+/** Catalog entries may be announced before weights exist (e.g. MAGI-2 480B).
+ *  Availability.downloadable=false must not render a working download button. */
+export function canDownloadModel(item) {
+  if (!item) return false;
+  if (item.downloadable === false) return false;
+  if (item.availability && item.availability.downloadable === false) return false;
+  // Hub search results don't always carry the curated availability fields.
+  // Resolve the same id against the loaded catalog so a card can never offer a
+  // download for an entry the catalog marked as not downloadable.
+  const canonical = (state.models || []).find((m) => m && m.id === item.id);
+  if (canonical && canonical !== item) {
+    if (canonical.downloadable === false) return false;
+    if (canonical.availability && canonical.availability.downloadable === false) return false;
+  }
+  return Boolean(item.repo);
+}
+
 function engineRecord(id) {
   return (state.engines || []).find((e) => (e.id || e.engine_id) === id) || null;
 }
@@ -615,6 +636,10 @@ export async function installEngineForItem(item, opts = {}) {
 
 /** Download only weights, after verifying the selected runtime exists. */
 export async function downloadItem(item) {
+  if (!canDownloadModel(item)) {
+    toast((item && item.availability && item.availability.note) || t("market.comingSoonHint"), { kind: "warn" });
+    return;
+  }
   const engines = engineIdsOf(item);
   if (!engines.length) {
     toast(t("toast.engineNotSpecified"), { kind: "warn" });
@@ -1107,8 +1132,11 @@ function renderDetail(m, gguf) {
     ` : ""}
 
     <div class="detail-download-row">
-      <button class="primary" type="button" data-action="download-model">${t("market.downloadModel")}</button>
-      <span class="hint">${t("market.downloadModelHint")}</span>
+      ${canDownloadModel(m)
+        ? `<button class="primary" type="button" data-action="download-model">${t("market.downloadModel")}</button>
+      <span class="hint">${t("market.downloadModelHint")}</span>`
+        : `<button class="secondary" type="button" disabled>${t("market.comingSoon")}</button>
+      <span class="hint">${escapeHtml((m.availability && m.availability.note) || t("market.comingSoonHint"))}</span>`}
     </div>
 
     <h3 class="section">${t("market.requiredEngines")}</h3>

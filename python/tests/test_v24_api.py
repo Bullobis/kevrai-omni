@@ -148,7 +148,10 @@ def test_ltx_capabilities(client):
     r = client.get("/api/ltx/capabilities")
     assert r.status_code == 200
     cap = r.json()
-    assert cap["model"] == "Lightricks/LTX-2.5"
+    # Fresh data dir has no downloaded video model: only the built-in preview
+    # may be offered, never undownloaded market entries.
+    assert cap["model"] == "kevrai/preview-video"
+    assert [m["id"] for m in cap["models"]] == ["kevrai/preview-video"]
     assert "t2v" in [m["id"] for m in cap["modes"]]
     assert "balanced" in [p["id"] for p in cap["presets"]]
     assert "limits" in cap

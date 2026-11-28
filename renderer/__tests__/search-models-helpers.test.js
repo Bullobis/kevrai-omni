@@ -7,11 +7,12 @@ import { setupDom } from "./helpers/dom.js";
 
 let highlight;
 let categoryLabel;
+let canDownloadModel;
 
 beforeEach(async () => {
   setupDom("<div></div>");
   ({ highlight } = await import("../modules/search.js"));
-  ({ categoryLabel } = await import("../modules/models.js"));
+  ({ categoryLabel, canDownloadModel } = await import("../modules/models.js"));
 });
 
 // ── highlight ──────────────────────────────────────────────────────────────
@@ -85,4 +86,21 @@ test("first page drops duplicate hub:repo pairs but keeps the first", async () =
   ];
   assert.deepEqual(dedupeItems(items).map((m) => m.hub || m.id),
     ["hf", "modelscope", "curated-1"]);
+});
+
+// ── canDownloadModel ──────────────────────────────────────────────────────
+test("hub search result inherits the catalog's not-downloadable flag", async () => {
+  const { setState } = await import("../modules/state.js");
+  setState({
+    models: [{
+      id: "magi2-480b",
+      repo: "sand-ai/MAGI-2",
+      downloadable: false,
+      availability: { downloadable: false, note: "尚未开放" },
+    }],
+  });
+  // Hub search strips catalog-only fields; the card must still block download.
+  assert.equal(canDownloadModel({ id: "magi2-480b", repo: "sand-ai/MAGI-2" }), false);
+  assert.equal(canDownloadModel({ id: "other", repo: "org/other" }), true);
+  assert.equal(canDownloadModel({ id: "no-repo" }), false);
 });

@@ -3452,7 +3452,14 @@ def _ltx_manager(request: Request) -> LtxManager:
 
 @app.get("/api/ltx/capabilities")
 def ltx_capabilities(request: Request) -> dict[str, Any]:
-    cap = ltx_runtime.capabilities()
+    installed = [
+        str(e.get("repo") or "")
+        for e in load_local_registry(MODELS_DIR)
+        if str(e.get("category") or "") == "video"
+        and e.get("repo")
+        and Path(str(e.get("path") or "")).exists()
+    ]
+    cap = ltx_runtime.capabilities(installed)
     cap["outputs_dir"] = str(_ltx_manager(request).output_root)
     return cap
 
@@ -6121,12 +6128,28 @@ class BrainReq(BaseModel):
 
 @app.get("/api/agent/brain")
 def agent_brain(request: Request) -> dict[str, Any]:
-    """List selectable brain models and report the active backend."""
+    """List selectable brain models and report the active backend.
+
+    Only models actually present in the local registry are offered: the
+    selector must not advertise SmolLM2/Qwen3 repos that were never downloaded.
+    """
     from .llm_runtime import BRAIN_MODELS
 
     agent = _get_agent(request)
     kind, repo = agent.router.backend
-    options = [{"repo": r, "label": label} for r, label in BRAIN_MODELS.items()]
+    options: list[dict[str, str]] = []
+    for entry in load_local_registry(MODELS_DIR):
+        repo_id = str(entry.get("repo") or "")
+        if repo_id not in BRAIN_MODELS:
+            continue
+        path = Path(str(entry.get("path") or ""))
+        if not path.exists() or not (path / "config.json").is_file():
+            continue
+        options.append({
+            "repo": str(path),
+            "repo_id": repo_id,
+            "label": BRAIN_MODELS[repo_id],
+        })
     return {
         "backend": kind or "auto",
         "repo": repo,

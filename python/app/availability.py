@@ -273,6 +273,12 @@ def describe(model: Any) -> dict[str, Any]:
     else:
         status = "unsupported"
         reason = "当前版本还没有该引擎的加载适配器"
+    explicit_downloadable = _attr(model, "downloadable", None)
+    downloadable = (
+        bool(explicit_downloadable)
+        if explicit_downloadable is not None
+        else bool(str(_attr(model, "repo", "")).strip())
+    )
     return {
         "status": status,
         "category": category,
@@ -281,7 +287,9 @@ def describe(model: Any) -> dict[str, Any]:
         "external": external,
         "reason": reason,
         "conversion": None if external else _conversion_hint(engines, native),
-        "downloadable": bool(str(_attr(model, "repo", "")).strip()),
+        "downloadable": downloadable,
+        "release_state": str(_attr(model, "release_state", "") or ""),
+        "note": str(_attr(model, "availability_note", "") or ""),
     }
 
 

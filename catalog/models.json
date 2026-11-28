@@ -6243,16 +6243,18 @@
     {
       "id": "magi2-preview",
       "category": "video",
-      "name": "MAGI-2 Preview",
+      "name": "MAGI-2 Preview (114B)",
       "repo": "sand-ai/MAGI-2-preview",
       "gguf_repo": "",
-      "size_gb": 286,
-      "engine": [
-        "comfyui"
-      ],
+      "size_gb": 307,
+      "engine": [],
       "license": "Apache-2.0",
-      "trending": false,
-      "description": "Sand.ai MAGI-2 Preview（2026-08-03 开放权重）：自研 MagiMoE 算子的图/文生视频模型，与主流框架解耦较深，适合有自研能力团队。",
+      "trending": true,
+      "owner": "Sand.ai（三呆科技）",
+      "release_state": "external_only",
+      "downloadable": false,
+      "availability_note": "权重已开放，但官方只提供 8×Hopper 的 torchrun 推理，本应用暂无适配；可在 GitHub/HuggingFace 获取原始仓库。",
+      "description": "Sand.ai（三呆科技）2026-08 开放的 114B 总参 / 约 6B 激活音画同生视频模型，官方仓库约 307GB、需 8 张 Hopper，单次仅 10 秒；官方用 torchrun，自研算子，本应用暂无本地适配。",
       "sources": [
         "https://huggingface.co/sand-ai/MAGI-2-preview/",
         "https://hf-mirror.com/sand-ai/MAGI-2-preview/",
@@ -6260,11 +6262,11 @@
       ],
       "primary_url": "https://huggingface.co/sand-ai/MAGI-2-preview/",
       "hardware": {
-        "vram_gb": 320,
-        "min_vram_gb": 320,
-        "ram_gb": 512,
-        "disk_gb": 286,
-        "notes": "8×H100；官方仓库待确认"
+        "vram_gb": 640,
+        "min_vram_gb": 640,
+        "ram_gb": 1024,
+        "disk_gb": 307,
+        "notes": "官方要求 8×NVIDIA Hopper；权重约 307GB，72GB 单卡装不下"
       },
       "modality": {
         "generate": [
@@ -6274,7 +6276,10 @@
         "multimodal": false
       },
       "tags": [
-        "comfyui",
+        "Sand.ai",
+        "三呆科技",
+        "MAGI-2",
+        "MoE",
         "i2v",
         "t2v",
         "video",
@@ -6293,7 +6298,7 @@
             "required": true
           },
           "image": {
-            "required": true,
+            "required": false,
             "role": "reference",
             "max": 1
           }
@@ -6321,6 +6326,108 @@
           "unit": "seconds",
           "recommended_max": 10,
           "source": "MAGI-2 官方模型卡：仅支持 10 秒",
+          "confidence": "official",
+          "enforced": false
+        }
+      }
+    },
+    {
+      "id": "magi2-480b",
+      "category": "video",
+      "name": "MAGI-2 (480B 旗舰版)",
+      "repo": "sand-ai/MAGI-2",
+      "gguf_repo": "",
+      "size_gb": 1000,
+      "engine": [],
+      "license": "待公布（官方宣布即将开源）",
+      "trending": true,
+      "owner": "Sand.ai（三呆科技）",
+      "release_state": "coming_soon",
+      "downloadable": false,
+      "availability_note": "480B 旗舰权重尚未开放；当前仅 114B Preview 可下载，官方称将尽快开源。",
+      "description": "Sand.ai（三呆科技）2026-11-24 发布的 480B 总参 / 约 28B 激活 MoE 音画同生视频旗舰：原生 30 秒 1080p 25fps，支持最多 20 路图像/视频/音频参考、精确时间线与视频编辑；AA Video Arena v2.1 四任务平均 Elo 1150.3，较 114B Preview 提升 151.8。官方已在博客宣布将尽快开源 480B 权重，当前仓库与权重尚未发布。",
+      "sources": [
+        "https://sand.ai/blog/magi-2/",
+        "https://github.com/SandAI-org/MAGI-2-preview",
+        "https://huggingface.co/sand-ai/MAGI-2-preview"
+      ],
+      "primary_url": "https://sand.ai/blog/magi-2/",
+      "hardware": {
+        "vram_gb": 1024,
+        "min_vram_gb": 640,
+        "ram_gb": 1024,
+        "disk_gb": 1000,
+        "notes": "官方 Preview 为 8×NVIDIA Hopper；480B 旗舰按 480B 参数与 4T token 训练规模估算，FP8 权重约 480GB，72GB 单卡无法容纳，本机无 GPU 不尝试运行"
+      },
+      "modality": {
+        "generate": [
+          "video"
+        ],
+        "understand": [],
+        "multimodal": true,
+        "notes": "原生音画同步、多参考、时间线控制"
+      },
+      "tags": [
+        "Sand.ai",
+        "三呆科技",
+        "MAGI-2",
+        "480B",
+        "MoE",
+        "video",
+        "t2v",
+        "i2v",
+        "音画同步",
+        "视频生成",
+        "即将开源"
+      ],
+      "capability": {
+        "tasks": [
+          "text-to-video",
+          "image-to-video"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          },
+          "image": {
+            "required": false,
+            "role": "reference",
+            "max": 10
+          },
+          "video": {
+            "required": false,
+            "role": "reference",
+            "max": 5
+          },
+          "audio": {
+            "required": false,
+            "role": "reference",
+            "max": 5
+          }
+        },
+        "outputs": {
+          "video": {
+            "format": "mp4",
+            "audio": true
+          }
+        },
+        "controls": [
+          "prompt",
+          "image",
+          "video",
+          "audio",
+          "duration",
+          "resolution",
+          "fps",
+          "format",
+          "seed"
+        ],
+        "source": "sand.ai/blog/magi-2 + HuggingFace MAGI-2-preview model card",
+        "confidence": "official-blog",
+        "duration": {
+          "unit": "seconds",
+          "recommended_max": 30,
+          "source": "MAGI-2 官方博客：最长 30 秒 1080p 25fps",
           "confidence": "official",
           "enforced": false
         }

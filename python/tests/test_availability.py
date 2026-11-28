@@ -10,11 +10,28 @@ ROOT = Path(__file__).resolve().parents[2]
 MODELS = json.loads((ROOT / "catalog" / "models.json").read_text(encoding="utf-8"))["models"]
 
 
-def test_every_catalog_entry_is_downloadable():
+def test_every_catalog_entry_is_downloadable_unless_flagged():
     for m in MODELS:
         verdict = availability.describe(m)
-        assert verdict["downloadable"] is True, m["id"]
         assert verdict["status"] in {"native", "external", "unsupported"}
+        if m.get("downloadable") is False:
+            assert verdict["downloadable"] is False, m["id"]
+            assert verdict["release_state"] in {"coming_soon", "external_only"}, m["id"]
+            assert verdict["note"], m["id"]
+        else:
+            assert verdict["downloadable"] is True, m["id"]
+
+
+def test_magi2_480b_is_announced_but_not_downloadable():
+    entry = next(m for m in MODELS if m["id"] == "magi2-480b")
+    assert entry["repo"] == "sand-ai/MAGI-2"
+    assert entry["size_gb"] == 1000
+    assert entry["category"] == "video"
+    assert entry["owner"] == "Sand.ai（三呆科技）"
+    verdict = availability.describe(entry)
+    assert verdict["downloadable"] is False
+    assert verdict["release_state"] == "coming_soon"
+    assert "尚未开放" in verdict["note"]
 
 
 def test_gliner_is_claimed_through_its_own_adapter():

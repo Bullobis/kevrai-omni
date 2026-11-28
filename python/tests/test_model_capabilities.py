@@ -40,7 +40,7 @@ def test_capability_structure():
         assert cap.get("source"), m["id"]
         assert cap.get("confidence") in {
             "inferred", "official-pipeline", "official-readme",
-            "official-pipeline+standard-cfg", "curated-override",
+            "official-pipeline+standard-cfg", "curated-override", "official-blog",
         }, m["id"]
 
 
@@ -105,6 +105,7 @@ def test_video_duration_guidance_is_official_and_soft():
         "cogvideox-5b": 6,
         "svd-xt": 4,
         "magi2-preview": 10,
+        "magi2-480b": 30,
     }
     for model_id, seconds in expected.items():
         dur = m[model_id]["capability"].get("duration")

@@ -699,6 +699,8 @@ const api = {
       mode: opts.mode || "t2v",
       prompt: opts.prompt,
       negative_prompt: typeof opts.negative_prompt === "string" ? opts.negative_prompt.slice(0, 2000) : "",
+      model_id: typeof opts.model_id === "string"
+        ? opts.model_id.slice(0, 512) : "kevrai/preview-video",
       preset: opts.preset || "balanced",
       width: parseInt(opts.width, 10) || 768,
       height: parseInt(opts.height, 10) || 432,
