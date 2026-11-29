@@ -293,6 +293,23 @@ def map_category(
 _MNN_NAMESPACES = {"mnn", "taobao-mnn"}
 
 _GGUF_RE = re.compile(r"\.gguf$", re.I)
+_MMPROJ_RE = re.compile(r"(?:^|/)mm(?:proj|_projector)[-_.]", re.I)
+# GGUF is a container, not an engine. Text/vision LLMs use llama.cpp; diffusion
+# image/video GGUF files are consumed by ComfyUI's GGUF loader (or sd.cpp),
+# which is a different runtime from llama.cpp.
+_LLAMA_TEXT_CATEGORIES = frozenset({"llm", "embedding"})
+_DIFFUSION_GGUF_CATEGORIES = frozenset({"image", "video"})
+
+# Models whose official runtime is a custom PyTorch pipeline, not the generic
+# file-format inference below. sand-ai/MAGI-2-preview needs torchrun +
+# MagiAttention/MagiCompiler (8×Hopper); sand-ai/MAGI-1 officially supports
+# ComfyUI custom nodes.
+_OFFICIAL_ENGINE_OVERRIDES: dict[str, tuple[str, ...]] = {
+    "sand-ai/magi-2-preview": (),
+    "sand-ai/magi-2": (),
+    "sand-ai/magi-1": ("comfyui",),
+}
+
 _MNN_RE = re.compile(r"\.mnn$", re.I)
 _ONNX_RE = re.compile(r"\.onnx$", re.I)
 _SAFETENSORS_RE = re.compile(r"\.safetensors$", re.I)
@@ -346,8 +363,28 @@ def infer_engines(
 
     candidates: list[str] = []
 
+    override = _OFFICIAL_ENGINE_OVERRIDES.get(repo_l)
+    if override is not None:
+        known = known_engine_ids()
+        ordered = [e for e in override if e in known]
+        return ordered, (not ordered)
+
     if any(_GGUF_RE.search(p) for p in paths):
-        candidates += ["llama.cpp", "ollama"]
+        has_mmproj = any(_MMPROJ_RE.search(p) for p in paths)
+        if category in _DIFFUSION_GGUF_CATEGORIES:
+            # Diffusion GGUF (FLUX/Wan/...) is a ComfyUI/stable-diffusion.cpp
+            # artefact; never a llama.cpp chat model.
+            candidates.append("comfyui")
+        elif has_mmproj:
+            # An mmproj GGUF is the llama.cpp multimodal projector. Its
+            # presence is stronger evidence than the upstream category, which
+            # is often "other" when the repo card omits image-text-to-text.
+            # llama.cpp consumes image/audio/video *input*, not generation.
+            candidates.append("llama.cpp")
+        elif category in _LLAMA_TEXT_CATEGORIES or not category:
+            candidates += ["llama.cpp", "ollama"]
+        # Audio/TTS/3D GGUF without mmproj are model-specific or unsupported;
+        # never label them as llama.cpp just because the container is GGUF.
 
     if (any(_MNN_RE.search(p) for p in paths)
             or ns in _MNN_NAMESPACES

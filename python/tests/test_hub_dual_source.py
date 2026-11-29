@@ -180,6 +180,68 @@ def test_S08_engine_inference():
     assert "mnn" in mnn
 
 
+def test_S08b_gguf_respects_modality():
+    # FLUX/Wan GGUF are diffusion weights, not llama.cpp models.
+    image, _ = infer_engines(
+        ["flux1-dev-Q4_K_M.gguf"], repo="city96/FLUX.1-dev-gguf", category="image"
+    )
+    assert "llama.cpp" not in image and "ollama" not in image
+    assert "comfyui" in image
+    video, _ = infer_engines(
+        ["wan2.1-t2v-14b-Q4_K_M.gguf"], repo="city96/Wan2.1-T2V-14B-gguf",
+        category="video",
+    )
+    assert "llama.cpp" not in video and "comfyui" in video
+    # Audio-generation GGUF must not be presented as a chat engine.
+    audio, import_only = infer_engines(
+        ["model.gguf"], repo="a/audio-model", category="audio"
+    )
+    assert audio == [] and import_only is True
+    # Text/vision GGUF still use llama.cpp.
+    vision, _ = infer_engines(
+        ["model.gguf", "mmproj-model.gguf"], repo="a/vision", category="vision"
+    )
+    assert "llama.cpp" in vision
+    # A vision GGUF without its mmproj cannot process images; do not advertise it.
+    no_proj, import_only = infer_engines(
+        ["Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf"],
+        repo="a/vision-no-proj", category="vision",
+    )
+    assert no_proj == [] and import_only is True
+    audio_proj, _ = infer_engines(
+        ["Qwen3-ASR-1.7B-Q4_K_M.gguf", "mmproj-Qwen3-ASR-f16.gguf"],
+        repo="ggml-org/Qwen3-ASR-1.7B-GGUF", category="audio",
+    )
+    assert audio_proj == ["llama.cpp"]
+    # Upstream may leave category at "other" when the repo card omits
+    # image-text-to-text; the mmproj still proves llama.cpp multimodal.
+    unlabelled, _ = infer_engines(
+        ["Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf", "mmproj-Qwen2.5-VL-f16.gguf"],
+        repo="ggml-org/Qwen2.5-VL-7B-Instruct-GGUF", category="other",
+    )
+    assert unlabelled == ["llama.cpp"]
+    # MNN VL models package the vision tower as visual.mnn, not mmproj.
+    mnn, _ = infer_engines(
+        ["llm.mnn", "llm.mnn.weight", "visual.mnn", "visual.mnn.weight",
+         "config.json", "llm_config.json"],
+        repo="taobao-mnn/Qwen2.5-VL-3B-Instruct-MNN", category="vision",
+    )
+    assert "mnn" in mnn and "llama.cpp" not in mnn
+
+
+def test_S08c_magi_official_runtime_overrides():
+    preview, only = infer_engines(
+        ["preview/model-00001-of-00056.safetensors"],
+        repo="sand-ai/MAGI-2-preview", category="video",
+    )
+    assert preview == [] and only is True
+    magi1, _ = infer_engines(
+        ["ckpt/magi/24B_base/inference_weight/model-00001-of-00006.safetensors"],
+        repo="sand-ai/MAGI-1", category="video",
+    )
+    assert magi1 == ["comfyui"]
+
+
 async def test_S09_files_and_layout(fake_hub):
     reg = _registry(fake_hub)
     listing = await reg.files(HUB_MODELSCOPE, "Qwen/Qwen2.5-7B-Instruct")
