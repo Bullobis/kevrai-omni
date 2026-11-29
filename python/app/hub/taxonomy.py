@@ -143,8 +143,12 @@ def canonical_license(raw: Any, tags: Sequence[str] | None = None) -> str:
 _HF_PIPELINE_MAP: dict[str, str] = {
     "text-generation": "llm",
     "text2text-generation": "llm",
+    "conversational": "llm",
     "question-answering": "llm",
     "fill-mask": "llm",
+    "feature-extraction": "embedding",
+    "sentence-similarity": "embedding",
+    "text-embedding": "embedding",
     "text-to-speech": "tts",
     "text-to-audio": "tts",
     "automatic-speech-recognition": "audio",
@@ -429,16 +433,23 @@ def list_stage_engines(
     Only a signal strong enough to be safe without the file listing is used:
     a text/embedding model tagged ``gguf`` belongs to llama.cpp; an image/video
     model tagged ``gguf`` is a diffusion GGUF, which belongs to ComfyUI rather
-    than llama.cpp. Everything else stays unlabelled until the detail view can
-    inspect the actual files.
+    than llama.cpp. A missing pipeline tag is resolved from task tags first.
+    Everything else stays unlabelled until the detail view can inspect the
+    actual files.
     """
     ts = {str(t or "").strip().lower() for t in (tags or [])}
-    if category in _LLAMA_TEXT_CATEGORIES and "gguf" in ts:
+    stage_category = category
+    if stage_category not in _LLAMA_TEXT_CATEGORIES | _DIFFUSION_GGUF_CATEGORIES:
+        # `pipeline_tag` is often absent on community GGUF repos (e.g.
+        # TheDrummer/Magidonia). Resolve the modality from its task tags first,
+        # instead of treating every such repo as an unknown `other`.
+        stage_category = map_category(tags=tags, fallback="other")
+    if stage_category in _LLAMA_TEXT_CATEGORIES and "gguf" in ts:
         engines = ["llama.cpp"]
         if "ollama" in known_engine_ids():
             engines.append("ollama")
         return engines, False
-    if category in _DIFFUSION_GGUF_CATEGORIES and "gguf" in ts:
+    if stage_category in _DIFFUSION_GGUF_CATEGORIES and "gguf" in ts:
         engines = ["comfyui"]
         if "comfyui" in known_engine_ids():
             return engines, False

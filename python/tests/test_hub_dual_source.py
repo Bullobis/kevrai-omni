@@ -241,6 +241,16 @@ def test_S08b_gguf_respects_modality():
     assert row_llm[:1] == ["llama.cpp"]
     row_embed, _ = list_stage_engines("embedding", ["gguf"], "nomic-ai/nomic-embed")
     assert row_embed[:1] == ["llama.cpp"]
+    # Community GGUF repos often omit pipeline_tag; resolve from task tags.
+    row_other_llm, _ = list_stage_engines(
+        "other", ["gguf", "conversational"], "TheDrummer/Magidonia-24B-v4.3-GGUF"
+    )
+    assert row_other_llm[:1] == ["llama.cpp"]
+    row_other_image, _ = list_stage_engines(
+        "other", ["gguf", "text-to-image"], "city96/FLUX.1-dev-gguf"
+    )
+    assert row_other_image == ["comfyui"]
+    assert map_category(tags=["conversational"]) == "llm"
     assert map_category(pipeline_tag="text-to-image-synthesis") == "image"
     assert map_category(pipeline_tag="text-to-video-synthesis") == "video"
 
