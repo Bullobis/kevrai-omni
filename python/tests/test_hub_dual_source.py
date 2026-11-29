@@ -234,6 +234,13 @@ def test_S08b_gguf_respects_modality():
         "image", ["gguf", "text-to-image-synthesis"], "city96/FLUX.1-dev-gguf"
     )
     assert row_image == ["comfyui"]
+    # A text/embedding GGUF is safe to label before the file listing too.
+    row_llm, _ = list_stage_engines(
+        "llm", ["gguf", "text-generation"], "bartowski/TheDrummer_Magidonia-24B-v4.3-GGUF"
+    )
+    assert row_llm[:1] == ["llama.cpp"]
+    row_embed, _ = list_stage_engines("embedding", ["gguf"], "nomic-ai/nomic-embed")
+    assert row_embed[:1] == ["llama.cpp"]
     assert map_category(pipeline_tag="text-to-image-synthesis") == "image"
     assert map_category(pipeline_tag="text-to-video-synthesis") == "video"
 

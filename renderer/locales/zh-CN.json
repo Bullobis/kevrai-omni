@@ -158,7 +158,7 @@
     "minVram": "最低 {n}GB",
     "mnnEngineHint": "⬢ 该模型支持 MNN 引擎（端侧更快）：可到「MNN 引擎」页下载官方预转换版本，或用 llama.cpp 加载 GGUF —— 两种引擎由你选择。",
     "requiredEngines": "所需引擎",
-    "engineUnassigned": "该模型未指派引擎，请联系上游维护者。",
+    "engineUnassigned": "本应用暂无适配运行时。",
     "edgeAccel": "端侧加速",
     "importLocalCopy": "导入本地副本",
     "importLocalHint": "将已有的 GGUF / safetensors 文件导入到本地库。",

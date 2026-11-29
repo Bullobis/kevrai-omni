@@ -278,6 +278,9 @@ function renderCard(m) {
     : `<p class="card-desc">${descHtml}</p>`;
   const statsHtml = heatText ? `<span class="card-stats">${heatText}</span>` : "";
   const engineBtn = cardEngineButtonHtml(engineList);
+  const enginePill = engineList.length
+    ? `<span class="pill engine" title="${escapeHtml(engineList.join(" / "))}">${escapeHtml(t("market.engineChip", { name: engineList.join(" / ") }))}</span>`
+    : "";
   const downloaded = canDownloadModel(m);
   const downloadBtn = downloaded
     ? `<button class="primary small install-btn" type="button" data-action="download-model"
@@ -297,6 +300,7 @@ function renderCard(m) {
           ${hubBadge}
           ${typePill}
           ${capTask}
+          ${enginePill}
           ${licensePill}
         </div>
       </div>

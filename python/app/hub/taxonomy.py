@@ -427,11 +427,17 @@ def list_stage_engines(
     """Best-effort engine label for search results that carry no file list.
 
     Only a signal strong enough to be safe without the file listing is used:
-    an image/video model tagged ``gguf`` is a diffusion GGUF, which belongs to
-    ComfyUI rather than llama.cpp. Everything else stays unlabelled until the
-    detail view can inspect the actual files.
+    a text/embedding model tagged ``gguf`` belongs to llama.cpp; an image/video
+    model tagged ``gguf`` is a diffusion GGUF, which belongs to ComfyUI rather
+    than llama.cpp. Everything else stays unlabelled until the detail view can
+    inspect the actual files.
     """
     ts = {str(t or "").strip().lower() for t in (tags or [])}
+    if category in _LLAMA_TEXT_CATEGORIES and "gguf" in ts:
+        engines = ["llama.cpp"]
+        if "ollama" in known_engine_ids():
+            engines.append("ollama")
+        return engines, False
     if category in _DIFFUSION_GGUF_CATEGORIES and "gguf" in ts:
         engines = ["comfyui"]
         if "comfyui" in known_engine_ids():

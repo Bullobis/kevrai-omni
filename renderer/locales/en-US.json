@@ -158,7 +158,7 @@
     "minVram": "min {n}GB",
     "mnnEngineHint": "⬢ This model supports the MNN engine (faster on-device): download the pre-converted build from the MNN page, or load the GGUF with llama.cpp — your choice.",
     "requiredEngines": "Required engines",
-    "engineUnassigned": "No engine assigned to this model — please contact the upstream maintainer.",
+    "engineUnassigned": "No compatible runtime in this app yet.",
     "edgeAccel": "On-device accel",
     "importLocalCopy": "Import local copy",
     "importLocalHint": "Import an existing GGUF / safetensors file into your local library.",
