@@ -425,6 +425,19 @@ def infer_engines(
     return ordered, (not ordered)
 
 
+def _has_gguf_tag(tags: Sequence[str] | None) -> bool:
+    """True for both plain ``gguf`` and namespaced tags like ``library:gguf``.
+
+    ModelScope's OpenAPI returns tags as ``library:gguf`` / ``custom_tag:gguf``,
+    while Hugging Face uses a bare ``gguf``; both mean the same container.
+    """
+    for tag in tags or []:
+        value = str(tag or "").strip().lower()
+        if value == "gguf" or value.rsplit(":", 1)[-1] == "gguf":
+            return True
+    return False
+
+
 def list_stage_engines(
     category: str, tags: Sequence[str] | None, repo: str = ""
 ) -> tuple[list[str], bool]:
@@ -437,19 +450,19 @@ def list_stage_engines(
     Everything else stays unlabelled until the detail view can inspect the
     actual files.
     """
-    ts = {str(t or "").strip().lower() for t in (tags or [])}
+    has_gguf = _has_gguf_tag(tags)
     stage_category = category
     if stage_category not in _LLAMA_TEXT_CATEGORIES | _DIFFUSION_GGUF_CATEGORIES:
         # `pipeline_tag` is often absent on community GGUF repos (e.g.
         # TheDrummer/Magidonia). Resolve the modality from its task tags first,
         # instead of treating every such repo as an unknown `other`.
         stage_category = map_category(tags=tags, fallback="other")
-    if stage_category in _LLAMA_TEXT_CATEGORIES and "gguf" in ts:
+    if stage_category in _LLAMA_TEXT_CATEGORIES and has_gguf:
         engines = ["llama.cpp"]
         if "ollama" in known_engine_ids():
             engines.append("ollama")
         return engines, False
-    if stage_category in _DIFFUSION_GGUF_CATEGORIES and "gguf" in ts:
+    if stage_category in _DIFFUSION_GGUF_CATEGORIES and has_gguf:
         engines = ["comfyui"]
         if "comfyui" in known_engine_ids():
             return engines, False

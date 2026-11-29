@@ -36,6 +36,7 @@ from app.hub.base import (  # noqa: E402
 )
 from app.hub.curated import CuratedAdapter  # noqa: E402
 from app.hub.hf import HuggingFaceAdapter  # noqa: E402
+from app.hub.gguf_meta import parse_metadata_prefix, stage_engine_from_metadata  # noqa: E402
 from app.hub.modelscope import ModelScopeAdapter  # noqa: E402
 from app.hub.net import (  # noqa: E402
     CircuitBreaker,
@@ -253,6 +254,29 @@ def test_S08b_gguf_respects_modality():
     assert map_category(tags=["conversational"]) == "llm"
     assert map_category(pipeline_tag="text-to-image-synthesis") == "image"
     assert map_category(pipeline_tag="text-to-video-synthesis") == "video"
+
+
+def test_S08d_gguf_header_engine_and_namespaced_tag():
+    import struct
+
+    def header(arch: str) -> bytes:
+        value = arch.encode()
+        kv = (
+            struct.pack("<Q", len("general.architecture"))
+            + b"general.architecture"
+            + struct.pack("<I", 8)
+            + struct.pack("<Q", len(value)) + value
+        )
+        return b"GGUF" + struct.pack("<IQQ", 3, 0, 1) + kv
+
+    assert stage_engine_from_metadata(parse_metadata_prefix(header("llama"))) == "llama.cpp"
+    assert stage_engine_from_metadata(parse_metadata_prefix(header("flux"))) == "comfyui"
+    assert stage_engine_from_metadata(parse_metadata_prefix(header("clip"))) == ""
+    # A cut-off prefix must not raise; incomplete metadata is discarded.
+    assert parse_metadata_prefix(header("llama")[:-5]) == {}
+    # ModelScope namespaces tags (`library:gguf`); they must count as GGUF.
+    tagged, _ = list_stage_engines("llm", ["library:gguf"], "TheDrummer/Anything-GGUF")
+    assert tagged[:1] == ["llama.cpp"]
 
 
 def test_S08c_magi_official_runtime_overrides():

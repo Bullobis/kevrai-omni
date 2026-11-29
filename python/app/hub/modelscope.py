@@ -70,6 +70,7 @@ from .net import (
     request_with_retry,
     timeout_for,
 )
+from .gguf_meta import parse_metadata_prefix, stage_engine_from_metadata
 from .taxonomy import (
     build_tags,
     canonical_license,
@@ -99,6 +100,12 @@ _OPENAPI_SORT: dict[str, str] = {
 
 # Namespaces whose repos are pre-converted MNN bundles (mnn_catalog:26).
 _MNN_NAMESPACES = frozenset({"mnn", "taobao-mnn"})
+
+# At most four ambiguous GGUF rows per search page get a 64 KiB header probe.
+# The cap keeps an unbounded "gguf" query from turning into 30 extra requests;
+# results beyond it stay honestly unlabelled and are re-probed on their page.
+_STAGE_GGUF_PROBES = 4
+_RANGE_PREFIX_BYTES = 64 * 1024
 
 log = logging.getLogger("kevrai.hub.modelscope")
 
@@ -206,6 +213,78 @@ class ModelScopeAdapter(SourceAdapter):
                 bucket=self._bucket,
                 sleep=self._sleep,
             )
+
+    async def _inspect_gguf_stage_engine(
+        self, repo: str, revision: str = "master"
+    ) -> str:
+        """Read the GGUF header prefix for a repo whose task metadata is empty.
+
+        Only the first 64 KiB of one GGUF file is streamed, and only after a
+        separate file listing identifies a real ``.gguf`` path. A server that
+        ignores ``Range`` is still capped client-side, so this can never turn
+        into a multi-gigabyte download.
+        """
+        key = f"ms:gguf-engine:{repo}:{revision or 'master'}"
+        cached = self._cache.get(key)
+        if cached is not None:
+            return str(cached)
+        try:
+            files = await self.files(repo, revision)
+        except Exception as exc:  # noqa: BLE001 — optional enrichment
+            log.debug("modelscope file list failed for %s: %s", repo, exc)
+            self._cache.set(key, "", ttl=300.0)
+            return ""
+        skip_markers = (
+            "imatrix", "mmproj", "lora", "adapter", "vae", "clip",
+            "text_encoder", "tokenizer", "embedding",
+        )
+        candidates = [
+            f for f in files
+            if str(f.path or "").lower().endswith(".gguf")
+            and not any(marker in str(f.path or "").lower() for marker in skip_markers)
+        ]
+        if not candidates:
+            self._cache.set(key, "", ttl=1800.0)
+            return ""
+        # Prefer a complete file over a split part; smaller complete files keep
+        # the Range probe cheap. Metadata is identical across quants, but some
+        # repos also ship non-model .gguf files, so a failed parse tries the
+        # next candidate before giving up.
+        candidates.sort(key=lambda f: (
+            1 if "-00001-of-" in f.path.lower() else 0,
+            int(f.size or 0),
+        ))
+        client = self._client_or_new()
+        engine = ""
+        for candidate in candidates[:3]:
+            url = self.resolve_url(repo, candidate.path, revision)
+            try:
+                async with self._sem:
+                    self.requests_made += 1
+                    async with client.stream(
+                        "GET", url,
+                        headers={**self.auth_headers(), "Range": f"bytes=0-{_RANGE_PREFIX_BYTES - 1}"},
+                        timeout=timeout_for("files"),
+                        follow_redirects=True,
+                    ) as resp:
+                        if resp.status_code not in (200, 206):
+                            continue
+                        chunks: list[bytes] = []
+                        total = 0
+                        async for chunk in resp.aiter_bytes():
+                            chunks.append(chunk)
+                            total += len(chunk)
+                            if total >= _RANGE_PREFIX_BYTES:
+                                break
+                        metadata = parse_metadata_prefix(b"".join(chunks))
+                        engine = stage_engine_from_metadata(metadata)
+                        if engine:
+                            break
+            except Exception as exc:  # noqa: BLE001 — optional enrichment
+                log.debug("modelscope gguf header probe failed for %s: %s", repo, exc)
+                continue
+        self._cache.set(key, engine, ttl=1800.0 if engine else 300.0)
+        return engine
 
     @staticmethod
     def _unwrap(payload: Any) -> tuple[Any, str]:
@@ -526,10 +605,36 @@ class ModelScopeAdapter(SourceAdapter):
 
         total = as_int(pick(data, "total_count", "totalCount", default=0), 0) or None
         items: list[RemoteModel] = []
+        probes = 0
         for raw in raw_models:
             model = self._normalize_openapi(raw)
             if model is None:
                 continue
+            # ModelScope's task object is sometimes present but empty (verified
+            # live on TheDrummer/Magidonia: Tasks=[{Name:"", ...}], tags=[gguf]).
+            # For those only, inspect the GGUF header rather than guessing from
+            # the repo name or file size.
+            if (
+                probes < _STAGE_GGUF_PROBES
+                and model.category in ("other", "llm", "embedding")
+                and not model.engine
+                and any(
+                    str(t).strip().lower() == "gguf"
+                    or str(t).strip().lower().endswith(":gguf")
+                    for t in (model.tags or [])
+                )
+            ):
+                probes += 1
+                engine = await self._inspect_gguf_stage_engine(model.repo, model.revision)
+                if engine == "llama.cpp":
+                    stage_engines, _ = list_stage_engines("llm", ["gguf"], model.repo)
+                    model.engine = stage_engines or ["llama.cpp"]
+                    model.import_only = False
+                    model.engine_confidence = "medium"
+                elif engine == "comfyui":
+                    model.engine = ["comfyui"]
+                    model.import_only = False
+                    model.engine_confidence = "medium"
             if spec.category and model.category != spec.category:
                 continue
             if spec.engine and spec.engine not in model.engine:
@@ -591,7 +696,18 @@ class ModelScopeAdapter(SourceAdapter):
                     merged.append(e)
             model.engine = merged
             model.import_only = False
-        model.engine_confidence = "high"
+        if model.category == "other" and not model.engine:
+            engine = await self._inspect_gguf_stage_engine(repo, model.revision)
+            if engine == "llama.cpp":
+                stage_engines, _ = list_stage_engines("llm", ["gguf"], repo)
+                model.engine = stage_engines or ["llama.cpp"]
+                model.import_only = False
+                model.engine_confidence = "medium"
+            elif engine == "comfyui":
+                model.engine = ["comfyui"]
+                model.import_only = False
+                model.engine_confidence = "medium"
+        model.engine_confidence = "high" if backend_engines else model.engine_confidence
         self._cache.set(key, model, ttl=600.0)
         return model
 
