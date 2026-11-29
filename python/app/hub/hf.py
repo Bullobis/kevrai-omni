@@ -64,6 +64,7 @@ from .taxonomy import (
     build_tags,
     canonical_license,
     infer_engines,
+    list_stage_engines,
     map_category,
     size_gb_from_bytes,
     trending_from,
@@ -273,6 +274,8 @@ class HuggingFaceAdapter(SourceAdapter):
         # List stage: no file listing, so engines are a low-confidence guess
         # driven by the tag vocabulary (e.g. "gguf" / "safetensors").
         engines, import_only = infer_engines([], repo=repo, category=category)
+        if not engines:
+            engines, import_only = list_stage_engines(category, tags, repo)
 
         # v2.9.0 — `author` is a real value only when the request carried
         # `full=true` (verified live: plain `/api/models` returns `null`).

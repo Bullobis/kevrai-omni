@@ -180,9 +180,12 @@ _MS_DOMAIN_MAP: dict[str, str] = {
 _MS_TASK_MAP: dict[str, str] = {
     "image-text-to-text": "vision",
     "text-to-image": "image",
+    "text-to-image-synthesis": "image",
     "image-to-image": "image",
     "text-to-video": "video",
+    "text-to-video-synthesis": "video",
     "image-to-video": "video",
+    "image-to-video-synthesis": "video",
     "text-to-speech": "tts",
     "text-to-audio": "tts",
     "automatic-speech-recognition": "audio",
@@ -418,6 +421,24 @@ def infer_engines(
     return ordered, (not ordered)
 
 
+def list_stage_engines(
+    category: str, tags: Sequence[str] | None, repo: str = ""
+) -> tuple[list[str], bool]:
+    """Best-effort engine label for search results that carry no file list.
+
+    Only a signal strong enough to be safe without the file listing is used:
+    an image/video model tagged ``gguf`` is a diffusion GGUF, which belongs to
+    ComfyUI rather than llama.cpp. Everything else stays unlabelled until the
+    detail view can inspect the actual files.
+    """
+    ts = {str(t or "").strip().lower() for t in (tags or [])}
+    if category in _DIFFUSION_GGUF_CATEGORIES and "gguf" in ts:
+        engines = ["comfyui"]
+        if "comfyui" in known_engine_ids():
+            return engines, False
+    return [], True
+
+
 def infer_engines_from_names(
     files: Iterable[Any],
     *,
@@ -494,6 +515,7 @@ __all__ = [
     "infer_engines",
     "infer_engines_from_names",
     "known_engine_ids",
+    "list_stage_engines",
     "map_category",
     "reset_engine_ids_cache",
     "size_gb_from_bytes",

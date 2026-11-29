@@ -74,6 +74,7 @@ from .taxonomy import (
     build_tags,
     canonical_license,
     infer_engines,
+    list_stage_engines,
     map_category,
     size_gb_from_bytes,
     trending_from,
@@ -277,9 +278,10 @@ class ModelScopeAdapter(SourceAdapter):
                 task_name = str(first or "")
         domain = pick(obj, "Domain", "domain", default=None)
 
+        raw_tags = as_str_list(pick(obj, "Tags", "tags", default=[]), limit=32)
         category = map_category(
             pipeline_tag=task_name, tasks=tasks, domain=domain,
-            tags=as_str_list(pick(obj, "Tags", "tags", default=[]), limit=32),
+            tags=raw_tags,
         )
         downloads = as_int(pick(obj, "Downloads", "downloads", default=0), 0)
         likes = as_int(pick(obj, "Stars", "stars", default=0), 0)
@@ -312,6 +314,8 @@ class ModelScopeAdapter(SourceAdapter):
         ns_lower = namespace.lower()
         is_mnn = ns_lower in _MNN_NAMESPACES or name.lower().endswith("-mnn")
         engines, import_only = infer_engines([], repo=repo, category=category)
+        if not engines:
+            engines, import_only = list_stage_engines(category, raw_tags, repo)
         if is_mnn and "mnn" not in engines:
             engines = ["mnn"] + engines
             import_only = False
@@ -413,6 +417,8 @@ class ModelScopeAdapter(SourceAdapter):
         ]
         library = libraries[0] if libraries else ""
         engines, import_only = infer_engines([], repo=repo, category=category)
+        if not engines and tags:
+            engines, import_only = list_stage_engines(category, tags, repo)
         if namespace.lower() in _MNN_NAMESPACES and "mnn" not in engines:
             engines = ["mnn"] + engines
             import_only = False

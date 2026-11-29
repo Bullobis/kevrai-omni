@@ -53,6 +53,7 @@ from app.hub.registry import (  # noqa: E402
 from app.hub.taxonomy import (  # noqa: E402
     canonical_license,
     infer_engines,
+    list_stage_engines,
     known_engine_ids,
     map_category,
     size_gb_from_bytes,
@@ -227,6 +228,14 @@ def test_S08b_gguf_respects_modality():
         repo="taobao-mnn/Qwen2.5-VL-3B-Instruct-MNN", category="vision",
     )
     assert "mnn" in mnn and "llama.cpp" not in mnn
+    # Search rows carry tags but no file list; a diffusion GGUF is still
+    # clearly ComfyUI, never llama.cpp.
+    row_image, _ = list_stage_engines(
+        "image", ["gguf", "text-to-image-synthesis"], "city96/FLUX.1-dev-gguf"
+    )
+    assert row_image == ["comfyui"]
+    assert map_category(pipeline_tag="text-to-image-synthesis") == "image"
+    assert map_category(pipeline_tag="text-to-video-synthesis") == "video"
 
 
 def test_S08c_magi_official_runtime_overrides():
