@@ -408,7 +408,7 @@
       "id": "ollama",
       "name": "Ollama",
       "category": "llm",
-      "description": "ollama/ollama — 一键本地 LLM 运行器（GGUF，自带模型库）。",
+      "description": "ollama/ollama — 本地 LLM 服务与管理器，推理内核为 llama.cpp/ggml（配套模型库、REST API 与模型生命周期管理）。",
       "github": "ollama/ollama",
       "install": "binary",
       "license": "MIT",

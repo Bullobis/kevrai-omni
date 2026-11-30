@@ -177,7 +177,8 @@ async def test_S07_hf_detail(fake_hub):
 
 def test_S08_engine_inference():
     gguf, only = infer_engines(["model.gguf"], repo="a/b", category="llm")
-    assert "llama.cpp" in gguf and only is False
+    # Ollama is a service layer over llama.cpp, never a second kernel pill.
+    assert gguf == ["llama.cpp"] and only is False
     mnn, _ = infer_engines(["model.mnn"], repo="a/b")
     assert "mnn" in mnn
 
@@ -239,14 +240,14 @@ def test_S08b_gguf_respects_modality():
     row_llm, _ = list_stage_engines(
         "llm", ["gguf", "text-generation"], "bartowski/TheDrummer_Magidonia-24B-v4.3-GGUF"
     )
-    assert row_llm[:1] == ["llama.cpp"]
+    assert row_llm == ["llama.cpp"]
     row_embed, _ = list_stage_engines("embedding", ["gguf"], "nomic-ai/nomic-embed")
     assert row_embed[:1] == ["llama.cpp"]
     # Community GGUF repos often omit pipeline_tag; resolve from task tags.
     row_other_llm, _ = list_stage_engines(
         "other", ["gguf", "conversational"], "TheDrummer/Magidonia-24B-v4.3-GGUF"
     )
-    assert row_other_llm[:1] == ["llama.cpp"]
+    assert row_other_llm == ["llama.cpp"]
     row_other_image, _ = list_stage_engines(
         "other", ["gguf", "text-to-image"], "city96/FLUX.1-dev-gguf"
     )
@@ -276,7 +277,7 @@ def test_S08d_gguf_header_engine_and_namespaced_tag():
     assert parse_metadata_prefix(header("llama")[:-5]) == {}
     # ModelScope namespaces tags (`library:gguf`); they must count as GGUF.
     tagged, _ = list_stage_engines("llm", ["library:gguf"], "TheDrummer/Anything-GGUF")
-    assert tagged[:1] == ["llama.cpp"]
+    assert tagged == ["llama.cpp"]
 
 
 def test_S08c_magi_official_runtime_overrides():

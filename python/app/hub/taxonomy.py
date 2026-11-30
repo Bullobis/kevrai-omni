@@ -389,7 +389,11 @@ def infer_engines(
             # llama.cpp consumes image/audio/video *input*, not generation.
             candidates.append("llama.cpp")
         elif category in _LLAMA_TEXT_CATEGORIES or not category:
-            candidates += ["llama.cpp", "ollama"]
+            # Ollama is a manager around llama.cpp (its runner is the same
+            # ggml/llama.cpp code, with its own Go runner for a handful of
+            # architectures), not a second inference kernel. Listing it as a
+            # peer engine on a model card would misstate the runtime.
+            candidates.append("llama.cpp")
         # Audio/TTS/3D GGUF without mmproj are model-specific or unsupported;
         # never label them as llama.cpp just because the container is GGUF.
 
@@ -458,10 +462,9 @@ def list_stage_engines(
         # instead of treating every such repo as an unknown `other`.
         stage_category = map_category(tags=tags, fallback="other")
     if stage_category in _LLAMA_TEXT_CATEGORIES and has_gguf:
-        engines = ["llama.cpp"]
-        if "ollama" in known_engine_ids():
-            engines.append("ollama")
-        return engines, False
+        # Ollama runs GGUF through llama.cpp; it is a service wrapper, not a
+        # second engine, so it is not listed as an alternative here.
+        return ["llama.cpp"], False
     if stage_category in _DIFFUSION_GGUF_CATEGORIES and has_gguf:
         engines = ["comfyui"]
         if "comfyui" in known_engine_ids():

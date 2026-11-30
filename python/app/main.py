@@ -2825,8 +2825,8 @@ def convert_capabilities() -> dict[str, Any]:
             {
                 "kind": KIND_HF_TO_GGUF,
                 "from": ["huggingface safetensors / pytorch 原始权重目录"],
-                "to": "*.gguf（llama.cpp / ollama 可直接加载）",
-                "target_engine": "llama.cpp / ollama",
+                "to": "*.gguf（llama.cpp 可直接加载；Ollama 基于同一内核，是它的服务封装）",
+                "target_engine": "llama.cpp",
                 "tool": "llama.cpp convert_hf_to_gguf.py",
                 "options": ["outtype"],
                 "doc": "https://github.com/ggml-org/llama.cpp/blob/master/convert_hf_to_gguf.py",
@@ -2868,7 +2868,7 @@ def convert_capabilities() -> dict[str, Any]:
                 "doc": "https://github.com/alibaba/MNN/blob/master/tools/converter/README.md",
             },
         ],
-        "note": "MNN-LLM 目录可直接被 /api/mnn/load 加载；*.gguf 供 llama.cpp/ollama；*.onnx 供 onnxruntime；*.mnn 供 MNN C++/Python 推理使用。",
+        "note": "MNN-LLM 目录可直接被 /api/mnn/load 加载；*.gguf 供 llama.cpp（Ollama 亦基于该内核）；*.onnx 供 onnxruntime；*.mnn 供 MNN C++/Python 推理使用。",
     }
 
 

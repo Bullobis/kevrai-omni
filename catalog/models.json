@@ -11959,7 +11959,6 @@
       "size_gb": 16,
       "engine": [
         "llama.cpp",
-        "ollama",
         "mlx",
         "mnn"
       ],
@@ -12078,8 +12077,7 @@
       "gguf_repo": "unsloth/Llama-3.1-8B-Instruct-GGUF",
       "size_gb": 16,
       "engine": [
-        "llama.cpp",
-        "ollama"
+        "llama.cpp"
       ],
       "license": "Llama3.1",
       "trending": true,
@@ -12145,7 +12143,6 @@
       "size_gb": 15,
       "engine": [
         "llama.cpp",
-        "ollama",
         "mlx"
       ],
       "license": "Apache-2.0",
@@ -12213,7 +12210,6 @@
       "size_gb": 8,
       "engine": [
         "llama.cpp",
-        "ollama",
         "mlx",
         "mnn",
         "onnxruntime"
@@ -12335,7 +12331,6 @@
       "size_gb": 6,
       "engine": [
         "llama.cpp",
-        "ollama",
         "mnn"
       ],
       "license": "Llama3.2",
@@ -12402,7 +12397,6 @@
       "size_gb": 28,
       "engine": [
         "llama.cpp",
-        "ollama",
         "mlx",
         "transformers"
       ],
@@ -12471,7 +12465,6 @@
       "size_gb": 3.5,
       "engine": [
         "llama.cpp",
-        "ollama",
         "mnn",
         "onnxruntime"
       ],
@@ -12540,7 +12533,6 @@
       "size_gb": 1.5,
       "engine": [
         "llama.cpp",
-        "ollama",
         "mnn",
         "onnxruntime"
       ],

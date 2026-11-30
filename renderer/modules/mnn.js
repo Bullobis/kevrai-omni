@@ -366,7 +366,7 @@ async function renderConvert(root) {
 
   const kinds = [
     ["hf-to-mnn-llm", t("mnn.cvtTypeMllm")],
-    ["hf-to-gguf", "HF → GGUF（llama.cpp / ollama）"],
+    ["hf-to-gguf", "HF → GGUF（llama.cpp）"],
     ["hf-to-onnx", "HF → ONNX（onnxruntime）"],
     ["hf-to-mlx", "HF → MLX（Apple Silicon）"],
     ["onnx-to-mnn", "ONNX → MNN"],

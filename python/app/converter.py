@@ -76,7 +76,7 @@ _LLM_EXPORT_REL = "transformers/llm/export/llmexport.py"
 
 # Supported conversion kinds.
 KIND_HF_TO_MNN = "hf-to-mnn-llm"       # safetensors/原始权重 → MNN-LLM
-KIND_HF_TO_GGUF = "hf-to-gguf"         # safetensors → GGUF（llama.cpp / ollama）
+KIND_HF_TO_GGUF = "hf-to-gguf"         # safetensors → GGUF（llama.cpp；Ollama 基于同内核）
 KIND_HF_TO_ONNX = "hf-to-onnx"         # safetensors → ONNX（onnxruntime）
 KIND_HF_TO_MLX = "hf-to-mlx"           # safetensors → MLX（Apple Silicon）
 KIND_ONNX_TO_MNN = "onnx-to-mnn"       # ONNX → *.mnn
@@ -421,7 +421,7 @@ def _worker_hf_to_mnn(t: ConvertTask) -> dict[str, Any]:
 
 
 def _worker_hf_to_gguf(t: ConvertTask) -> dict[str, Any]:
-    """HF safetensors → GGUF（llama.cpp / ollama）。官方文档：
+    """HF safetensors → GGUF（llama.cpp 可直接加载，Ollama 基于同一内核）。官方文档：
     python convert_hf_to_gguf.py /path/to/model --outfile xxx.gguf --outtype f16
     脚本位于 llama.cpp 仓库根目录，依赖 torch/transformers/gguf。"""
     src = Path(t.src)
