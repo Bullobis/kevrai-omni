@@ -37,3 +37,10 @@ def test_non_github_urls_are_untouched():
 def test_prefix_tables_are_non_empty_and_unique():
     assert GITHUB_ACCEL_PREFIXES and len(set(GITHUB_ACCEL_PREFIXES)) == len(GITHUB_ACCEL_PREFIXES)
     assert GITHUB_GIT_PREFIXES and len(set(GITHUB_GIT_PREFIXES)) == len(GITHUB_GIT_PREFIXES)
+
+
+def test_mirror_hosts_are_allowlisted():
+    from app.catalog import DEFAULT_ENGINE_HOSTS
+
+    for host in ("ghfast.top", "gh-proxy.com", "ghproxy.net"):
+        assert host in DEFAULT_ENGINE_HOSTS
