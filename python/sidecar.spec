@@ -10,6 +10,16 @@ tmp_ret = collect_all('fastapi')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('app')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+# pip --target 引擎（RapidOCR）在运行时 `import numpy.core.multiarray`。
+# numpy 2.x 把这个名字挪成 shim，PyInstaller 的静态分析只收集 sidecar 自己
+# 用到的符号，漏掉 shim 后 OCR 在冻结版里报
+# "No module named 'numpy.core.multiarray'"（源码运行却正常）。
+hiddenimports += [
+    'numpy.core.multiarray',
+    'numpy.core._multiarray_umath',
+    'numpy._core.multiarray',
+    'numpy._core._multiarray_umath',
+]
 tmp_ret = collect_all('python_multipart')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('jsonschema')
