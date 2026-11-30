@@ -1009,7 +1009,7 @@
     "loading": "加载中…",
     "modelLoaded": "模型已加载：{name}",
     "descMllm": "将 HF 原始权重转换为 MNN-LLM 格式（内部优先使用官方 llm-export，失败时自动降级 MNNConvert）。",
-    "descGguf": "使用 llama.cpp 官方 convert_hf_to_gguf.py 导出 GGUF，可直接用于 llama.cpp / ollama。",
+    "descGguf": "使用 llama.cpp 官方 convert_hf_to_gguf.py 导出 GGUF，可直接用于 llama.cpp；Ollama 基于同一内核加载。",
     "descOnnx": "使用 HuggingFace Optimum 官方 optimum-cli 导出 ONNX。",
     "descMlx": "使用 mlx_lm.convert 导出 MLX 格式，适配 Apple Silicon。",
     "descConvert": "使用 MNNConvert 将 ONNX 模型转换为 MNN 格式。",

@@ -1009,7 +1009,7 @@
     "loading": "Loading…",
     "modelLoaded": "Model loaded: {name}",
     "descMllm": "Convert raw HF weights to MNN-LLM format (prefers official llm-export, falls back to MNNConvert).",
-    "descGguf": "Export GGUF with llama.cpp's convert_hf_to_gguf.py; works directly with llama.cpp / ollama.",
+    "descGguf": "Export GGUF with llama.cpp's convert_hf_to_gguf.py; loads directly in llama.cpp (Ollama wraps the same kernel).",
     "descOnnx": "Export ONNX with HuggingFace Optimum's optimum-cli.",
     "descMlx": "Export MLX format with mlx_lm.convert, for Apple Silicon.",
     "descConvert": "Convert ONNX models to MNN format with MNNConvert.",
