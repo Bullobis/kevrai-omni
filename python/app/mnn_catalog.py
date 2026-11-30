@@ -43,18 +43,6 @@ def _ms_name(repo: str) -> str:
 
 MARKET: list[dict[str, Any]] = [
     {
-        "id": "qwen3.5-2b-dflash-mnn",
-        "repo": "taobao-mnn/Qwen3.5-2B-Dflash",
-        "name": "Qwen3.5 2B Dflash",
-        "size_gb": 1.6,
-        "quant": "int4",
-        "category": "llm",
-        "trending": True,
-        "description": "2026-07 官方最新：2B 主模型 + Dflash 投机解码草稿，端侧解码速度数倍提升，老笔记本/手机首选。",
-        "hardware": {"vram_gb": 3, "min_vram_gb": 0, "ram_gb": 6, "disk_gb": 2,
-                     "notes": "2GB 内存即可跑；纯 CPU 高速"},
-    },
-    {
         "id": "qwen3.6-27b-mnn",
         "repo": "taobao-mnn/Qwen3.6-27B-MNN",
         "name": "Qwen3.6 27B (MNN int4)",
@@ -217,7 +205,6 @@ MARKET: list[dict[str, Any]] = [
 
 # 模型能力标注（对话/视觉模型）——供 OpenClaw 阅读技能与前端能力展示使用
 MODALITY: dict[str, dict] = {
-    'qwen3.5-2b-dflash-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧文本模型'},
     'qwen3.6-27b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧文本模型'},
     'qwen3.6-35b-a3b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧文本模型'},
     'qwen3.5-9b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧文本模型'},

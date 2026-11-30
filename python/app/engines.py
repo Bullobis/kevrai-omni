@@ -583,6 +583,79 @@ class EngineManager:
             recs.append(rec)
             self._write(recs)
 
+    def reconcile_from_status(self) -> int:
+        """补写历史 binary/source 安装的 manifest 记录。
+
+        4.18.3 之前 ``ensure_engine`` 只写 ``status.json``，于是磁盘上明明
+        装着 llama.cpp，``EngineManager`` 却说没有（卸载/更新/启动校验各自
+        得出不同结论）。启动时把这类记录补进 manifest，返回补写条数。
+        """
+        status = load_status(self.root)
+        if not isinstance(status, dict):
+            return 0
+        existing = {r.id: r for r in self._read()}
+        fixed = 0
+        for eid, st in status.items():
+            if not isinstance(st, dict) or not st.get("ok"):
+                continue
+            path = str(st.get("path") or "")
+            if not path or not Path(path).exists():
+                continue
+            rec = existing.get(eid)
+            if rec is not None and rec.state == EngineState.INSTALLED:
+                continue
+            self.record_install(
+                eid, path, ok=True,
+                mode="pip" if "pip-" in Path(path).name else "binary",
+                source_url="",
+            )
+            fixed += 1
+        # 4.18.2 及更早版本的 pip 安装没有 status.json 记录，但目录就在
+        # engines/pip-<id> 下。只信 status 会让引擎页把已装好的 Piper /
+        # Demucs / faster-whisper 显示成「未安装」，用户重复安装一遍。
+        for d in self.engine_dir().glob("pip-*"):
+            if not d.is_dir():
+                continue
+            eid = d.name[4:]
+            rec = existing.get(eid)
+            if rec is not None and rec.state == EngineState.INSTALLED:
+                continue
+            if not any(d.iterdir()):
+                continue
+            self.record_install(eid, str(d), ok=True, mode="pip")
+            fixed += 1
+        return fixed
+
+    def record_install(
+        self,
+        engine_id: str,
+        path: str,
+        *,
+        ok: bool,
+        mode: str = "binary",
+        version: str = "",
+        source_url: str = "",
+        message: str = "",
+    ) -> EngineRecord | None:
+        """把一次安装结果落到 ``installed.json``。
+
+        ``ensure_engine`` 的 binary/source 分支原先只写 ``status.json``，
+        于是引擎文件已经在磁盘上、``/api/engines`` 也显示已安装，但
+        ``EngineManager.get()`` / 其它只读 manifest 的路径（uninstall、
+        更新检测、LLM 启动校验）都认为「未安装」。这里统一补上。
+        """
+        now = datetime.now(timezone.utc).isoformat()
+        return self._set_state(
+            engine_id,
+            EngineState.INSTALLED if ok else EngineState.FAILED,
+            install_path=path,
+            version=version,
+            source_url=source_url,
+            install_mode=mode,
+            installed_at=now if ok else "",
+            last_error="" if ok else message,
+        )
+
     def _set_state(self, engine_id: str, state: EngineState, **kw: Any) -> EngineRecord | None:
         with _MANIFEST_LOCK:
             recs = self._read()
@@ -1693,6 +1766,25 @@ def ensure_engine(
         "updated": datetime.now(timezone.utc).isoformat(),
     }
     save_status(root, status)
+    # binary/source 安装同样要写 manifest：否则「磁盘上有、manifest 里没有」
+    # 会让启动校验、卸载、更新检测各自得出不同结论。
+    try:
+        mgr = EngineManager(root)
+        current = mgr.get(engine_id)
+        # 一次失败的重装不能把「已安装」降级成 failed：磁盘上的旧版本
+        # 仍然可用，用户至少还能继续用。
+        if res.ok or current is None or current.state != EngineState.INSTALLED:
+            mgr.record_install(
+                engine_id,
+                res.path,
+                ok=res.ok,
+                mode=str(eng.get("install", "binary")),
+                version=str(eng.get("pypi", "")).split("==")[-1] if eng.get("pypi") else "",
+                source_url=str(eng.get("github", "")),
+                message=res.message,
+            )
+    except Exception:  # noqa: BLE001 — manifest 写失败不应吞掉安装结果
+        pass
     return res
 
 

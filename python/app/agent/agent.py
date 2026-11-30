@@ -64,6 +64,26 @@ MAX_PREMATURE_NUDGES = 2
 # (same parameters, same result) before we stop the no-progress loop.
 MAX_CYCLE_NUDGES = 2
 
+# 小模型会在同一个「只读发现类」工具里换着参数打转（search_models 连打三次，
+# 每次 query 都是幻觉出来的新词），参数不同 → 上面的 exactly-equal 检测抓不到。
+# 这里按「连续同一个工具」计数，给一次纠正，再犯就停。
+MAX_TOOL_STREAK = 3
+MAX_TOOL_STREAK_STOP = 5
+_DISCOVERY_TOOLS = frozenset({
+    "search_models", "model_info", "check_hardware", "recommend_models",
+    "list_models", "list_engines", "hub_search",
+})
+
+
+def _streak_correction(tool_name: str) -> str:
+    return (
+        f"System: 你已经连续多次调用 {tool_name}，每次只是换参数，没有产生新的"
+        "有用信息。当前任务很可能根本不需要这个工具：请立即改用能真正推进任务的"
+        "工具（例如写文件用 write_file、执行命令用 run_shell），或基于已有结果"
+        "输出 Final Answer。禁止再次调用 "
+        f"{tool_name}。\n"
+    )
+
 # Tool-intent markers: a request containing one of these needs real data before
 # it can be answered (used to reject a hallucinated, tool-free conclusion).
 _TOOL_INTENT_MARKERS = (
@@ -919,6 +939,8 @@ class Agent:
         scratchpad = ""  # accumulates Thought/Action/Observation for the LLM
         nudges = 0  # how often we rejected a premature, tool-free conclusion
         cycle_nudges = 0  # how often we broke a no-progress repeated action
+        tool_streak = 0  # consecutive calls to the same tool (params ignored)
+        streak_tool = ""
         last_sig: tuple[str, str, str] | None = None
         final_answer = ""
         error_msg = ""
@@ -1098,6 +1120,28 @@ class Agent:
             # Failing/unknown tools are left to the MAX_ITERATIONS path so the
             # existing friendly "step limit" behaviour is preserved.
             succeeded = obs.get("ok") is not False
+
+            if tool_name == streak_tool:
+                tool_streak += 1
+            else:
+                streak_tool = tool_name
+                tool_streak = 1
+            if (succeeded and tool_name in _DISCOVERY_TOOLS
+                    and tool_streak >= MAX_TOOL_STREAK):
+                if tool_streak >= MAX_TOOL_STREAK_STOP:
+                    final_answer = (
+                        f"抱歉，我连续 {tool_streak} 次调用 {tool_name} 都没有推进任务，"
+                        "已自动停止。请把任务拆得更具体，或换一个推理模型再试。"
+                        f"\n\n最后一次 {tool_name} 的结果：{obs_str[:400]}"
+                    )
+                    error_msg = "检测到同一工具连续空转，已终止。"
+                    log.warning("agent tool streak on %s (%d); stopping",
+                                tool_name, tool_streak)
+                    break
+                scratchpad += "\n" + _streak_correction(tool_name)
+                log.info("tool streak on %s (%d); nudging", tool_name, tool_streak)
+                continue
+
             if succeeded:
                 sig = (tool_name,
                        json.dumps(tool_params, ensure_ascii=False, sort_keys=True),

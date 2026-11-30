@@ -377,6 +377,8 @@ def _bootstrap_sys_path(data_root: Path) -> Path:
     target.mkdir(parents=True, exist_ok=True)
     if str(target) not in sys.path:
         sys.path.insert(0, str(target))
+    from . import engine_env
+    engine_env.activate(str(target))
     return target
 
 

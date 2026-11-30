@@ -690,7 +690,8 @@
       "install": "pip",
       "pypi": "rapidocr==3.10.0",
       "pip_extra": [
-        "onnxruntime"
+        "onnxruntime",
+        "numpy<2"
       ],
       "license": "Apache-2.0",
       "size_mb": 80,

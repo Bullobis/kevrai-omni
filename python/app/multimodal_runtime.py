@@ -94,6 +94,8 @@ def _bootstrap_sys_path(data_root: Path | None = None) -> Path:
             s = str(target)
             if s not in sys.path:
                 sys.path.insert(0, s)
+            from . import engine_env
+            engine_env.activate(s)
     return primary
 
 

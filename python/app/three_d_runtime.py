@@ -74,6 +74,8 @@ def _bootstrap_engine_paths() -> None:
             path = str(target)
             if path not in sys.path:
                 sys.path.insert(0, path)
+            from . import engine_env
+            engine_env.activate(path)
 
 
 # ---------------------------------------------------------------------------

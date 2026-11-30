@@ -173,6 +173,8 @@ def _bootstrap_sys_path(data_root: Path | None = None) -> Path:
         if s not in sys.path:
             # Prepend so the --target copy wins over any ambient install.
             sys.path.insert(0, s)
+        from . import engine_env
+        engine_env.activate(s)
     return target
 
 
@@ -428,24 +430,44 @@ class AsrManager:
         model, _fw, source, ctype = self.load(
             repo_id, device=device, compute_type=compute_type
         )
-        try:
-            segments_iter, info = model.transcribe(
+        vad_fallback = False
+
+        def _run(vad: bool) -> tuple[list[Segment], Any]:
+            it, info = model.transcribe(
                 audio_arg,
                 language=(language.lower() if language else None),
                 task=task,
                 beam_size=beam_size,
                 temperature=temperature,
-                vad_filter=vad_filter,
+                vad_filter=vad,
                 word_timestamps=word_timestamps,
             )
-            segs = [
-                Segment(id=i, start=float(s.start), end=float(s.end), text=s.text)
-                for i, s in enumerate(segments_iter)
-            ]
+            return (
+                [
+                    Segment(id=i, start=float(s.start), end=float(s.end), text=s.text)
+                    for i, s in enumerate(it)
+                ],
+                info,
+            )
+
+        try:
+            segs, info = _run(vad_filter)
         except AsrError:
             raise
         except Exception as e:  # noqa: BLE001 — decode/inference failures
-            raise AsrModelError(f"转写失败：{e}") from e
+            # VAD 依赖 onnxruntime。引擎目录里只装了 onnxruntime 的子目录时，
+            # Python 会把它当作命名空间包，``SessionOptions`` 不存在，
+            # 此时整段转写会因为没有 VAD 而彻底失败 —— 关掉 VAD 重试一次，
+            # 语义上等价（只是少了静音裁剪），比直接报错有价值。
+            msg = str(e)
+            if vad_filter and ("SessionOptions" in msg or "onnxruntime" in msg.lower()):
+                try:
+                    segs, info = _run(False)
+                    vad_fallback = True
+                except Exception as e2:  # noqa: BLE001
+                    raise AsrModelError(f"转写失败：{e2}") from e2
+            else:
+                raise AsrModelError(f"转写失败：{e}") from e
         finally:
             if tmp_path is not None:
                 with contextlib.suppress(OSError):
@@ -463,6 +485,7 @@ class AsrManager:
             "device": device if device != "auto" else device,
             "compute_type": ctype,
             "task": task,
+            "vad_fallback": vad_fallback,
         }
 
 

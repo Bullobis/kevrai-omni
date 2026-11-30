@@ -316,6 +316,10 @@ async def _lifespan(app: FastAPI):
     # Engine manager
     em = EngineManager(APP_ROOT)
     em.ensure_engine_dir()
+    # 历史 binary/source 安装只写了 status.json；启动时补进 manifest，
+    # 让「引擎页已安装」和卸载/更新/启动校验看到同一份事实。
+    with contextlib.suppress(Exception):
+        em.reconcile_from_status()
     app.state.engine_manager = em
     app.state.settings = settings
     app.state.settings_path = default_settings_path()
@@ -4544,21 +4548,49 @@ def translate(request: Request, req: TranslateReq) -> dict[str, Any]:
 
     agent = _get_agent(request)
     repo = tr.resolve_brain_repo(req.model, agent.router.backend)
-    if not repo:
-        raise HTTPException(
-            status_code=409,
-            detail="尚未选择本地大脑模型：请先在「AI Agent」页选择一个推理大脑"
-                   "（如 Qwen3 0.6B），再使用翻译功能。",
-        )
-
-    manager = TextBrainManager(APP_ROOT)
     # Scale generation budget to the input: translations are roughly the same
     # length as the source, but leave headroom and respect the runtime cap.
     max_new = min(1024, max(128, int(len(req.text) * 1.5) + 64))
 
-    def generate(system: str, prompt: str) -> str:
-        return manager.generate(repo, prompt, system=system,
-                                 max_new_tokens=max_new)
+    # MNN 大脑同样能翻译：路由层原先只认 transformers，导致 MNN 已加载时
+    # 仍返回 409「尚未选择本地大脑模型」。MNN 是默认大脑，必须覆盖。
+    mnn_ready = False
+    mnn_name = ""
+    if not repo:
+        try:
+            from . import mnn_runtime
+
+            st = mnn_runtime.status()
+            mnn_ready = bool(st.get("loaded"))
+            mnn_name = str(st.get("model_name") or "mnn")
+        except Exception:  # noqa: BLE001
+            mnn_ready = False
+
+    if not repo and not mnn_ready:
+        raise HTTPException(
+            status_code=409,
+            detail="尚未选择可用的本地大脑模型：请先在「AI Agent」页选择推理大脑"
+                   "（MNN 模型或 Transformers 模型），再使用翻译功能。",
+        )
+
+    def _mnn_generate(system: str, prompt: str) -> str:
+        from . import mnn_runtime
+
+        res = mnn_runtime.chat(f"{system}\n\n{prompt}", max_new_tokens=max_new)
+        return str(res.get("text") or "")
+
+    if repo:
+        manager = TextBrainManager(APP_ROOT)
+        model_name = repo
+
+        def generate(system: str, prompt: str) -> str:
+            return manager.generate(repo, prompt, system=system,
+                                    max_new_tokens=max_new)
+    else:
+        model_name = mnn_name
+
+        def generate(system: str, prompt: str) -> str:
+            return _mnn_generate(system, prompt)
 
     try:
         result = tr.translate_text(
@@ -4579,7 +4611,7 @@ def translate(request: Request, req: TranslateReq) -> dict[str, Any]:
         "translation": result,
         "source_lang": req.source_lang,
         "target_lang": req.target_lang,
-        "model": repo,
+        "model": model_name,
     }
 
 

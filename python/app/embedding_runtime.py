@@ -62,6 +62,8 @@ def _bootstrap_sys_path(data_root: Path | None = None) -> Path:
         if s not in sys.path:
             # Prepend so the --target copy wins over any ambient install.
             sys.path.insert(0, s)
+        from . import engine_env
+        engine_env.activate(s)
     return target
 
 

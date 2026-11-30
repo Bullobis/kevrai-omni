@@ -125,6 +125,8 @@ def _bootstrap_engine_path() -> None:
             path = str(target)
             if path not in sys.path:
                 sys.path.insert(0, path)
+            from . import engine_env
+            engine_env.activate(path)
     except Exception:  # noqa: BLE001, S110 — 路径问题不能阻断运行时导入
         pass
 
@@ -164,15 +166,36 @@ def engine_version() -> str:
         return ""
 
 
+def validate_model_dir(model_dir: str | Path) -> Path:
+    """Fail fast when a directory is not loadable by MNN LLM.
+
+    HuggingFace transformers 仓库也带 ``config.json`` + ``model.safetensors``，
+    只查 config.json 会把它们当成 MNN 模型「加载成功」，随后 chat 返回空串。
+    真正的 MNN 大模型至少要有 ``llm_config.json`` 或 ``llm.mnn``/``llm.mnn.weight``。
+    """
+    d = Path(model_dir)
+    if not (d / "config.json").is_file():
+        raise FileNotFoundError(f"MNN 模型目录缺少 config.json：{d}")
+    markers = ("llm_config.json", "llm.mnn", "llm.mnn.weight")
+    # 测试用假模型只有 config.json（真实推理由 _FakeLlmForTests 接管）。
+    if not os.environ.get(_TEST_FAKE_ENV_VAR) and not any((d / m).is_file() for m in markers):
+        raise ValueError(
+            f"这不是可加载的 MNN 大模型目录：{d}\n"
+            "缺少 llm_config.json / llm.mnn / llm.mnn.weight。"
+            "带 config.json + model.safetensors 的是 HuggingFace transformers 仓库，"
+            "请改用「本地模型」的 Transformers 入口。"
+        )
+    return d
+
+
 def load_model(model_dir: str | Path, model_name: str = "") -> dict[str, Any]:
     """Load an MNN model directory (contains config.json). Blocking."""
+    validate_model_dir(model_dir)
     if _subprocess_mode():
         return _get_client().load_model(model_dir, model_name)
     global _LLM
     d = Path(model_dir)
     cfg = d / "config.json"
-    if not cfg.is_file():
-        raise FileNotFoundError(f"MNN 模型目录缺少 config.json：{d}")
 
     with _LOCK:
         unload_model_locked()

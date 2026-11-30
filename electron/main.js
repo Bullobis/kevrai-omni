@@ -2052,7 +2052,11 @@ function registerIpc() {
     const modelPath = llmAssertGguf(opts.model_path);
     const bin = await findLlamaServerBinary();
     const port = await llmFreePort();
-    const proc = spawn(bin, ["-m", modelPath, "--host", "127.0.0.1", "--port", String(port)], {
+    // --jinja: 用模型自带 chat template（Qwen3 等模型的 tool/thinking 模板
+    // 只有 jinja 模式才生效，否则 /v1/chat/completions 可能返回空 content）。
+    // -c 4096: 默认上下文偏小，长文档/多轮对话会在中途被截断。
+    const proc = spawn(bin, ["-m", modelPath, "--host", "127.0.0.1", "--port", String(port),
+      "--jinja", "-c", "4096"], {
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -2068,7 +2072,10 @@ function registerIpc() {
     const start = Date.now();
     while (Date.now() - start < LLM_BOOT_TIMEOUT_MS) {
       if (llmProc !== proc || proc.exitCode !== null) {
-        throw new Error("llama-server 启动失败: " + (stderrTail.slice(-300) || `exit ${proc.exitCode}`));
+        // 保留完整 stderr 尾部：缺 .so、模型损坏、显存不足都在这里，
+        // 只给 "exit 1" 用户无从下手。
+        const detail = stderrTail.trim().slice(-600) || `exit ${proc.exitCode}`;
+        throw new Error(`llama-server 启动失败：${detail}`);
       }
       if (await httpGetOk(port, "/health", 1500)) {
         logInfo("llama-server ready", `port=${port} model=${path.basename(modelPath)}`);
