@@ -50,6 +50,16 @@ CHUNK_SIZE = 1 << 20  # 1 MiB
 GITHUB_ACCEL_PREFIXES: tuple[str, ...] = (
     "https://ghfast.top/",
     "https://gh-proxy.com/",
+    # ghproxy.net also mirrors the JS-loaded /releases/expanded_assets/<tag>
+    # fragment (gh-proxy.com returns 404 there), which is the only way to find
+    # release assets when api.github.com is rate-limited.
+    "https://ghproxy.net/",
+)
+
+# Prefixes that speak Git smart HTTP (git clone), not just plain file proxy.
+# Verified live 2026-12-01 with `git ls-remote`.
+GITHUB_GIT_PREFIXES: tuple[str, ...] = (
+    "https://gh-proxy.com/",
 )
 
 _HTTP_TIMEOUT = httpx.Timeout(connect=15.0, read=60.0, write=60.0, pool=15.0)
@@ -116,6 +126,24 @@ def expand_engine_candidates(url: str) -> list[str]:
         return [u] if u else []
     out = [u]
     for prefix in GITHUB_ACCEL_PREFIXES:
+        cand = prefix + u
+        if cand not in out:
+            out.append(cand)
+    return out
+
+
+def expand_git_candidates(url: str) -> list[str]:
+    """``git clone`` 候选：原始地址 + 支持 smart HTTP 的镜像。
+
+    gh-proxy.com 不只代理 release 资产，也能完成 ``git-upload-pack``；
+    mainland 网络直连 github.com 的 443 经常被重置，此时镜像克隆是唯一的
+    源码安装路径（ComfyUI 节点、3D 仓库等 ``install: source`` 引擎）。
+    """
+    u = (url or "").strip()
+    if not u or not _is_github_url(u):
+        return [u] if u else []
+    out = [u]
+    for prefix in GITHUB_GIT_PREFIXES:
         cand = prefix + u
         if cand not in out:
             out.append(cand)
@@ -235,33 +263,41 @@ def _github_release_assets_html(repo: str) -> list[tuple[str, str]]:
     """
     import re as _re
     headers = {"User-Agent": _UA()}
+    # 页面镜像：GitHub 本体优先，然后 ghproxy.net（它能返回
+    # expanded_assets 片段；gh-proxy.com 对该路径是 404）。
+    bases = ("https://github.com", "https://ghproxy.net/https://github.com")
     try:
         with httpx.Client(follow_redirects=True, timeout=_HTTP_TIMEOUT,
                           headers=headers) as client:
-            latest = client.get(f"https://github.com/{repo}/releases/latest")
-            if latest.status_code == 200:
-                links = _parse_release_asset_links(latest.text, repo)
-                if links:
-                    return links
-            listing = client.get(f"https://github.com/{repo}/releases")
-            if listing.status_code != 200:
-                return []
-            tags: list[str] = []
-            for m in _re.finditer(
-                r'/' + _re.escape(repo) + r'/releases/tag/([^"?#]+)', listing.text
-            ):
-                tag = m.group(1)
-                if tag not in tags:
-                    tags.append(tag)
-            for tag in tags[:5]:
-                frag = client.get(
-                    f"https://github.com/{repo}/releases/expanded_assets/{tag}"
-                )
-                if frag.status_code != 200:
+            for base in bases:
+                try:
+                    latest = client.get(f"{base}/{repo}/releases/latest")
+                    if latest.status_code == 200:
+                        links = _parse_release_asset_links(latest.text, repo)
+                        if links:
+                            return links
+                    listing = client.get(f"{base}/{repo}/releases")
+                    if listing.status_code != 200:
+                        continue
+                    tags: list[str] = []
+                    for m in _re.finditer(
+                        r'/' + _re.escape(repo) + r'/releases/tag/([^"?#]+)',
+                        listing.text,
+                    ):
+                        tag = m.group(1)
+                        if tag not in tags:
+                            tags.append(tag)
+                    for tag in tags[:5]:
+                        frag = client.get(
+                            f"{base}/{repo}/releases/expanded_assets/{tag}"
+                        )
+                        if frag.status_code != 200:
+                            continue
+                        links = _parse_release_asset_links(frag.text, repo)
+                        if links:
+                            return links
+                except Exception:  # noqa: BLE001 — 换下一个镜像
                     continue
-                links = _parse_release_asset_links(frag.text, repo)
-                if links:
-                    return links
     except Exception:  # noqa: BLE001 — 兜底路径，失败就走源码归档
         return []
     return []
@@ -1659,17 +1695,19 @@ def install_engine(engine: dict[str, Any], root: Path) -> InstallResult:
         # Try github repo first, fall back to sources list
         if github:
             repo_url = f"https://github.com/{github}.git"
-            git_result = install_git_engine(repo_url, root, eid)
-            if git_result.ok:
-                return git_result
+            for cand in expand_git_candidates(repo_url):
+                git_result = install_git_engine(cand, root, eid)
+                if git_result.ok:
+                    return git_result
         for src in sources:
             if "github.com" in str(src):
                 git_url = str(src).rstrip("/")
                 if not git_url.endswith(".git"):
                     git_url += ".git"
-                git_result = install_git_engine(git_url, root, eid)
-                if git_result.ok:
-                    return git_result
+                for cand in expand_git_candidates(git_url):
+                    git_result = install_git_engine(cand, root, eid)
+                    if git_result.ok:
+                        return git_result
         # git failed — try download from sources as fallback
         if sources:
             for src in sources:

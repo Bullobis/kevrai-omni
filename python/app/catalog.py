@@ -85,6 +85,7 @@ DEFAULT_MODEL_HOSTS: set[str] = {
     # installer's candidate fallback and the model download auto-picker)
     "ghfast.top",
     "gh-proxy.com",
+    "ghproxy.net",
 }
 
 DEFAULT_ENGINE_HOSTS: set[str] = DEFAULT_MODEL_HOSTS | {
