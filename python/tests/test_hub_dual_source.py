@@ -35,8 +35,8 @@ from app.hub.base import (  # noqa: E402
     synth_id,
 )
 from app.hub.curated import CuratedAdapter  # noqa: E402
-from app.hub.hf import HuggingFaceAdapter  # noqa: E402
 from app.hub.gguf_meta import parse_metadata_prefix, stage_engine_from_metadata  # noqa: E402
+from app.hub.hf import HuggingFaceAdapter  # noqa: E402
 from app.hub.modelscope import ModelScopeAdapter  # noqa: E402
 from app.hub.net import (  # noqa: E402
     CircuitBreaker,
@@ -54,8 +54,8 @@ from app.hub.registry import (  # noqa: E402
 from app.hub.taxonomy import (  # noqa: E402
     canonical_license,
     infer_engines,
-    list_stage_engines,
     known_engine_ids,
+    list_stage_engines,
     map_category,
     size_gb_from_bytes,
 )

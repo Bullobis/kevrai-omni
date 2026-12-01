@@ -35,8 +35,8 @@ import contextlib
 import inspect
 import sys
 import threading
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 _LOCK = threading.RLock()
 _ACTIVE: str = ""

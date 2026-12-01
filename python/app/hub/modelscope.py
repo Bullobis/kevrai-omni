@@ -62,6 +62,7 @@ from .base import (
     strip_markdown,
     synth_id,
 )
+from .gguf_meta import parse_metadata_prefix, stage_engine_from_metadata
 from .net import (
     CircuitBreaker,
     FetchOutcome,
@@ -70,7 +71,6 @@ from .net import (
     request_with_retry,
     timeout_for,
 )
-from .gguf_meta import parse_metadata_prefix, stage_engine_from_metadata
 from .taxonomy import (
     build_tags,
     canonical_license,

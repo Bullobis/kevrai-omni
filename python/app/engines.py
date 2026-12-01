@@ -172,18 +172,17 @@ def _probe_candidate(url: str, *, probe_bytes: int = _PROBE_BYTES,
     t0 = _time.monotonic()
     try:
         with httpx.Client(timeout=timeout, follow_redirects=True,
-                          headers=headers) as client:
-            with client.stream("GET", url) as resp:
-                if resp.status_code not in (200, 206):
-                    return _Probe(url, False, error=f"HTTP {resp.status_code}")
-                ttfb = _time.monotonic() - t0
-                total = 0
-                for chunk in resp.iter_bytes(64 * 1024):
-                    total += len(chunk)
-                    if total >= probe_bytes:
-                        break
-                    if _time.monotonic() - t0 > budget_s:
-                        break
+                          headers=headers) as client, client.stream("GET", url) as resp:
+            if resp.status_code not in (200, 206):
+                return _Probe(url, False, error=f"HTTP {resp.status_code}")
+            ttfb = _time.monotonic() - t0
+            total = 0
+            for chunk in resp.iter_bytes(64 * 1024):
+                total += len(chunk)
+                if total >= probe_bytes:
+                    break
+                if _time.monotonic() - t0 > budget_s:
+                    break
         elapsed = max(1e-6, _time.monotonic() - t0)
         if total <= 0:
             return _Probe(url, False, error="empty probe")
@@ -404,7 +403,8 @@ def _github_release_assets_html(repo: str) -> list[tuple[str, str]]:
                         links = _parse_release_asset_links(frag.text, repo)
                         if links:
                             return links
-                except Exception:  # noqa: BLE001 — 换下一个镜像
+                except Exception as exc:  # noqa: BLE001 — 换下一个镜像
+                    log.debug("release page probe failed for %s: %s", tag, exc)
                     continue
     except Exception:  # noqa: BLE001 — 兜底路径，失败就走源码归档
         return []
@@ -1929,8 +1929,8 @@ def ensure_engine(
                 source_url=str(eng.get("github", "")),
                 message=res.message,
             )
-    except Exception:  # noqa: BLE001 — manifest 写失败不应吞掉安装结果
-        pass
+    except Exception as exc:  # noqa: BLE001 — manifest 写失败不应吞掉安装结果
+        log.debug("manifest update skipped: %s", exc)
     return res
 
 
