@@ -995,7 +995,55 @@ function isHostAllowed(host, settings) {
 
 let _auInstance = null;
 let _auChecking = false;
+let _auCheckPromise = null;
 let _auPending = null; // {version, releaseNotes}
+let _auFeedReady = false;
+let _auFeedHost = "";
+let _auFeedRanked = [];
+let _auDownloading = false;
+let _auNotifiedVersion = "";
+
+function updateUnsupportedReason() {
+  // electron-updater on Linux only knows how to replace an AppImage. A .deb
+  // install has no APPIMAGE env pointing at a writable file, and calling
+  // checkForUpdates() there throws a cryptic error. Say it plainly instead.
+  if (process.platform === "linux" && !process.env.APPIMAGE) return "linux-deb";
+  return "";
+}
+
+async function configureUpdateFeed(au) {
+  if (_auFeedReady) return _auFeedHost;
+  _auFeedReady = true;
+  const forced = (process.env.KEVRAI_UPDATE_FEED || "").trim();
+  if (forced) {
+    // Escape hatch for testing and for networks where every GitHub domain is
+    // blocked: point at any server that mirrors <repo>/releases/latest/download.
+    const base = forced.endsWith("/") ? forced : forced + "/";
+    au.setFeedURL({ provider: "generic", url: base });
+    try { _auFeedHost = new URL(base).hostname; } catch (_) { _auFeedHost = "custom"; }
+    logInfo(`[updater] feed=${_auFeedHost} (KEVRAI_UPDATE_FEED)`);
+    return _auFeedHost;
+  }
+  try {
+    const { chooseUpdateFeed } = require("./update-feed.js");
+    const picked = await chooseUpdateFeed({ platform: process.platform, timeoutMs: 5000 });
+    if (picked && picked.best) {
+      // Generic provider: it reads <base>/latest*.yml and downloads the asset
+      // from the same base. Mirrors proxy both paths, verified against the
+      // actual v4.18.3 release assets.
+      au.setFeedURL({ provider: "generic", url: picked.best.base });
+      _auFeedHost = picked.best.host;
+      _auFeedRanked = picked.ranked;
+      logInfo(`[updater] feed=${picked.best.host} ttfb=${picked.best.ttfbMs}ms ` +
+        `(probed ${picked.ranked.length}, failed ${picked.failed.length})`);
+    } else {
+      logWarn("[updater] no reachable update feed; keeping app-update.yml default");
+    }
+  } catch (e) {
+    logWarn("[updater] feed selection failed:", String((e && e.message) || e));
+  }
+  return _auFeedHost;
+}
 
 function getAutoUpdater() {
   if (_auInstance) return _auInstance;
@@ -1004,6 +1052,8 @@ function getAutoUpdater() {
     const { autoUpdater } = require("electron-updater");
     autoUpdater.autoDownload = false;        // user confirms before downloading
     autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.allowDowngrade = false;
+    autoUpdater.allowPrerelease = false;
     autoUpdater.on("download-progress", (p) => {
       notifyRenderer("kevrai:update-progress", {
         percent: Math.round(p.percent || 0),
@@ -1013,12 +1063,20 @@ function getAutoUpdater() {
       });
     });
     autoUpdater.on("update-downloaded", (info) => {
+      _auDownloading = false;
       notifyRenderer("kevrai:update-downloaded", {
         version: info && info.version ? info.version : (_auPending && _auPending.version),
       });
     });
     autoUpdater.on("error", (e) => {
       const msg = (e && e.message) ? e.message : String(e);
+      // checkForUpdates() installs its own once("error") and returns the
+      // message to the caller; don't double-toast the same failure.
+      if (_auChecking) {
+        logWarn("[updater] check error:", msg);
+        return;
+      }
+      _auDownloading = false;
       // 网络被拒/离线时（如 ERR_NETWORK_ACCESS_DENIED）不打扰用户，
       // 后台静默即可；只有真出问题才通知。
       const netErr = /network|ENOTFOUND|ECONN|ETIMEDOUT|ENETUNREACH|access_denied|offline/i.test(msg);
@@ -1040,64 +1098,144 @@ async function checkForUpdates() {
   if (!app.isPackaged) {
     return { updateAvailable: false, currentVersion, dev: true };
   }
+  const unsupported = updateUnsupportedReason();
+  if (unsupported) {
+    return { updateAvailable: false, currentVersion, unsupported };
+  }
   const au = getAutoUpdater();
   if (!au) return { updateAvailable: false, currentVersion, error: "auto-updater unavailable" };
-  if (_auChecking) return { updateAvailable: false, currentVersion, busy: true };
+  // A manual click while the startup check is in flight should join it rather
+  // than return {busy:true} and leave the user staring at a dead dialog.
+  if (_auCheckPromise) return _auCheckPromise;
+
   _auChecking = true;
-  try {
-    return await new Promise((resolve) => {
-      let settled = false;
-      const timer = setTimeout(() => finish({ updateAvailable: false, currentVersion, error: "check timeout" }), 30000);
-      function finish(payload) {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        au.removeListener("update-available", onAvail);
-        au.removeListener("update-not-available", onNotAvail);
-        au.removeListener("error", onErr);
-        resolve(payload);
+  _auCheckPromise = (async () => {
+    try {
+      await configureUpdateFeed(au);
+      const result = await new Promise((resolve) => {
+        let settled = false;
+        const timer = setTimeout(() => finish({
+          updateAvailable: false, currentVersion, error: "check timeout",
+        }), 45000);
+        function finish(payload) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          au.removeListener("update-available", onAvail);
+          au.removeListener("update-not-available", onNotAvail);
+          au.removeListener("error", onErr);
+          resolve(payload);
+        }
+        function onAvail(info) {
+          _auPending = { version: info.version, releaseNotes: info.releaseNotes || null };
+          finish({
+            updateAvailable: true,
+            currentVersion,
+            version: info.version,
+            releaseNotes: info.releaseNotes || null,
+            feed: _auFeedHost || "github",
+          });
+        }
+        function onNotAvail() { finish({ updateAvailable: false, currentVersion }); }
+        function onErr(e) {
+          finish({ updateAvailable: false, currentVersion, error: (e && e.message) ? e.message : String(e) });
+        }
+        au.once("update-available", onAvail);
+        au.once("update-not-available", onNotAvail);
+        au.once("error", onErr);
+        au.checkForUpdates().catch(onErr);
+      });
+      if (result.error) {
+        // The chosen feed passed the metadata probe but failed the real check;
+        // re-probe next time instead of sticking to it.
+        _auFeedReady = false;
+        _auFeedRanked = [];
       }
-      function onAvail(info) {
-        _auPending = { version: info.version, releaseNotes: info.releaseNotes || null };
-        finish({
-          updateAvailable: true,
-          currentVersion,
-          version: info.version,
-          releaseNotes: info.releaseNotes || null,
-        });
-      }
-      function onNotAvail() { finish({ updateAvailable: false, currentVersion }); }
-      function onErr(e) { finish({ updateAvailable: false, currentVersion, error: (e && e.message) ? e.message : String(e) }); }
-      au.once("update-available", onAvail);
-      au.once("update-not-available", onNotAvail);
-      au.once("error", onErr);
-      au.checkForUpdates().catch(onErr);
-    });
-  } finally {
-    _auChecking = false;
-  }
+      return result;
+    } finally {
+      _auChecking = false;
+      _auCheckPromise = null;
+    }
+  })();
+  return _auCheckPromise;
 }
 
 async function downloadUpdate() {
+  const unsupported = updateUnsupportedReason();
+  if (unsupported) return { ok: false, unsupported, error: "in-app update is not supported for this package" };
   const au = getAutoUpdater();
   if (!au) return { ok: false, error: "auto-updater unavailable" };
+  if (_auDownloading) return { ok: false, busy: true };
+  _auDownloading = true;
+  let lastErr = null;
   try {
-    await au.downloadUpdate();
-    return { ok: true };
+    await configureUpdateFeed(au);
+    // Try the measured-best mirror first, then the remaining ranked mirrors.
+    // A mirror can serve metadata but fail on the large asset (quota / 5xx),
+    // and retrying another source beats asking the user to start over.
+    const feeds = _auFeedRanked.length ? _auFeedRanked.slice() : [null];
+    for (const feed of feeds) {
+      try {
+        if (feed && feed.base) au.setFeedURL({ provider: "generic", url: feed.base });
+        await au.downloadUpdate();
+        _auDownloading = false;
+        return { ok: true, feed: feed ? feed.host : (_auFeedHost || "github") };
+      } catch (e) {
+        lastErr = e;
+        logWarn(`[updater] download failed on ${feed ? feed.host : "default"}:`,
+          String((e && e.message) || e));
+      }
+    }
+    _auDownloading = false;
+    // Force a fresh probe next time instead of pinning a broken mirror.
+    _auFeedReady = false;
+    _auFeedRanked = [];
+    return { ok: false, error: (lastErr && lastErr.message) ? lastErr.message : String(lastErr) };
   } catch (e) {
+    _auDownloading = false;
     return { ok: false, error: (e && e.message) ? e.message : String(e) };
   }
 }
 
 function installUpdate() {
+  const unsupported = updateUnsupportedReason();
+  if (unsupported) return { ok: false, unsupported, error: "in-app update is not supported for this package" };
   const au = getAutoUpdater();
   if (!au) return { ok: false, error: "auto-updater unavailable" };
   try {
-    au.quitAndInstall();
+    // Let the IPC reply reach the renderer before the process exits.
+    setTimeout(() => {
+      try { au.quitAndInstall(false, true); }
+      catch (e) { notifyRenderer("kevrai:update-error", { message: String((e && e.message) || e) }); }
+    }, 300);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: (e && e.message) ? e.message : String(e) };
   }
+}
+
+async function runAutoUpdateCheck() {
+  if (!app.isPackaged) return;
+  if (updateUnsupportedReason()) return;
+  if (process.env.KEVRAI_DISABLE_AUTO_UPDATE_CHECK === "1") return;
+  const r = await checkForUpdates();
+  if (r && r.updateAvailable && r.version && r.version !== _auNotifiedVersion) {
+    _auNotifiedVersion = r.version;
+    notifyRenderer("kevrai:update-available", {
+      version: r.version,
+      currentVersion: r.currentVersion,
+    });
+  }
+}
+
+function scheduleUpdateChecks() {
+  if (!app.isPackaged) return;
+  // Give the window and sidecar time to settle; startup should not compete
+  // with model/engine checks for the first seconds of bandwidth.
+  const first = setTimeout(() => { runAutoUpdateCheck().catch(() => {}); }, 20_000);
+  if (first.unref) first.unref();
+  const repeat = setInterval(() => { runAutoUpdateCheck().catch(() => {}); }, 6 * 60 * 60 * 1000);
+  if (repeat.unref) repeat.unref();
 }
 
 // ---------------------------------------------------------------------------
@@ -2653,6 +2791,7 @@ function registerIpc() {
   // Auto-update (electron-updater). Results never reject; errors come back
   // as {error} so the renderer can toast gracefully. Progress / downloaded /
   // error events are pushed as kevrai:update-progress / -downloaded / -error.
+  ipcMain.handle("kevrai:app-version",    async () => app.getVersion());
   ipcMain.handle("kevrai:check-updates",  async () => checkForUpdates());
   ipcMain.handle("kevrai:download-update", async () => downloadUpdate());
   ipcMain.handle("kevrai:install-update",  async () => installUpdate());
@@ -2827,6 +2966,7 @@ async function bootstrap() {
     logInfo("sidecar healthy");
     notifyRenderer("sidecar:health", { ok: true, info });
     createWindow();
+    scheduleUpdateChecks();
   } catch (e) {
     logError("sidecar NOT ready:", e.message);
     const tail = sidecarStderrTail.join("\n");

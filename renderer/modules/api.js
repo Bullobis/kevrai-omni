@@ -159,6 +159,7 @@ export const api = {
   workspaceRename: wrap("workspaceRename", (id, name) => k().workspaceRename(id, name)),
   workspaceRemove: wrap("workspaceRemove", (id) => k().workspaceRemove(id)),
   workspaceSwitch: wrap("workspaceSwitch", (id) => k().workspaceSwitch(id)),
+  onUpdateAvailable:  safeOn("onUpdateAvailable"),
   onUpdateProgress:   safeOn("onUpdateProgress"),
   onUpdateDownloaded: safeOn("onUpdateDownloaded"),
   onUpdateError:      safeOn("onUpdateError"),

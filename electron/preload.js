@@ -103,8 +103,8 @@ function listen(channel, cb) {
 
 const api = {
   // ----- Version / updates -----
-  getAppVersion: () => invoke("kevrai:check-updates")
-    .then((r) => r && r.currentVersion ? r.currentVersion : "")
+  getAppVersion: () => invoke("kevrai:app-version")
+    .then((v) => (typeof v === "string" ? v : ""))
     .catch(() => ""),
   checkUpdates:     () => invoke("kevrai:check-updates"),
   downloadUpdate:   () => invoke("kevrai:download-update"),
@@ -124,6 +124,7 @@ const api = {
     assertString(id, "id", 40);
     return invoke("kevrai:workspaces:switch", id);
   },
+  onUpdateAvailable: (cb) => listen("kevrai:update-available", cb),
   onUpdateProgress: (cb) => listen("kevrai:update-progress", cb),
   onUpdateDownloaded:(cb) => listen("kevrai:update-downloaded", cb),
   onUpdateError:    (cb) => listen("kevrai:update-error", cb),

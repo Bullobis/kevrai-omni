@@ -36,6 +36,19 @@ function closeOverlay() {
   overlayClose(el);
 }
 
+function setUpdateDot(show, version) {
+  const btn = $("[data-action=check-updates]");
+  if (!btn) return;
+  btn.classList.toggle("has-update", !!show);
+  if (show) {
+    btn.title = t("update.autoFoundTitle", { v: version || "?" });
+    btn.setAttribute("aria-label", btn.title);
+  } else {
+    btn.title = t("header.checkUpdates");
+    btn.setAttribute("aria-label", btn.title);
+  }
+}
+
 function setStatus(text) {
   const s = $("#update-status");
   if (s) s.textContent = text;
@@ -101,6 +114,13 @@ async function runCheck() {
     setStatus(t("update.busy"));
     return;
   }
+  if (r?.unsupported) {
+    // .deb installs cannot be replaced in place by electron-updater; point the
+    // user at the release page instead of showing a generic failure。
+    setStatus(t("update.unsupportedDeb"));
+    setUpdateDot(false);
+    return;
+  }
   if (r?.error) {
     setStatus(t("update.checkFailed"));
     toast(t("update.checkErrToast", { err: r.error }), { kind: "err" });
@@ -108,6 +128,7 @@ async function runCheck() {
   }
   if (r?.updateAvailable) {
     setStatus(t("update.found"));
+    setUpdateDot(true, r.version);
     showInfo(true);
     const cur = $("#update-current");
     const lat = $("#update-latest");
@@ -124,6 +145,7 @@ async function runCheck() {
     setDownloadButton(true);
   } else {
     setStatus(t("update.upToDate", { v: r?.currentVersion || "?" }));
+    setUpdateDot(false);
   }
 }
 
@@ -194,6 +216,13 @@ export function wireUpdate() {
   if (dl) dl.addEventListener("click", () => runDownload());
   const ins = $("#btn-update-install");
   if (ins) ins.addEventListener("click", () => runInstall());
+
+  // Background check (20 s after launch, every 6 h) pushes this event; keep the
+  // dialog closed and only mark the header button plus a quiet toast.
+  api.onUpdateAvailable((p) => {
+    setUpdateDot(true, p?.version);
+    toast(t("update.autoFound", { v: p?.version || "?" }), { kind: "info", ttl: 9000 });
+  });
 
   // Close on any [data-action=close-update] (header × + footer 关闭) and on
   // backdrop click.
