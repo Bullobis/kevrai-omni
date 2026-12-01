@@ -24,6 +24,7 @@ import threading
 import time as _time
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from enum import Enum
@@ -130,6 +131,113 @@ def expand_engine_candidates(url: str) -> list[str]:
         if cand not in out:
             out.append(cand)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Speed / latency aware mirror selection
+# ---------------------------------------------------------------------------
+# 只按顺序试候选的问题：源站 github.com 一直「成功」，只是慢（mainland
+# 常见 20-80 KB/s），于是一辈子不会 fallback 到镜像。这里在真正下载前
+# 并发探测每个候选的前 512 KiB，按实测速度 + TTFB 综合排序后再下载。
+
+#: 探测窗口（字节）。太小会被 TCP 慢启动误导，太大则白耗流量。
+_PROBE_BYTES = 512 * 1024
+#: 单候选探测总预算；超过就按已收到的字节算速度并关闭连接。
+_PROBE_BUDGET_S = 3.0
+
+
+@dataclass
+class _Probe:
+    url: str
+    ok: bool
+    speed_bps: float = 0.0
+    ttfb_ms: float = 0.0
+    error: str = ""
+
+
+def _probe_candidate(url: str, *, probe_bytes: int = _PROBE_BYTES,
+                     budget_s: float = _PROBE_BUDGET_S) -> _Probe:
+    """Measure first-byte latency and effective throughput of ``url``.
+
+    A ranged GET keeps the probe cheap. Servers that ignore ``Range`` are
+    still handled: we stop reading after ``probe_bytes`` and close the
+    response, which aborts the rest of the transfer.
+    """
+    headers = {
+        "User-Agent": _UA(),
+        "Range": f"bytes=0-{max(0, probe_bytes - 1)}",
+        "Accept-Encoding": "identity",
+    }
+    timeout = httpx.Timeout(connect=5.0, read=8.0, write=8.0, pool=5.0)
+    t0 = _time.monotonic()
+    try:
+        with httpx.Client(timeout=timeout, follow_redirects=True,
+                          headers=headers) as client:
+            with client.stream("GET", url) as resp:
+                if resp.status_code not in (200, 206):
+                    return _Probe(url, False, error=f"HTTP {resp.status_code}")
+                ttfb = _time.monotonic() - t0
+                total = 0
+                for chunk in resp.iter_bytes(64 * 1024):
+                    total += len(chunk)
+                    if total >= probe_bytes:
+                        break
+                    if _time.monotonic() - t0 > budget_s:
+                        break
+        elapsed = max(1e-6, _time.monotonic() - t0)
+        if total <= 0:
+            return _Probe(url, False, error="empty probe")
+        return _Probe(url, True, speed_bps=total / elapsed,
+                      ttfb_ms=ttfb * 1000.0)
+    except Exception as exc:  # noqa: BLE001 — 探测失败只影响排序
+        return _Probe(url, False, error=f"{type(exc).__name__}: {exc}")
+
+
+def rank_download_candidates(candidates: list[str]) -> list[str]:
+    """Order mirrors by measured speed *and* latency, not declaration order.
+
+    Scoring (only among successfully probed candidates):
+
+        score = 0.7 * (speed / max_speed) + 0.3 * (min_ttfb / ttfb)
+
+    so a fast-but-laggy mirror can still beat a snappy-but-slow one, while
+    both dimensions matter. Unprobeable candidates are appended in their
+    original order as fallbacks. Set ``KEVRAI_ENGINE_SPEED_PROBE=0`` to
+    restore the old sequential behaviour.
+    """
+    urls = [u for u in candidates if u]
+    if len(urls) < 2 or os.environ.get("KEVRAI_ENGINE_SPEED_PROBE", "1") == "0":
+        return urls
+    probes: list[_Probe] = []
+    try:
+        with ThreadPoolExecutor(max_workers=min(4, len(urls))) as pool:
+            probes = list(pool.map(_probe_candidate, urls))
+    except Exception as exc:  # noqa: BLE001 — 探测层故障不阻断安装
+        log.debug("mirror probe failed, keeping order: %s", exc)
+        return urls
+
+    ok = [p for p in probes if p.ok]
+    if not ok:
+        return urls
+    max_speed = max((p.speed_bps for p in ok), default=1.0) or 1.0
+    min_ttfb = max(1.0, min((p.ttfb_ms for p in ok), default=1.0))
+
+    def score(p: _Probe) -> float:
+        return 0.7 * (p.speed_bps / max_speed) + 0.3 * (min_ttfb / p.ttfb_ms)
+
+    ok.sort(key=lambda p: (score(p), p.speed_bps, -p.ttfb_ms), reverse=True)
+    measured = [p.url for p in ok]
+    rest = [u for u in urls if u not in measured]
+    ordered = measured + rest
+    best = ok[0]
+    log.info(
+        "engine mirror pick: %s (%.1f KB/s, ttfb %.0f ms; %d probed)",
+        best.url, best.speed_bps / 1024.0, best.ttfb_ms, len(ok),
+    )
+    for p in probes:
+        log.debug("probe %s ok=%s %.1f KB/s ttfb %.0fms %s",
+                  p.url, p.ok, p.speed_bps / 1024.0, p.ttfb_ms, p.error)
+    return ordered
 
 
 def expand_git_candidates(url: str) -> list[str]:
@@ -773,7 +881,7 @@ class EngineManager:
         target_file = target_dir / "engine.bin"
         tmp = target_file.with_suffix(".partial")
 
-        candidates = expand_engine_candidates(url)
+        candidates = rank_download_candidates(expand_engine_candidates(url))
         last_err: Exception | None = None
         completed = False
 
@@ -1624,7 +1732,7 @@ def download_zip_engine(url: str, root: Path, engine_id: str) -> InstallResult:
     target_dir = engine_install_dir(root) / engine_id
     target_dir.mkdir(parents=True, exist_ok=True)
     tmp = target_dir / "download.tmp"
-    candidates = expand_engine_candidates(url)
+    candidates = rank_download_candidates(expand_engine_candidates(url))
     last_err: Exception | None = None
     for cand in candidates:
         try:
