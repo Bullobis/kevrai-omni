@@ -373,8 +373,8 @@ def infer_engines(
     override = _OFFICIAL_ENGINE_OVERRIDES.get(repo_l)
     if override is not None:
         known = known_engine_ids()
-        ordered = [e for e in override if e in known]
-        return ordered, (not ordered)
+        selected = [e for e in override if e in known]
+        return selected, (not selected)
 
     if any(_GGUF_RE.search(p) for p in paths):
         has_mmproj = any(_MMPROJ_RE.search(p) for p in paths)
