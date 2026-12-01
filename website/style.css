@@ -425,3 +425,7 @@ button,input,select,textarea{font:inherit}
   html{scroll-behavior:auto}
   *{transition:none!important;animation:none!important}
 }
+
+/* Download page: secondary GitHub source under each platform. */
+.mirror-line { margin: 14px 0 0; font-size: 13px; color: var(--muted, #8b949e); }
+.mirror-line a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
