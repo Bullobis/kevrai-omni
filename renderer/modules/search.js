@@ -9,7 +9,7 @@ import { debounce } from "./debounce.js";
 import { escapeHtml } from "./net.js";
 import { emptyStateIconSvg } from "./empty-state.js";
 import { isFavorite, getRecent } from "./favorites.js";
-import { t } from "./i18n.js";
+import { t, getLocale as currentLocale } from "./i18n.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -530,9 +530,9 @@ function renderDegradedBanner() {
   }
   // Raw hub/code pairs like "curated（network）" read like debug output. Map
   // them to product names and keep the technical code out of the primary line.
-  const HUB_NAMES = { curated: "本地精选", hf: "HuggingFace", modelscope: "魔搭", local: "本地" };
-  const hubs = [...new Set(searchState.warnings.map((w) => HUB_NAMES[w.hub] || w.hub || "在线源"))];
-  const labels = hubs.join("、");
+  const HUB_NAMES = { curated: t("search.hubCurated"), hf: "HuggingFace", modelscope: t("search.hubModelScope"), local: t("search.hubLocal") };
+  const hubs = [...new Set(searchState.warnings.map((w) => HUB_NAMES[w.hub] || w.hub || t("search.hubOnline")))];
+  const labels = hubs.join(currentLocale() === "zh-CN" ? "、" : ", ");
   host.innerHTML = `${t("market.degradedBanner", { labels: escapeHtml(labels) })}
     <button class="link-btn" id="hub-degraded-retry">${t("market.retry")}</button>`;
   const btn = host.querySelector("#hub-degraded-retry");

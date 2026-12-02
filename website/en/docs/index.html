@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quick start · Kevrai Omni</title>
+<meta name="description" content="First-time guide to Kevrai Omni: install the app, prepare an inference engine, download a model, and learn the essential shortcuts.">
+<meta name="theme-color" content="#080b09">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../style.css">
+<link rel="alternate" hreflang="zh-CN" href="https://kevrai.dpdns.org/docs/">
+<link rel="alternate" hreflang="en" href="https://kevrai.dpdns.org/en/docs/">
+<link rel="alternate" hreflang="x-default" href="https://kevrai.dpdns.org/docs/">
+</head>
+<body>
+
+<div class="release-bar">
+  <div class="shell release-inner">
+    <span class="release-tag">DOCS</span>
+    <span>For Kevrai Omni v4.18.4</span>
+    <a href="https://github.com/Bullobis/kevrai-omni" target="_blank" rel="noopener">Browse the source on GitHub <span aria-hidden="true">↗</span></a>
+  </div>
+</div>
+
+<header class="site-header">
+  <div class="shell nav">
+    <a class="brand" href="../" aria-label="Kevrai Omni home">
+      <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <rect x="1" y="1" width="30" height="30" rx="8" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M11 8.5v15M11 16l8.5-7.5M11.6 16l8.7 7.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="21.5" cy="10" r="2" fill="currentColor"/>
+      </svg>
+      <span class="brand-type"><b>KEVRAI</b><small>OMNI</small></span>
+    </a>
+    <nav class="nav-links" aria-label="Main navigation">
+      <a href="../#capabilities">Features</a>
+      <a href="../#screens">Screens</a>
+      <a href="../downloads/">Download</a>
+      <a href="./" class="on">Docs</a>
+      <a href="https://github.com/Bullobis/kevrai-omni" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <div class="nav-actions">
+      <a class="lang-switch" href="../../docs/" hreflang="zh-CN" lang="zh-CN">中文</a>
+      <a class="btn btn-primary nav-cta" href="../downloads/">Download v4.18.4</a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="subpage">
+    <div class="shell">
+      <article class="prose">
+        <div class="eyebrow">QUICK START · v4.18.4</div>
+        <h1 style="margin-top:16px">First run</h1>
+        <p class="subpage-head" style="padding:0;margin:8px 0 0;border:0">Three steps, no terminal required. If something goes wrong, open an issue on GitHub Issues.</p>
+
+        <h3>1. Install the app</h3>
+        <p>Pick your platform on the <a href="../downloads/">download page</a>. On Windows, run the <code>.exe</code>. On macOS, open the <code>.dmg</code> and drag the app into Applications. On Linux, install the <code>.deb</code>, or make the AppImage executable and run it.</p>
+
+        <h3>2. Prepare an inference engine</h3>
+        <p>First launch walks you through engine installation. <code>llama.cpp</code> is the default for chat and runs GGUF models with the broadest compatibility. Install <code>MNN</code> separately when you need MNN-quantized models. App, engines, and models are independent layers; installing an engine never re-downloads the app.</p>
+        <p>Progress and failure reasons are shown live. If GitHub times out, the app includes mirrors; you can also switch download sources in Settings.</p>
+
+        <h3>3. Download and run a model</h3>
+        <p>Open the Model Market and search for a model. Each card lists size, recommended engine, and runtime memory so you can pick the right quantization for your hardware. Click “Download model”, then select it on the chat page when the download finishes.</p>
+        <p>If a card offers two buttons, they mean different things: <b>Install engine</b> prepares the runtime, and <b>Download model</b> fetches the weights. They do not replace each other; first-time setup usually needs both.</p>
+
+        <h3>Everyday controls</h3>
+        <ol>
+          <li><code>Ctrl/⌘ + K</code>: open the command palette and fuzzy-search any feature.</li>
+          <li><code>Ctrl/⌘ + /</code>: show all keyboard shortcuts.</li>
+          <li>Settings switch dark/light theme, Chinese/English, and the model and engine directories.</li>
+          <li>The Model Market supports favorites and recent models to keep frequently used ones close.</li>
+          <li>The Agent page shows a reasoning card; expand it to inspect reasoning steps, tool names, and call parameters.</li>
+        </ol>
+
+        <h3>Common questions</h3>
+        <p><b>Engine install spins forever?</b> It is usually a GitHub timeout. Wait for the retry, or switch download sources in Settings; if it still fails, check the log page for the exact error.</p>
+        <p><b>Model download stopped halfway?</b> Click download again to resume from the last byte; it does not restart from zero.</p>
+        <p><b>macOS refuses to open the app?</b> Go to System Settings → Privacy &amp; Security and allow it. If it is still blocked, right-click the app and choose Open.</p>
+        <p><b>llama.cpp or MNN?</b> Start with llama.cpp; the GGUF ecosystem is the most complete. Choose MNN when you need smaller quantized models or run on specific ARM/domestic hardware.</p>
+
+        <div class="note">
+          Stuck? Open an issue on
+          <a href="https://github.com/Bullobis/kevrai-omni/issues">GitHub Issues</a>
+          with your OS version, app version, and a log excerpt so it can be diagnosed faster.
+        </div>
+      </article>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="shell footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href="../">
+        <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect x="1" y="1" width="30" height="30" rx="8" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M11 8.5v15M11 16l8.5-7.5M11.6 16l8.7 7.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="21.5" cy="10" r="2" fill="currentColor"/>
+        </svg>
+        <span class="brand-type"><b>KEVRAI</b><small>OMNI</small></span>
+      </a>
+      <p>An open-source local AI workstation.<br>Your models stay here. Your data does too.</p>
+    </div>
+    <div class="footer-col"><h4>Product</h4><a href="../downloads/">Download</a><a href="../#screens">Screenshots</a><a href="../#capabilities">Features</a><a href="./">Quick start</a></div>
+    <div class="footer-col"><h4>Project</h4><a href="https://github.com/Bullobis/kevrai-omni" target="_blank" rel="noopener">GitHub</a><a href="https://github.com/Bullobis/kevrai-omni/releases" target="_blank" rel="noopener">Releases</a><a href="https://github.com/Bullobis/kevrai-omni/issues" target="_blank" rel="noopener">Issues</a></div>
+    <div class="footer-col"><h4>License</h4><span>Community License 2.5</span><span>Open, auditable source</span><span>© 2026 Kevrai Omni</span></div>
+  </div>
+  <div class="shell footer-bottom"><span>Built for local inference.</span><span>Windows · macOS · Linux</span></div>
+</footer>
+
+</body>
+</html>

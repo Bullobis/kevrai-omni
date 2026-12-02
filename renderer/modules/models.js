@@ -10,7 +10,7 @@ import { toggleFavorite, isFavorite, bumpRecent } from "./favorites.js";
 import {
   toggleCompare, isInCompare, registerModel,
 } from "./compare.js";
-import { t } from "./i18n.js";
+import { t, formatNumber } from "./i18n.js";
 import { pickQuantization } from "./quant-picker.js";
 import {
   resolveEngine, readRemembered, readGlobalDefault, pickEngine, applyEngineChoice,
@@ -1100,8 +1100,8 @@ function renderDetail(m, gguf) {
 
     <h3 class="section">${t("market.heatAndTime")}</h3>
     <div class="detail-grid">
-      ${detailRow(t("market.detailDownloads"), m.downloads > 0 ? m.downloads.toLocaleString() : "")}
-      ${detailRow(t("market.detailLikes"), m.likes > 0 ? m.likes.toLocaleString() : "")}
+      ${detailRow(t("market.detailDownloads"), m.downloads > 0 ? formatNumber(m.downloads) : "")}
+      ${detailRow(t("market.detailLikes"), m.likes > 0 ? formatNumber(m.likes) : "")}
       ${detailRow(t("market.detailHeat"), m.trending_score > 0 ? String(m.trending_score) : "")}
       ${detailRow(t("market.detailCreated"), fmtDate(m.created_at))}
       ${detailRow(t("market.detailUpdated"), fmtDate(m.updated_at))}

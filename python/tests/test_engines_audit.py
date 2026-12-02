@@ -213,7 +213,10 @@ def test_concurrent_installs_do_not_clobber_manifest(tmp_path: Path):
 
     # Patch ONCE in the main thread — patching/unpatching from inside each
     # worker would race on the module attribute.
-    with patch.object(eng_mod, "_stream_download", side_effect=fake_stream):
+    with (
+        patch.object(eng_mod, "_stream_download", side_effect=fake_stream),
+        patch.object(eng_mod, "rank_download_candidates", side_effect=lambda c: list(c)),
+    ):
         def worker(eid: str):
             return mgr.install(eid, f"https://github.com/x/y/releases/v1/{eid}.zip")
 
@@ -255,7 +258,10 @@ def test_lock_serializes_not_parallel(tmp_path: Path):
         active -= 1
         Path(tmp).write_bytes(zip_path.read_bytes())
 
-    with patch.object(eng_mod, "_stream_download", side_effect=fake_stream):
+    with (
+        patch.object(eng_mod, "_stream_download", side_effect=fake_stream),
+        patch.object(eng_mod, "rank_download_candidates", side_effect=lambda c: list(c)),
+    ):
         t1 = threading.Thread(
             target=lambda: mgr.install("ser-A", "https://github.com/x/y/a.zip")
         )

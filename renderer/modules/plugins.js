@@ -5,6 +5,7 @@
 import { api } from "./api.js";
 import { escapeHtml } from "./net.js";
 import { toast } from "./toast.js";
+import { t } from "./i18n.js";
 
 const PLUGIN_TEMPLATE = (p) => {
   const id = escapeHtml(p.id || "");
@@ -15,8 +16,8 @@ const PLUGIN_TEMPLATE = (p) => {
   const hooks = (p.hooks || []).map((h) => `<span class="pill">${escapeHtml(h)}</span>`).join("");
   const activeCls = p.active ? " installed active" : " installed";
   const state = p.active
-    ? `<span class="pill ok">● 已激活</span>`
-    : `<span class="pill">○ 已安装</span>`;
+    ? `<span class="pill ok">● ${t("plugins.active")}</span>`
+    : `<span class="pill">○ ${t("plugins.installed")}</span>`;
   return `
     <div class="card plugin${activeCls}" data-plugin-id="${id}">
       <div class="card-head">
@@ -36,15 +37,15 @@ const PLUGIN_TEMPLATE = (p) => {
       </div>
       <div class="card-foot row">
         ${p.active
-          ? `<button class="btn ghost" data-action="plugin-deactivate">停用</button>
-             <button class="btn ghost danger" data-action="plugin-remove">卸载</button>`
-          : `<button class="btn primary" data-action="plugin-activate">激活</button>
-             <button class="btn ghost danger" data-action="plugin-remove">卸载</button>`}
+          ? `<button class="btn ghost" data-action="plugin-deactivate">${t("plugins.deactivate")}</button>
+             <button class="btn ghost danger" data-action="plugin-remove">${t("plugins.remove")}</button>`
+          : `<button class="btn primary" data-action="plugin-activate">${t("plugins.activate")}</button>
+             <button class="btn ghost danger" data-action="plugin-remove">${t("plugins.remove")}</button>`}
       </div>
     </div>`;
 };
 
-const MARKET_EMPTY = `
+function marketEmpty() { return `
   <div class="empty-state">
     <div class="empty-state-iconwrap">
       <svg class="ic empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -54,9 +55,10 @@ const MARKET_EMPTY = `
         <path d="M12 22V12"/>
       </svg>
     </div>
-    <h3 class="empty-state-title">暂无插件</h3>
-    <p class="empty-state-hint">在上方粘贴 Git 仓库地址或 DSH 插件市场链接。</p>
+    <h3 class="empty-state-title">${t("plugins.emptyTitle")}</h3>
+    <p class="empty-state-hint">${t("plugins.emptyHint")}</p>
   </div>`;
+}
 
 export async function refreshPlugins() {
   const grid = document.getElementById("plugins-grid");
@@ -65,12 +67,12 @@ export async function refreshPlugins() {
     const resp = await api.pluginsList();
     const list = resp?.plugins || [];
     if (!list.length) {
-      grid.innerHTML = MARKET_EMPTY;
+      grid.innerHTML = marketEmpty();
       return;
     }
     grid.innerHTML = list.map(PLUGIN_TEMPLATE).join("");
   } catch (e) {
-    grid.innerHTML = MARKET_EMPTY;
+    grid.innerHTML = marketEmpty();
   }
 }
 
@@ -80,17 +82,17 @@ function bindInstall() {
   if (!btn || !urlInput) return;
   btn.addEventListener("click", async () => {
     const url = urlInput.value.trim();
-    if (!url) return toast("请输入插件仓库地址", { kind: "warn" });
-    btn.disabled = true; btn.textContent = "安装中…";
+    if (!url) return toast(t("plugins.needUrl"), { kind: "warn" });
+    btn.disabled = true; btn.textContent = t("plugins.installing");
     try {
       const resp = await api.pluginInstall(url);
-      toast(`已安装 ${resp?.plugin?.name || "插件"}`, { kind: "ok" });
+      toast(t("plugins.installedToast", { name: resp?.plugin?.name || "plugin" }), { kind: "ok" });
       urlInput.value = "";
       await refreshPlugins();
     } catch {
       // toast already shown by api.wrap()
     } finally {
-      btn.disabled = false; btn.textContent = "从 Git 安装";
+      btn.disabled = false; btn.textContent = t("plugins.installGit");
     }
   });
   urlInput.addEventListener("keydown", (e) => {
@@ -111,17 +113,17 @@ function bindCardClicks() {
     const orig = btn.textContent;
     try {
       if (action === "plugin-activate") {
-        btn.textContent = "激活中…";
+        btn.textContent = t("plugins.activating");
         await api.pluginActivate(id);
-        toast(`插件 ${id} 已激活`, { kind: "ok" });
+        toast(t("plugins.activatedToast", { id }), { kind: "ok" });
       } else if (action === "plugin-deactivate") {
-        btn.textContent = "停用中…";
+        btn.textContent = t("plugins.deactivating");
         await api.pluginDeactivate(id);
-        toast(`插件 ${id} 已停用`);
+        toast(t("plugins.deactivatedToast", { id }));
       } else if (action === "plugin-remove") {
-        btn.textContent = "卸载中…";
+        btn.textContent = t("plugins.removing");
         await api.pluginRemove(id);
-        toast(`插件 ${id} 已卸载`);
+        toast(t("plugins.removedToast", { id }));
       }
       await refreshPlugins();
     } catch { /* api.wrap 已 toast */ }

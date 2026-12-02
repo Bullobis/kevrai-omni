@@ -71,6 +71,16 @@ button,input,select,textarea{font:inherit}
 .release-inner a{color:var(--fg-soft);border-bottom:1px solid rgba(237,242,237,.25);padding-bottom:1px}
 .release-inner a:hover{color:var(--accent);border-color:var(--accent)}
 
+/* language switch */
+.nav-actions{display:flex;align-items:center;gap:14px;margin-left:auto;flex:none}
+.lang-switch{
+  display:inline-flex;align-items:center;justify-content:center;padding:7px 11px;border:1px solid var(--line);border-radius:999px;
+  color:var(--muted);font:600 11.5px/1 var(--mono);letter-spacing:.06em;white-space:nowrap;
+  transition:color .18s,border-color .18s;
+}
+.lang-switch:hover{color:var(--fg);border-color:var(--line-strong)}
+@media (max-width:720px){.nav-actions{gap:9px}.lang-switch{padding:6px 9px;font-size:11px}}
+
 /* header */
 .site-header{
   position:sticky;top:0;z-index:50;

@@ -67,6 +67,72 @@ export function t(key, params) {
   return params ? interpolate(raw, params) : raw;
 }
 
+
+// 后端仍以中文 detail 返回错误。英文界面在展示前做一次本地化：
+// 常见错误按模式翻译，未覆盖的中文错误回退为通用英文提示（原文进控制台日志）。
+const SERVER_ERROR_PATTERNS = [
+  [/^GGUF 仓库枚举失败[:：]\s*(.*)$/s, (m) => `Failed to enumerate the GGUF repository: ${m[1]}`],
+  [/^GGUF 仓库 refs 枚举失败[:：]\s*(.*)$/s, (m) => `Failed to enumerate GGUF refs: ${m[1]}`],
+  [/^MNN 模型尚未加载$/, () => "No MNN model is loaded yet."],
+  [/^OCR 失败[:：]\s*(.*)$/s, (m) => `OCR failed: ${m[1]}`],
+  [/^PP-OCRv6 需要 det_model 与 rec_model 同时提供$/, () => "PP-OCRv6 requires both det_model and rec_model."],
+  [/^WebDAV 同步失败[:：]\s*(.*)$/s, (m) => `WebDAV sync failed: ${m[1]}`],
+  [/^data URL 解码失败[:：]\s*(.*)$/s, (m) => `Failed to decode the data URL: ${m[1]}`],
+  [/^entry_id 与 repo 只能提供一项$/, () => "Provide either entry_id or repo, not both."],
+  [/^entry_id 与 repo 至少提供一项$/, () => "Provide entry_id or repo."],
+  [/^image_b64 解码失败[:：]\s*(.*)$/s, (m) => `Failed to decode image_b64: ${m[1]}`],
+  [/^image_path 与 image_b64 至少提供一项$/, () => "Provide image_path or image_b64."],
+  [/^invalid repo: (.*?)（须为 owner\/name 格式）$/s, (m) => `Invalid repo ${m[1]}: expected owner/name.`],
+  [/^messages 不能为空$/, () => "messages cannot be empty."],
+  [/^messages 中没有可用内容$/, () => "messages contains no usable content."],
+  [/^model_choices 必须是对象$/, () => "model_choices must be an object."],
+  [/^prompt 不能为空（图生图可只给图片）$/, () => "prompt is required (image-to-image may provide only an image)."],
+  [/^prompt 不能为空$/, () => "prompt is required."],
+  [/^stem not found（允许的格式：(.*?)）$/s, (m) => `Audio stem not found (allowed formats: ${m[1]}).`],
+  [/^vLLM 调用失败[:：]\s*(.*)$/s, (m) => `vLLM call failed: ${m[1]}`],
+  [/^(.+) 文件不存在[:：]\s*(.*)$/s, (m) => `${m[1]} file not found: ${m[2]}`],
+  [/^分镜生成失败[:：]\s*(.*)$/s, (m) => `Storyboard generation failed: ${m[1]}`],
+  [/^剧本生成失败[:：]\s*(.*)$/s, (m) => `Script generation failed: ${m[1]}`],
+  [/^加载失败[:：]\s*(.*)$/s, (m) => `Load failed: ${m[1]}`],
+  [/^图片不存在[:：]\s*(.*)$/s, (m) => `Image not found: ${m[1]}`],
+  [/^头脑风暴失败[:：]\s*(.*)$/s, (m) => `Brainstorm failed: ${m[1]}`],
+  [/^媒体下载失败[:：]\s*(.*)$/s, (m) => `Media download failed: ${m[1]}`],
+  [/^尚未选择可用的本地大脑模型.*$/s, () => "No local brain model selected. Choose one on the AI Agent page first."],
+  [/^已有 MNN 模型下载任务进行中$/, () => "An MNN model download is already in progress."],
+  [/^恢复失败[:：]\s*(.*)$/s, (m) => `Restore failed: ${m[1]}`],
+  [/^推理失败[:：]\s*(.*)$/s, (m) => `Inference failed: ${m[1]}`],
+  [/^枚举文件失败[:：]\s*(.*)$/s, (m) => `File enumeration failed: ${m[1]}`],
+  [/^渲染计划失败[:：]\s*(.*)$/s, (m) => `Plan rendering failed: ${m[1]}`],
+  [/^源路径不存在[:：]\s*(.*)$/s, (m) => `Source path not found: ${m[1]}`],
+  [/^缺少 script 对象$/, () => "Missing the script object."],
+  [/^缺少 storyboard 对象$/, () => "Missing the storyboard object."],
+  [/^获取剧作方法论失败[:：]\s*(.*)$/s, (m) => `Failed to load the dramaturgy guide: ${m[1]}`],
+  [/^获取短剧选项失败[:：]\s*(.*)$/s, (m) => `Failed to load short-drama options: ${m[1]}`],
+  [/^该模型已下载[:：]\s*(.*)$/s, (m) => `This model is already downloaded: ${m[1]}`],
+  [/^输出路径必须位于模型目录内[:：]\s*(.*)$/s, (m) => `The output path must be inside the model directory: ${m[1]}`],
+  [/^输出路径非法[:：]\s*(.*)$/s, (m) => `Invalid output path: ${m[1]}`],
+  [/^model (.+) not found$/, (m) => `Model ${m[1]} not found.`],
+  [/^.*未安装.*$/, () => "The required component is not installed."],
+  [/^.*超时.*$/, () => "The operation timed out."],
+  [/^.*不支持.*$/, () => "This operation is not supported."],
+  [/^.*权限.*$/, () => "Permission denied."],
+  [/^.*显存.*$/, () => "Not enough VRAM for this operation."],
+  [/^.*内存.*$/, () => "Not enough memory for this operation."],
+  [/^.*网络.*$/, () => "Network request failed."],
+  [/^.*不存在.*$/, () => "The requested resource was not found."],
+];
+
+/** localizeServerMessage(msg) — 英文界面下把后端中文错误转成英文。 */
+export function localizeServerMessage(msg) {
+  const text = String(msg == null ? "" : msg);
+  if (currentLocale !== "en-US" || !/[\u4e00-\u9fff]/.test(text)) return text;
+  for (const [re, fn] of SERVER_ERROR_PATTERNS) {
+    const m = re.exec(text);
+    if (m) return fn(m);
+  }
+  return t("api.serverErrorGeneric");
+}
+
 /** 注册/覆盖某语言字典（合并式：浅合并到已有 dict 上）。测试与浏览器启动都可用。 */
 export function registerDict(lang, dict) {
   if (!lang || !dict || typeof dict !== "object") return;
@@ -95,6 +161,30 @@ export function setLocale(lang) {
       try { window.dispatchEvent(new CustomEvent("kevrai:locale-changed", { detail: { locale: lang } })); } catch (_) {}
     }
   });
+}
+
+
+/** formatNumber(n) — 按当前语言格式化数字（千分位等）。 */
+export function formatNumber(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return String(n == null ? "" : n);
+  try {
+    return new Intl.NumberFormat(currentLocale).format(v);
+  } catch (_) {
+    return String(v);
+  }
+}
+
+/** formatDate(value, opts?) — 按当前语言格式化日期，默认月日。 */
+export function formatDate(value, opts) {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const options = opts || { month: "short", day: "numeric" };
+  try {
+    return new Intl.DateTimeFormat(currentLocale, options).format(d);
+  } catch (_) {
+    return d.toISOString().slice(0, 10);
+  }
 }
 
 /** getLocale() — 当前语言。 */

@@ -97,7 +97,7 @@ function renderCapabilities() {
   if (modelSel) {
     const models = (cap.models && cap.models.length)
       ? cap.models
-      : [{ id: "kevrai/preview-video", label: "轻量预览（离线，非 AI）" }];
+      : [{ id: "kevrai/preview-video", label: t("ltx.previewModel") }];
     modelSel.innerHTML = models.map((m) =>
       `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label || m.id)}</option>`).join("");
     const preferred = models.some((m) => m.id === cap.model) ? cap.model : models[0].id;

@@ -6,7 +6,7 @@
 // 核心状态操作为纯函数（便于单测），DOM 渲染与交互在 init 中。
 "use strict";
 
-import { t } from "./i18n.js";
+import { t, formatDate } from "./i18n.js";
 
 const MAX_ITEMS = 50;
 const STORE_KEY = "kevrai:notifications";
@@ -82,8 +82,7 @@ export function relTime(ts, now = Date.now()) {
   if (m < 60) return t("notification.minutesAgo", { m });
   const h = Math.floor(m / 60);
   if (h < 24) return t("notification.hoursAgo", { h });
-  const d = new Date(ts);
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
+  return formatDate(ts);
 }
 
 // ── 实际状态与持久化 ─────────────────────────────────────────────────────────

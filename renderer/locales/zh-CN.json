@@ -16,7 +16,8 @@
     "cancel": "取消",
     "save": "保存",
     "close": "关闭",
-    "confirm": "确定"
+    "confirm": "确定",
+    "detailAria": "详情"
   },
   "nav": {
     "market": "模型市场",
@@ -306,7 +307,10 @@
     "capSourceCatalog": "目录标签推断",
     "capSourceCurated": "人工核对",
     "capDuration": "建议时长",
-    "capDurationValue": "建议最长 {max} 秒"
+    "capDurationValue": "建议最长 {max} 秒",
+    "gridAria": "模型列表",
+    "compareAria": "模型对比",
+    "zeroCount": "0 条"
   },
   "engines": {
     "title": "AI 引擎",
@@ -495,7 +499,12 @@
     "modelNeedsAudio": "需要音频输入",
     "modelNeedsVideo": "需要视频输入",
     "needAudio": "请选择音频",
-    "needVideo": "请选择视频"
+    "needVideo": "请选择视频",
+    "videoModel": "视频模型",
+    "audioPh": "选择音频文件",
+    "videoPh": "选择视频文件",
+    "imagePh": "选择或粘贴图片路径",
+    "previewModel": "轻量预览（离线，非 AI）"
   },
   "settings": {
     "title": "设置",
@@ -575,7 +584,11 @@
     "densityCompact": "紧凑",
     "uiScale": "界面缩放",
     "uiScaleHint": "大屏 / 4K 显示器可放大到 125–150%，让卡片与文字保持可读；缩放对整个窗口生效。",
-    "tokenEstimate": "在输入框旁显示 Token 预估"
+    "tokenEstimate": "在输入框旁显示 Token 预估",
+    "navScheduler": "计划任务",
+    "tokenToggle": "显示/隐藏 Token",
+    "importConfirm": "已选择备份文件。请选择导入方式：",
+    "mcpStdioLocal": "stdio (本地)"
   },
   "webdav": {
     "title": "WebDAV 云备份",
@@ -1315,7 +1328,8 @@
     "run": "开始转写",
     "pickFirst": "请先选择音频文件",
     "failed": "转写失败：{err}",
-    "engineInstalled": "引擎已安装"
+    "engineInstalled": "引擎已安装",
+    "autoDetect": "自动检测"
   },
   "embeddings": {
     "title": "向量嵌入",
@@ -1334,7 +1348,8 @@
     "enterFirst": "请先输入待嵌入文本",
     "failed": "生成嵌入失败：{err}",
     "copied": "已复制",
-    "engineInstalled": "引擎已安装"
+    "engineInstalled": "引擎已安装",
+    "bgeM3": "BGE-M3（多语言）"
   },
   "separation": {
     "title": "音源分离",
@@ -1484,7 +1499,11 @@
     "lyrics": "歌词（仅 ACE-Step）",
     "durationMax": "该模型最长 {max} 秒",
     "nonCommercial": "非商用许可",
-    "durationTooLong": "这个模型最长 {max} 秒"
+    "durationTooLong": "这个模型最长 {max} 秒",
+    "cfgFree": "1.0（更自由）",
+    "cfgRecommended": "3.0（推荐）",
+    "cfgStrict": "5.0（更贴合）",
+    "marketSuffix": "· 市场"
   },
   "image": {
     "title": "图片生成",
@@ -1534,7 +1553,9 @@
     "diffusersReady": "本地 Diffusers 引擎已就绪，可直接加载模型市场图片模型。",
     "diffusersMissing": "本地 Diffusers 引擎未安装；模型市场图片模型需要它，安装后即可生成。",
     "diffusersUnknown": "无法检测本地 Diffusers 引擎。",
-    "diffusersInstalled": "本地 Diffusers 引擎安装完成"
+    "diffusersInstalled": "本地 Diffusers 引擎安装完成",
+    "diffusersChecking": "正在检测本地 Diffusers 引擎…",
+    "installDiffusers": "安装本地 Diffusers 引擎"
   },
   "threed": {
     "title": "3D 生成",
@@ -1580,7 +1601,23 @@
     "videoPath": "输入视频路径（视频→4D）",
     "videoFirst": "视频→4D 需要填写输入视频路径",
     "worldModelNote": "官方世界模型（首次需下载权重/源码）",
-    "openOutput": "打开输出文件"
+    "openOutput": "打开输出文件",
+    "modelTripoSR": "TripoSR（MIT，最快，仅图生）",
+    "noteTripoSR": "纯 MIT，无地区限制；仅顶点色无 PBR。",
+    "modelTRELLIS": "TRELLIS（MIT，PBR 网格，仅图生）",
+    "noteTRELLIS": "MIT；只支持单图输入，不支持文生 3D。",
+    "modelHunyuan3D": "Hunyuan3D 2（腾讯社区许可，质量高）",
+    "noteHunyuan3D": "非 MIT：有月活上限，且商用排除欧盟/英国/韩国；文生 3D 实为串联文生图。",
+    "modelPreview3D": "轻量预览（离线，非 AI，秒出 GLB）",
+    "notePreview3D": "无需显卡/权重，确定性生成可打开的网格预览。",
+    "modelShapE": "Shap-E（MIT，文生 3D 轻量基线）",
+    "noteShapE": "Diffusers 原生 ShapEPipeline；速度快，质量中等。",
+    "modelInstantMesh": "InstantMesh（Apache-2.0，单图前馈）",
+    "noteInstantMesh": "需按官方仓库安装 InstantMesh 代码；单图重建。",
+    "modelMIDI3D": "MIDI-3D（Apache-2.0，多视图）",
+    "noteMIDI3D": "官方主路径是多张参考图；单图仅作粗略预览。",
+    "marketSuffix": " · 市场",
+    "licenseTencentCommunity": "腾讯社区许可"
   },
   "knowledge": {
     "title": "知识库（RAG）",
@@ -1632,7 +1669,10 @@
     "noAnswer": "未生成回答，请检查知识库内容或选择回答模型",
     "streamConnFailed": "无法获取知识库流式连接信息",
     "streamFailed": "知识库流式连接失败",
-    "askFailed": "知识库提问出错"
+    "askFailed": "知识库提问出错",
+    "kbNamePh": "我的笔记",
+    "queryPh": "输入想查的关键词",
+    "questionPh": "知识库能回答什么？"
   },
   "sidebar": {
     "manageTitle": "管理侧边栏",
@@ -1721,7 +1761,8 @@
     "cancel": "取消"
   },
   "api": {
-    "failed": "{name} 失败：{msg}"
+    "failed": "{name} 失败：{msg}",
+    "serverErrorGeneric": "服务返回错误，请查看日志了解详情。"
   },
   "errorHandler": {
     "reload": "重新加载",
@@ -1811,5 +1852,42 @@
     "count": "共 {n} 个版本",
     "cancel": "取消",
     "download": "下载选中版本"
+  },
+  "plugins": {
+    "title": "插件市场",
+    "hint": "安装、激活、停用来自 GitHub 的 DSH 兼容插件。插件通过 cordis.yml manifest 声明能力（tool / engine / command）。",
+    "urlPh": "owner/repo 或 https://github.com/owner/repo.git",
+    "installGit": "从 Git 安装",
+    "active": "已激活",
+    "installed": "已安装",
+    "activate": "激活",
+    "deactivate": "停用",
+    "remove": "卸载",
+    "installing": "安装中…",
+    "activating": "激活中…",
+    "deactivating": "停用中…",
+    "removing": "卸载中…",
+    "emptyTitle": "暂无插件",
+    "emptyHint": "在上方粘贴 Git 仓库地址或 DSH 插件市场链接。",
+    "needUrl": "请输入插件仓库地址",
+    "installedToast": "已安装 {name}",
+    "activatedToast": "插件 {id} 已激活",
+    "deactivatedToast": "插件 {id} 已停用",
+    "removedToast": "插件 {id} 已卸载"
+  },
+  "search": {
+    "hubCurated": "本地精选",
+    "hubModelScope": "魔搭",
+    "hubLocal": "本地",
+    "hubOnline": "在线源"
+  },
+  "env": {
+    "pypiOfficial": "PyPI 官方",
+    "aliyunPypi": "阿里云 PyPI 镜像",
+    "tsinghuaPypi": "清华 PyPI 镜像",
+    "huaweiPypi": "华为云 PyPI 镜像",
+    "tencentPypi": "腾讯云 PyPI 镜像",
+    "hfOfficial": "HuggingFace 官方",
+    "aliyunOss": "阿里云 OSS"
   }
 }

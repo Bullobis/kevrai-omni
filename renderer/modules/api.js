@@ -3,7 +3,7 @@
 // Errors are caught and logged as toasts; the caller may also catch them.
 "use strict";
 import { toast } from "./toast.js";
-import { t } from "./i18n.js";
+import { t, localizeServerMessage } from "./i18n.js";
 
 function wrap(name, fn) {
   return async (...args) => {
@@ -12,9 +12,16 @@ function wrap(name, fn) {
       return r;
     } catch (e) {
       // Always show an error toast; never silent.
-      const msg = (e && e.message) ? String(e.message) : String(e);
+      const raw = (e && e.message) ? String(e.message) : String(e);
+      const msg = localizeServerMessage(raw);
+      if (raw !== msg) console.error(`[api:${name}]`, raw);
       toast(t("api.failed", { name, msg }), { kind: "err" });
-      throw e;
+      // Re-throw a localized error so callers that interpolate err.message
+      // into their own template do not leak Chinese into the English UI.
+      const localized = new Error(msg);
+      if (e && typeof e === "object") Object.assign(localized, e);
+      localized.message = msg;
+      throw localized;
     }
   };
 }

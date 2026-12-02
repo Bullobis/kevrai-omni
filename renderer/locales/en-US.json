@@ -16,7 +16,8 @@
     "cancel": "Cancel",
     "save": "Save",
     "close": "Close",
-    "confirm": "Confirm"
+    "confirm": "Confirm",
+    "detailAria": "Details"
   },
   "nav": {
     "market": "Model Market",
@@ -306,7 +307,10 @@
     "capSourceCatalog": "inferred from catalog tags",
     "capSourceCurated": "manually reviewed",
     "capDuration": "Duration guidance",
-    "capDurationValue": "recommended up to {max}s"
+    "capDurationValue": "recommended up to {max}s",
+    "gridAria": "Model list",
+    "compareAria": "Compare models",
+    "zeroCount": "0 models"
   },
   "engines": {
     "title": "AI Engines",
@@ -495,7 +499,12 @@
     "modelNeedsAudio": "requires audio input",
     "modelNeedsVideo": "requires video input",
     "needAudio": "Choose an audio file",
-    "needVideo": "Choose a video file"
+    "needVideo": "Choose a video file",
+    "videoModel": "Video model",
+    "audioPh": "Choose an audio file",
+    "videoPh": "Choose a video file",
+    "imagePh": "Choose or paste an image path",
+    "previewModel": "Lightweight preview (offline, not AI)"
   },
   "settings": {
     "title": "Settings",
@@ -575,7 +584,11 @@
     "densityCompact": "Compact",
     "uiScale": "UI scale",
     "uiScaleHint": "On large or 4K displays, 125–150% keeps cards and text readable; the whole window is scaled.",
-    "tokenEstimate": "Show an estimated token count next to input boxes"
+    "tokenEstimate": "Show an estimated token count next to input boxes",
+    "navScheduler": "Scheduled tasks",
+    "tokenToggle": "Show/hide token",
+    "importConfirm": "Backup file selected. Choose how to import:",
+    "mcpStdioLocal": "stdio (local)"
   },
   "webdav": {
     "title": "WebDAV cloud backup",
@@ -1315,7 +1328,8 @@
     "run": "Transcribe",
     "pickFirst": "Please choose an audio file first",
     "failed": "Transcription failed: {err}",
-    "engineInstalled": "Engine installed"
+    "engineInstalled": "Engine installed",
+    "autoDetect": "Auto-detect"
   },
   "embeddings": {
     "title": "Embeddings",
@@ -1334,7 +1348,8 @@
     "enterFirst": "Please enter text to embed first",
     "failed": "Embedding failed: {err}",
     "copied": "Copied",
-    "engineInstalled": "Engine installed"
+    "engineInstalled": "Engine installed",
+    "bgeM3": "BGE-M3 (multilingual)"
   },
   "separation": {
     "title": "Source Separation",
@@ -1484,7 +1499,11 @@
     "lyrics": "Lyrics (ACE-Step only)",
     "durationMax": "max {max}s for this model",
     "nonCommercial": "non-commercial license",
-    "durationTooLong": "This model supports up to {max}s"
+    "durationTooLong": "This model supports up to {max}s",
+    "cfgFree": "1.0 (more freedom)",
+    "cfgRecommended": "3.0 (recommended)",
+    "cfgStrict": "5.0 (closer to prompt)",
+    "marketSuffix": " · Market"
   },
   "image": {
     "title": "Image Generation",
@@ -1534,7 +1553,9 @@
     "diffusersReady": "Local Diffusers engine is ready; model-market image models can load directly.",
     "diffusersMissing": "Local Diffusers engine is not installed. Model-market image models need it.",
     "diffusersUnknown": "Could not detect the local Diffusers engine.",
-    "diffusersInstalled": "Local Diffusers engine installed"
+    "diffusersInstalled": "Local Diffusers engine installed",
+    "diffusersChecking": "Detecting the local Diffusers engine…",
+    "installDiffusers": "Install local Diffusers engine"
   },
   "threed": {
     "title": "3D Generation",
@@ -1580,7 +1601,23 @@
     "videoPath": "Input video path (video to 4D)",
     "videoFirst": "Video-to-4D needs an input video path",
     "worldModelNote": "official world model (weights/source downloaded on first use)",
-    "openOutput": "Open output file"
+    "openOutput": "Open output file",
+    "modelTripoSR": "TripoSR (MIT, fastest, image-only)",
+    "noteTripoSR": "Pure MIT, no regional limits; vertex colors only, no PBR.",
+    "modelTRELLIS": "TRELLIS (MIT, PBR mesh, image-only)",
+    "noteTRELLIS": "MIT; single-image input only, no text-to-3D.",
+    "modelHunyuan3D": "Hunyuan3D 2 (Tencent community license, high quality)",
+    "noteHunyuan3D": "Not MIT: monthly active-user cap; commercial use excludes the EU, UK, and South Korea; text-to-3D chains text-to-image with image-to-3D.",
+    "modelPreview3D": "Lightweight preview (offline, non-AI, instant GLB)",
+    "notePreview3D": "No GPU or model weights required; produces a deterministic, openable mesh preview.",
+    "modelShapE": "Shap-E (MIT, lightweight text-to-3D baseline)",
+    "noteShapE": "Native Diffusers ShapEPipeline; fast, medium quality.",
+    "modelInstantMesh": "InstantMesh (Apache-2.0, single-image feed-forward)",
+    "noteInstantMesh": "Requires installing the official InstantMesh code; single-image reconstruction.",
+    "modelMIDI3D": "MIDI-3D (Apache-2.0, multi-view)",
+    "noteMIDI3D": "The official path uses multiple reference images; a single image is only a rough preview.",
+    "marketSuffix": " · Market",
+    "licenseTencentCommunity": "Tencent Community License"
   },
   "knowledge": {
     "title": "Knowledge Base (RAG)",
@@ -1632,7 +1669,10 @@
     "noAnswer": "No answer generated. Check KB content or select a brain model.",
     "streamConnFailed": "Could not get knowledge-base stream connection info",
     "streamFailed": "Knowledge-base stream connection failed",
-    "askFailed": "Knowledge-base query failed"
+    "askFailed": "Knowledge-base query failed",
+    "kbNamePh": "My notes",
+    "queryPh": "Enter keywords to search",
+    "questionPh": "What can this knowledge base answer?"
   },
   "sidebar": {
     "manageTitle": "Manage sidebar",
@@ -1721,7 +1761,8 @@
     "cancel": "Cancel"
   },
   "api": {
-    "failed": "{name} failed: {msg}"
+    "failed": "{name} failed: {msg}",
+    "serverErrorGeneric": "The local service returned an error. Check the logs for details."
   },
   "errorHandler": {
     "reload": "Reload",
@@ -1811,5 +1852,42 @@
     "count": "{n} versions in total",
     "cancel": "Cancel",
     "download": "Download selected version"
+  },
+  "plugins": {
+    "title": "Plugin market",
+    "hint": "Install, activate, and deactivate DSH-compatible plugins from GitHub. Plugins declare capabilities (tool / engine / command) in a cordis.yml manifest.",
+    "urlPh": "owner/repo or https://github.com/owner/repo.git",
+    "installGit": "Install from Git",
+    "active": "Active",
+    "installed": "Installed",
+    "activate": "Activate",
+    "deactivate": "Deactivate",
+    "remove": "Uninstall",
+    "installing": "Installing…",
+    "activating": "Activating…",
+    "deactivating": "Deactivating…",
+    "removing": "Uninstalling…",
+    "emptyTitle": "No plugins yet",
+    "emptyHint": "Paste a Git repository or DSH plugin market link above.",
+    "needUrl": "Enter a plugin repository URL",
+    "installedToast": "Installed {name}",
+    "activatedToast": "Plugin {id} activated",
+    "deactivatedToast": "Plugin {id} deactivated",
+    "removedToast": "Plugin {id} uninstalled"
+  },
+  "search": {
+    "hubCurated": "Curated",
+    "hubModelScope": "ModelScope",
+    "hubLocal": "Local",
+    "hubOnline": "Online source"
+  },
+  "env": {
+    "pypiOfficial": "Official PyPI",
+    "aliyunPypi": "Alibaba Cloud PyPI mirror",
+    "tsinghuaPypi": "Tsinghua PyPI mirror",
+    "huaweiPypi": "Huawei Cloud PyPI mirror",
+    "tencentPypi": "Tencent Cloud PyPI mirror",
+    "hfOfficial": "Official HuggingFace",
+    "aliyunOss": "Alibaba Cloud OSS"
   }
 }

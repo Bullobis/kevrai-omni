@@ -8,21 +8,21 @@ import { unwrap } from "./net.js";
 import { t } from "./i18n.js";
 
 const KNOWN_PIP_MIRRORS = [
-  { id: "pypi-official",   label: "PyPI 官方",          url: "https://pypi.org/simple/" },
-  { id: "aliyun",          label: "阿里云 PyPI 镜像",   url: "https://mirrors.aliyun.com/pypi/simple/" },
-  { id: "tsinghua",        label: "清华 PyPI 镜像",     url: "https://pypi.tuna.tsinghua.edu.cn/simple/" },
-  { id: "huaweicloud",     label: "华为云 PyPI 镜像",   url: "https://mirrors.huaweicloud.com/repository/pypi/simple/" },
-  { id: "tencent",         label: "腾讯云 PyPI 镜像",   url: "https://mirrors.cloud.tencent.com/pypi/simple/" },
+  { id: "pypi-official",   label: "PyPI 官方", labelKey: "env.pypiOfficial",          url: "https://pypi.org/simple/" },
+  { id: "aliyun",          label: "阿里云 PyPI 镜像", labelKey: "env.aliyunPypi",   url: "https://mirrors.aliyun.com/pypi/simple/" },
+  { id: "tsinghua",        label: "清华 PyPI 镜像", labelKey: "env.tsinghuaPypi",     url: "https://pypi.tuna.tsinghua.edu.cn/simple/" },
+  { id: "huaweicloud",     label: "华为云 PyPI 镜像", labelKey: "env.huaweiPypi",   url: "https://mirrors.huaweicloud.com/repository/pypi/simple/" },
+  { id: "tencent",         label: "腾讯云 PyPI 镜像", labelKey: "env.tencentPypi",   url: "https://mirrors.cloud.tencent.com/pypi/simple/" },
 ];
 
 export const KNOWN_MODEL_MIRRORS = [
-  { id: "hf-official",  label: "HuggingFace 官方",  url: "https://huggingface.co" },
+  { id: "hf-official",  label: "HuggingFace 官方", labelKey: "env.hfOfficial",  url: "https://huggingface.co" },
   { id: "hf-mirror",    label: "HF-Mirror (CN)",    url: "https://hf-mirror.com" },
   // hf-mirror.us / hf-cn-mirror.com removed: both fail DNS (verified 2026-10),
   // listing them as selectable only set users up for dead downloads. They stay
   // as disabled presets in the backend sources_registry.
   { id: "modelscope",   label: "ModelScope (CN)",   url: "https://modelscope.cn" },
-  { id: "aliyun",       label: "阿里云 OSS",        url: "https://oss.aliyun.com" },
+  { id: "aliyun",       label: "阿里云 OSS", labelKey: "env.aliyunOss",        url: "https://oss.aliyun.com" },
 ];
 
 function el(tag, props = {}, ...children) {
@@ -119,7 +119,7 @@ function makeMirrorRow(mirror, kind, selectedSet) {
     else selectedSet.delete(mirror.id);
   });
   return el("label", { class: "mirror-row", for: id },
-    cb, el("span", { class: "mirror-label" }, mirror.label),
+    cb, el("span", { class: "mirror-label" }, mirror.labelKey ? t(mirror.labelKey) : mirror.label),
     el("span", { class: "mirror-url" }, mirror.url));
 }
 

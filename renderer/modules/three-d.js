@@ -22,13 +22,13 @@ let marketModels = [];
 // 全部选公开可下（非 gated）的仓库，避免用户卡在 HF 登录。
 // vramMin 为公开文档/后端 MODEL_LICENSES 标注的最低显存（GB），用于本机适配提示。
 const MODELS = [
-  { id: "stabilityai/TripoSR", label: "TripoSR（MIT，最快，仅图生）", t23d: false, vramMin: 6, license: "MIT", commercial: true, note: "纯 MIT，无地区限制；仅顶点色无 PBR。" },
-  { id: "JeffreyXiang/TRELLIS-image-large", label: "TRELLIS（MIT，PBR 网格，仅图生）", t23d: false, vramMin: 16, license: "MIT", commercial: true, note: "MIT；只支持单图输入，不支持文生 3D。" },
-  { id: "tencent/Hunyuan3D-2", label: "Hunyuan3D 2（腾讯社区许可，质量高）", t23d: true, vramMin: 10, license: "腾讯社区许可", commercial: "conditional", note: "非 MIT：有月活上限，且商用排除欧盟/英国/韩国；文生 3D 实为串联文生图。" },
-  { id: "kevrai/preview-3d", label: "轻量预览（离线，非 AI，秒出 GLB）", t23d: true, vramMin: 0, license: "built-in", commercial: true, note: "无需显卡/权重，确定性生成可打开的网格预览。" },
-  { id: "openai/shap-e", label: "Shap-E（MIT，文生 3D 轻量基线）", t23d: true, vramMin: 6, license: "MIT", commercial: true, note: "Diffusers 原生 ShapEPipeline；速度快，质量中等。" },
-  { id: "TencentARC/InstantMesh", label: "InstantMesh（Apache-2.0，单图前馈）", t23d: false, vramMin: 8, license: "Apache-2.0", commercial: true, note: "需按官方仓库安装 InstantMesh 代码；单图重建。" },
-  { id: "VAST-AI/MIDI-3D", label: "MIDI-3D（Apache-2.0，多视图）", t23d: false, vramMin: 8, license: "Apache-2.0", commercial: true, note: "官方主路径是多张参考图；单图仅作粗略预览。" },
+  { id: "stabilityai/TripoSR", labelKey: "threed.modelTripoSR", label: "TripoSR（MIT，最快，仅图生）", t23d: false, vramMin: 6, license: "MIT", commercial: true, noteKey: "threed.noteTripoSR", note: "纯 MIT，无地区限制；仅顶点色无 PBR。" },
+  { id: "JeffreyXiang/TRELLIS-image-large", labelKey: "threed.modelTRELLIS", label: "TRELLIS（MIT，PBR 网格，仅图生）", t23d: false, vramMin: 16, license: "MIT", commercial: true, noteKey: "threed.noteTRELLIS", note: "MIT；只支持单图输入，不支持文生 3D。" },
+  { id: "tencent/Hunyuan3D-2", labelKey: "threed.modelHunyuan3D", label: "Hunyuan3D 2（腾讯社区许可，质量高）", t23d: true, vramMin: 10, license: "腾讯社区许可", licenseKey: "threed.licenseTencentCommunity", commercial: "conditional", noteKey: "threed.noteHunyuan3D", note: "非 MIT：有月活上限，且商用排除欧盟/英国/韩国；文生 3D 实为串联文生图。" },
+  { id: "kevrai/preview-3d", labelKey: "threed.modelPreview3D", label: "轻量预览（离线，非 AI，秒出 GLB）", t23d: true, vramMin: 0, license: "built-in", commercial: true, noteKey: "threed.notePreview3D", note: "无需显卡/权重，确定性生成可打开的网格预览。" },
+  { id: "openai/shap-e", labelKey: "threed.modelShapE", label: "Shap-E（MIT，文生 3D 轻量基线）", t23d: true, vramMin: 6, license: "MIT", commercial: true, noteKey: "threed.noteShapE", note: "Diffusers 原生 ShapEPipeline；速度快，质量中等。" },
+  { id: "TencentARC/InstantMesh", labelKey: "threed.modelInstantMesh", label: "InstantMesh（Apache-2.0，单图前馈）", t23d: false, vramMin: 8, license: "Apache-2.0", commercial: true, noteKey: "threed.noteInstantMesh", note: "需按官方仓库安装 InstantMesh 代码；单图重建。" },
+  { id: "VAST-AI/MIDI-3D", labelKey: "threed.modelMIDI3D", label: "MIDI-3D（Apache-2.0，多视图）", t23d: false, vramMin: 8, license: "Apache-2.0", commercial: true, noteKey: "threed.noteMIDI3D", note: "官方主路径是多张参考图；单图仅作粗略预览。" },
 ];
 
 // 本机最佳显存（GB），init 时探测一次。
@@ -180,8 +180,8 @@ function updateFit() {
       : "";
   bar.innerHTML =
     `<div class="fit-line" style="color:${color}">● ${escapeHtml(verdict)}</div>` +
-    `<div class="fit-detail muted">${escapeHtml(m.note)} ${detail}</div>` +
-    `<div class="fit-lic"><span class="pill">${escapeHtml(m.license)}</span> ${comm}</div>`;
+    `<div class="fit-detail muted">${escapeHtml(m.noteKey ? t(m.noteKey) : m.note)} ${detail}</div>` +
+    `<div class="fit-lic"><span class="pill">${escapeHtml(m.licenseKey ? t(m.licenseKey) : m.license)}</span> ${comm}</div>`;
 }
 
 async function detectLocalVram() {
@@ -228,7 +228,7 @@ function populateModels() {
   const sel = $("#threed-model");
   if (!sel) return;
   sel.innerHTML = marketModels.map((m) =>
-    `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}${m.fromMarket ? " · 市场" : ""}</option>`).join("");
+    `<option value="${escapeHtml(m.id)}">${escapeHtml(m.labelKey ? t(m.labelKey) : m.label)}${m.fromMarket ? t("threed.marketSuffix") : ""}</option>`).join("");
   syncModeAvailability();
 }
 

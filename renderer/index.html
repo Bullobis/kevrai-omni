@@ -198,7 +198,7 @@
 
     <main id="main" class="main" tabindex="-1">
       <!-- Market pane -->
-      <section id="pane-market" class="pane active" aria-label="模型市场">
+      <section id="pane-market" class="pane active" aria-label="模型市场" data-i18n-aria-label="nav.market">
         <div class="market-head">
           <div class="market-head-copy">
             <span class="eyebrow" data-i18n="market.eyebrow">本地模型库</span>
@@ -230,20 +230,20 @@
           </select>
           <div class="search-wrap">
             <label class="visually-hidden" for="search" data-i18n="market.searchLabel">搜索模型</label>
-            <input id="search" type="search" placeholder="搜索模型（支持模糊、拼音式缩写、中文，按 / 聚焦）"
-                   autocomplete="off" aria-label="搜索模型"
+            <input id="search" type="search" placeholder="搜索模型（支持模糊、拼音式缩写、中文，按 / 聚焦）" data-i18n-placeholder="market.searchPlaceholder"
+                   autocomplete="off" aria-label="搜索模型" data-i18n-aria-label="market.searchLabel"
                    data-i18n-placeholder="market.searchPlaceholder" data-i18n-aria-label="market.searchLabel" />
           </div>
-          <span class="counter" id="models-count" aria-live="polite">0 条</span>
+          <span class="counter" id="models-count" aria-live="polite" data-i18n="market.zeroCount">0 条</span>
           <button class="secondary compare-entry" id="btn-open-compare" data-action="open-compare"
-                  type="button" aria-label="模型对比" title="模型对比"
+                  type="button" aria-label="模型对比" title="模型对比" data-i18n-aria-label="market.compareAria" data-i18n-title="market.compareAria"
                   data-i18n-aria-label="compare.title" data-i18n-title="compare.title">
             <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></svg>
             <span data-i18n="compare.toolbar">对比</span>
             <span class="compare-badge" id="compare-badge" hidden>0</span>
           </button>
         </div>
-        <div id="models-grid" class="vgrid is-loading" role="listbox" aria-label="模型列表"></div>
+        <div id="models-grid" class="vgrid is-loading" role="listbox" aria-label="模型列表" data-i18n-aria-label="market.gridAria"></div>
         <div id="models-skeleton" class="skeleton-grid" role="status" aria-live="polite" aria-label="正在加载模型" data-i18n-aria-label="market.loadingModels">
           <!-- Static first-paint placeholders: the renderer module graph takes
                longer to evaluate than the HTML paint, so buildGridSkeleton()
@@ -261,12 +261,12 @@
       </section>
 
       <!-- Hardware recommendation pane -->
-      <section id="pane-hardware" class="pane" aria-label="硬件推荐">
+      <section id="pane-hardware" class="pane" aria-label="硬件推荐" data-i18n-aria-label="nav.hardware">
         <div id="hw-root"></div>
       </section>
 
       <!-- Engines pane -->
-      <section id="pane-engines" class="pane" aria-label="AI 引擎">
+      <section id="pane-engines" class="pane" aria-label="AI 引擎" data-i18n-aria-label="nav.engines">
         <div class="pane-head">
           <h2 data-i18n="nav.engines">AI 引擎</h2>
           <p class="muted" data-i18n="engines.hint">首次安装某类模型时会提示安装对应引擎；也可在此手动预装。引擎按需下载到本地，已安装会自动跳过；安装后可检查官方新版本。</p>
@@ -279,7 +279,7 @@
       </section>
 
       <!-- Local pane -->
-      <section id="pane-local" class="pane" aria-label="本地模型">
+      <section id="pane-local" class="pane" aria-label="本地模型" data-i18n-aria-label="nav.local">
         <div class="pane-head">
           <h2 data-i18n="nav.local">本地模型</h2>
           <p class="muted" data-i18n="local.hint">从你的硬盘一键导入本地模型文件（GGUF / safetensors）。也可以把文件直接拖入窗口。</p>
@@ -301,7 +301,7 @@
       </section>
 
       <!-- GGUF pane -->
-      <section id="pane-gguf" class="pane" aria-label="GGUF 仓库">
+      <section id="pane-gguf" class="pane" aria-label="GGUF 仓库" data-i18n-aria-label="nav.gguf">
         <div class="pane-head">
           <h2 data-i18n="nav.gguf">GGUF 仓库</h2>
           <p class="muted" data-i18n="gguf.hint">列出所有 GGUF 文件。每个文件都可以在 Kevrai Omni 中单独下载，由 llama.cpp 或 MNN 加载。</p>
@@ -310,7 +310,7 @@
       </section>
 
       <!-- MNN engine pane -->
-      <section id="pane-mnn" class="pane" aria-label="MNN 引擎">
+      <section id="pane-mnn" class="pane" aria-label="MNN 引擎" data-i18n-aria-label="nav.mnn">
         <div id="mnn-root"></div>
       </section>
 
@@ -321,7 +321,7 @@
       </section>
 
       <!-- Multi-model answer comparison pane -->
-      <section id="pane-compare-answers" class="pane" aria-label="多模型对比回答">
+      <section id="pane-compare-answers" class="pane" aria-label="多模型对比回答" data-i18n-aria-label="nav.compareAnswers">
         <div class="pane-head">
           <h2 data-i18n="compareAnswers.title">多模型对比回答</h2>
           <p class="muted" data-i18n="compareAnswers.subtitle">选择多个本地模型，对同一个问题分别作答，并排对比。</p>
@@ -341,12 +341,12 @@
       </section>
 
       <!-- LTX-2.5 video generation pane -->
-      <section id="pane-ltx" class="pane" aria-label="视频生成">
+      <section id="pane-ltx" class="pane" aria-label="视频生成" data-i18n-aria-label="nav.ltx">
         <div class="ltx-header">
           <div>
             <h2 class="ltx-title" data-i18n="ltx.title">视频生成</h2>
             <p class="hint" data-i18n="ltx.hint">本地视频生成：文生视频 / 图生视频。模型列表只显示已下载到本机的模型。
-              输出目录：<code id="ltx-outputs-dir" class="pathlike"></code></p>
+              <span data-i18n="ltx.outputsDir">输出目录：</span><code id="ltx-outputs-dir" class="pathlike"></code></p>
           </div>
           <span id="ltx-engine-badge" class="ltx-badge" data-i18n="ltx.engineDetecting">检测中…</span>
         </div>
@@ -359,7 +359,7 @@
         <div class="ltx-grid">
           <div class="ltx-form">
             <label class="field">
-              <span>视频模型</span>
+              <span data-i18n="ltx.videoModel">视频模型</span>
               <select id="ltx-model"></select>
             </label>
             <p id="ltx-model-capability" class="hint ltx-model-capability" hidden></p>
@@ -386,21 +386,21 @@
             <div class="ltx-row" id="ltx-audio-row" hidden>
               <label class="field grow">
                 <span data-i18n="ltx.audioPath">音频输入路径</span>
-                <input id="ltx-audio" type="text" placeholder="选择音频文件" />
+                <input id="ltx-audio" type="text" placeholder="选择音频文件" data-i18n-placeholder="ltx.audioPh" />
               </label>
               <button class="secondary" id="ltx-pick-audio" type="button" data-i18n="ltx.pickAudio">选择…</button>
             </div>
             <div class="ltx-row" id="ltx-video-row" hidden>
               <label class="field grow">
                 <span data-i18n="ltx.videoPath">视频输入路径</span>
-                <input id="ltx-video" type="text" placeholder="选择视频文件" />
+                <input id="ltx-video" type="text" placeholder="选择视频文件" data-i18n-placeholder="ltx.videoPh" />
               </label>
               <button class="secondary" id="ltx-pick-video" type="button" data-i18n="ltx.pickVideo">选择…</button>
             </div>
             <div class="ltx-row" id="ltx-image-row" hidden>
               <label class="field grow">
                 <span id="ltx-image-label" data-i18n="ltx.imagePath">参考图片路径</span>
-                <input id="ltx-image" type="text" placeholder="选择或粘贴图片路径" />
+                <input id="ltx-image" type="text" placeholder="选择或粘贴图片路径" data-i18n-placeholder="ltx.imagePh" />
               </label>
               <button class="secondary" id="ltx-pick-image" type="button" data-i18n="ltx.pickImage">选择…</button>
             </div>
@@ -463,7 +463,7 @@
       </section>
 
       <!-- ASR (Faster Whisper) pane -->
-      <section id="pane-asr" class="pane engine-loading" aria-label="语音转写">
+      <section id="pane-asr" class="pane engine-loading" aria-label="语音转写" data-i18n-aria-label="nav.asr">
         <div class="pane-head">
           <h2 data-i18n="asr.title">语音转写</h2>
           <p class="muted" id="asr-engine-status" data-i18n="app.detecting">正在检测…</p>
@@ -522,7 +522,7 @@
       </section>
 
       <!-- Embeddings pane -->
-      <section id="pane-embeddings" class="pane engine-loading" aria-label="向量嵌入">
+      <section id="pane-embeddings" class="pane engine-loading" aria-label="向量嵌入" data-i18n-aria-label="nav.embeddings">
         <div class="pane-head">
           <h2 data-i18n="embeddings.title">向量嵌入</h2>
           <p class="muted" id="emb-engine-status" data-i18n="app.detecting">正在检测…</p>
@@ -537,7 +537,7 @@
           <div class="form-row">
             <label for="emb-model" data-i18n="embeddings.model">模型</label>
             <select id="emb-model">
-              <option value="BAAI/bge-m3">BGE-M3（多语言）</option>
+              <option value="BAAI/bge-m3" data-i18n="embeddings.bgeM3">BGE-M3（多语言）</option>
             </select>
           </div>
           <div class="form-row">
@@ -557,7 +557,7 @@
       </section>
 
       <!-- Knowledge base / RAG pane -->
-      <section id="pane-knowledge" class="pane engine-loading" aria-label="知识库">
+      <section id="pane-knowledge" class="pane engine-loading" aria-label="知识库" data-i18n-aria-label="nav.knowledge">
         <div class="pane-head">
           <h2 data-i18n="knowledge.title">知识库（RAG）</h2>
           <p class="muted" id="kb-engine-status" data-i18n="app.detecting">正在检测…</p>
@@ -566,12 +566,12 @@
         <div class="asr-form card">
           <div class="form-row">
             <label for="kb-name" data-i18n="knowledge.kbName">知识库名称</label>
-            <input id="kb-name" type="text" placeholder="我的笔记" />
+            <input id="kb-name" type="text" placeholder="我的笔记" data-i18n-placeholder="knowledge.kbNamePh" />
           </div>
           <div class="form-row">
             <label for="kb-model" data-i18n="knowledge.model">嵌入模型</label>
             <select id="kb-model">
-              <option value="BAAI/bge-m3">BGE-M3（多语言）</option>
+              <option value="BAAI/bge-m3" data-i18n="embeddings.bgeM3">BGE-M3（多语言）</option>
             </select>
           </div>
           <div class="form-grid">
@@ -623,7 +623,7 @@
         <div class="asr-form card">
           <div class="form-row">
             <label for="kb-query" data-i18n="knowledge.query">检索测试</label>
-            <input id="kb-query" type="text" placeholder="输入想查的关键词" />
+            <input id="kb-query" type="text" placeholder="输入想查的关键词" data-i18n-placeholder="knowledge.queryPh" />
           </div>
           <div class="form-actions">
             <button class="primary" id="kb-search-btn" data-i18n="knowledge.search">检索</button>
@@ -634,7 +634,7 @@
         <div class="asr-form card">
           <div class="form-row">
             <label for="kb-question" data-i18n="knowledge.ask">基于知识库提问</label>
-            <input id="kb-question" type="text" placeholder="知识库能回答什么？" />
+            <input id="kb-question" type="text" placeholder="知识库能回答什么？" data-i18n-placeholder="knowledge.questionPh" />
           </div>
           <div class="form-row">
             <label for="kb-brain" data-i18n="knowledge.brain">回答模型</label>
@@ -650,7 +650,7 @@
       </section>
 
       <!-- Source separation pane -->
-      <section id="pane-separation" class="pane engine-loading" aria-label="音源分离">
+      <section id="pane-separation" class="pane engine-loading" aria-label="音源分离" data-i18n-aria-label="nav.separation">
         <div class="pane-head">
           <h2 data-i18n="separation.title">音源分离</h2>
           <p class="muted" id="sep-engine-status" data-i18n="app.detecting">正在检测…</p>
@@ -693,7 +693,7 @@
       </section>
 
       <!-- Piper local TTS pane -->
-      <section id="pane-piper" class="pane engine-loading" aria-label="本地语音合成">
+      <section id="pane-piper" class="pane engine-loading" aria-label="本地语音合成" data-i18n-aria-label="nav.piper">
         <div class="pane-head">
           <h2 data-i18n="piper.title">本地语音合成</h2>
           <p class="muted" id="piper-engine-status" data-i18n="app.detecting">正在检测…</p>
@@ -764,7 +764,7 @@
       </section>
 
       <!-- Multimodal (image + text) chat pane -->
-      <section id="pane-multimodal" class="pane engine-loading" aria-label="多模态对话">
+      <section id="pane-multimodal" class="pane engine-loading" aria-label="多模态对话" data-i18n-aria-label="nav.multimodal">
         <div class="pane-head">
           <h2 data-i18n="multimodal.title">多模态对话</h2>
           <p class="muted" id="mm-engine-status" data-i18n="app.detecting">正在检测…</p>
@@ -853,7 +853,7 @@
       </section>
 
       <!-- Music generation pane -->
-      <section id="pane-music" class="pane engine-loading" aria-label="音乐生成">
+      <section id="pane-music" class="pane engine-loading" aria-label="音乐生成" data-i18n-aria-label="nav.music">
         <div class="pane-head">
           <h2 data-i18n="music.title">音乐生成</h2>
           <p class="muted" id="music-engine-status" data-i18n="app.detecting">正在检测…</p>
@@ -896,9 +896,9 @@
             <div class="form-row">
               <label for="music-guidance" data-i18n="music.guidance">引导强度（越高越贴合描述）</label>
               <select id="music-guidance">
-                <option value="1.0">1.0（更自由）</option>
-                <option value="3.0" selected>3.0（推荐）</option>
-                <option value="5.0">5.0（更贴合）</option>
+                <option value="1.0" data-i18n="music.cfgFree">1.0（更自由）</option>
+                <option value="3.0" selected data-i18n="music.cfgRecommended">3.0（推荐）</option>
+                <option value="5.0" data-i18n="music.cfgStrict">5.0（更贴合）</option>
               </select>
             </div>
           </div>
@@ -911,7 +911,7 @@
       </section>
 
       <!-- ComfyUI 图片生成（SD1.5 / SDXL 文生图） -->
-      <section id="pane-image" class="pane" aria-label="图片生成">
+      <section id="pane-image" class="pane" aria-label="图片生成" data-i18n-aria-label="nav.image">
         <div class="pane-head">
           <h2 data-i18n="image.title">图片生成</h2>
           <p class="muted" id="image-engine-status" data-i18n="image.engineMissing">未检测到 ComfyUI</p>
@@ -935,8 +935,8 @@
             </select>
           </div>
           <p id="image-model-capability" class="hint" hidden></p>
-          <p id="image-diffusers-status" class="hint">正在检测本地 Diffusers 引擎…</p>
-          <button class="secondary" id="image-install-diffusers" type="button" hidden>安装本地 Diffusers 引擎</button>
+          <p id="image-diffusers-status" class="hint" data-i18n="image.diffusersChecking">正在检测本地 Diffusers 引擎…</p>
+          <button class="secondary" id="image-install-diffusers" type="button" hidden data-i18n="image.installDiffusers">安装本地 Diffusers 引擎</button>
           <div class="form-row" id="image-source-row" hidden>
             <label for="image-source-path" data-i18n="image.sourcePath">输入图片（图生图）</label>
             <input id="image-source-path" type="text" placeholder="/path/to/source.png" />
@@ -1010,7 +1010,7 @@
       </section>
 
       <!-- 3D 资产生成（TripoSR / TRELLIS / Hunyuan3D） -->
-      <section id="pane-3d" class="pane" aria-label="3D 生成">
+      <section id="pane-3d" class="pane" aria-label="3D 生成" data-i18n-aria-label="nav.threed">
         <div class="pane-head">
           <h2 data-i18n="threed.title">3D 生成</h2>
           <p class="muted" id="threed-engine-status" data-i18n="threed.engineMissing">未检测到 3D 运行时</p>
@@ -1070,7 +1070,7 @@
       </section>
 
       <!-- On-device translation pane (dual-column) -->
-      <section id="pane-translate" class="pane" aria-label="翻译">
+      <section id="pane-translate" class="pane" aria-label="翻译" data-i18n-aria-label="nav.translate">
         <div class="pane-head">
           <h2 data-i18n="translate.title">翻译</h2>
           <p class="muted" id="translate-status" data-i18n="translate.hint">使用本地大脑模型离线翻译</p>
@@ -1092,12 +1092,12 @@
           <div class="translate-col card">
             <textarea id="translate-source" rows="10" maxlength="8000"
                       data-i18n-placeholder="translate.sourcePlaceholder"
-                      placeholder="输入要翻译的文本…"></textarea>
+                      placeholder="输入要翻译的文本…" data-i18n-placeholder="translate.sourcePlaceholder"></textarea>
           </div>
           <div class="translate-col card">
             <textarea id="translate-target" rows="10" readonly
                       data-i18n-placeholder="translate.targetPlaceholder"
-                      placeholder="译文将显示在这里"></textarea>
+                      placeholder="译文将显示在这里" data-i18n-placeholder="translate.targetPlaceholder"></textarea>
           </div>
         </div>
 
@@ -1108,18 +1108,18 @@
       </section>
 
       <!-- Environments pane -->
-      <section id="pane-environments" class="pane" aria-label="环境管理">
+      <section id="pane-environments" class="pane" aria-label="环境管理" data-i18n-aria-label="nav.environments">
         <div id="env-root"></div>
       </section>
 
       <!-- v4.17.5 — DSH-compatible plugin manager pane -->
-      <section id="pane-plugins" class="pane" aria-label="插件市场">
+      <section id="pane-plugins" class="pane" aria-label="插件市场" data-i18n-aria-label="plugins.title">
         <div class="plugins-head">
-          <h2>插件市场 <span class="pill">DSH cordis.yml</span></h2>
-          <p class="muted">安装、激活、停用来自 GitHub 的 DSH 兼容插件。插件通过 <code>cordis.yml</code> manifest 声明能力（tool / engine / command）。</p>
+          <h2><span data-i18n="plugins.title">插件市场</span> <span class="pill">DSH cordis.yml</span></h2>
+          <p class="muted" data-i18n="plugins.hint">安装、激活、停用来自 GitHub 的 DSH 兼容插件。插件通过 cordis.yml manifest 声明能力（tool / engine / command）。</p>
           <div class="plugins-install-row">
-            <input id="plugins-url" type="text" class="input" placeholder="owner/repo 或 https://github.com/owner/repo.git">
-            <button id="plugins-install-btn" class="btn primary">从 Git 安装</button>
+            <input id="plugins-url" type="text" class="input" placeholder="owner/repo 或 https://github.com/owner/repo.git" data-i18n-placeholder="plugins.urlPh">
+            <button id="plugins-install-btn" class="btn primary" data-i18n="plugins.installGit">从 Git 安装</button>
           </div>
         </div>
         <div id="plugins-grid" class="plugins-grid"></div>
@@ -1127,7 +1127,7 @@
     </main>
 
     <!-- Right detail panel -->
-    <aside class="detail" aria-label="详情">
+    <aside class="detail" aria-label="详情" data-i18n-aria-label="app.detailAria">
       <button class="detail-close" id="detail-close" type="button" aria-label="关闭详情" data-i18n-aria-label="market.closeDetail" title="关闭详情" data-i18n-title="market.closeDetail">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg>
       </button>
@@ -1185,7 +1185,7 @@
         <button class="ghost icon" data-action="close-settings" aria-label="关闭设置" data-i18n-aria-label="settings.closeAria">×</button>
       </header>
       <div class="settings-center">
-        <nav class="settings-nav" aria-label="设置分类">
+        <nav class="settings-nav" aria-label="设置分类" data-i18n-aria-label="settings.title">
           <button type="button" class="settings-nav-btn active" data-section="general">
             <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="M4.9 4.9l2.1 2.1"/><path d="M17 17l2.1 2.1"/><path d="M2 12h3"/><path d="M19 12h3"/><path d="M4.9 19.1 7 17"/><path d="M17 7l2.1-2.1"/></svg>
             <span data-i18n="settings.navGeneral">通用</span>
@@ -1221,7 +1221,7 @@
         </nav>
 
         <div class="settings-content">
-          <section class="settings-section" data-section="general" aria-label="通用设置">
+          <section class="settings-section" data-section="general" aria-label="通用设置" data-i18n-aria-label="settings.navGeneral">
             <h3 class="settings-group-title" data-i18n="settings.navGeneral">通用</h3>
             <label class="field">
               <span data-i18n="settings.modelDir">模型存储目录</span>
@@ -1267,7 +1267,7 @@
             </label>
           </section>
 
-          <section class="settings-section" data-section="workspaces" aria-label="工作区" hidden>
+          <section class="settings-section" data-section="workspaces" aria-label="工作区" data-i18n-aria-label="settings.navWorkspaces" hidden>
             <h3 class="settings-group-title" data-i18n="workspaces.title">工作区（独立配置）</h3>
             <p class="muted" data-i18n="workspaces.hint">每个工作区拥有独立的模型、引擎、Agent 记忆与设置；切换工作区会重启本地服务。</p>
             <div class="ws-new-row">
@@ -1279,7 +1279,7 @@
             <div id="ws-list" class="ws-list"></div>
           </section>
 
-          <section class="settings-section" data-section="tokens" aria-label="下载与令牌" hidden>
+          <section class="settings-section" data-section="tokens" aria-label="下载与令牌" data-i18n-aria-label="settings.navTokens" hidden>
             <h3 class="settings-group-title" data-i18n="settings.navTokens">下载与令牌</h3>
             <label class="field inline">
               <input id="set-allowlist-advanced" type="checkbox" />
@@ -1294,7 +1294,7 @@
               <span data-i18n="settings.hfToken">HuggingFace Token（可选）</span>
               <div class="token-field-wrap">
                 <input id="set-hf-token" type="password" autocomplete="off" placeholder="hf_xxxxxxxx" />
-                <button type="button" class="token-toggle" id="toggle-hf-token" aria-label="显示/隐藏 Token">👁</button>
+                <button type="button" class="token-toggle" id="toggle-hf-token" aria-label="显示/隐藏 Token" data-i18n-aria-label="settings.tokenToggle">👁</button>
               </div>
               <span class="mut tiny" data-i18n="settings.hfTokenHint">仅 gated（受控访问）模型需要，如 LTX-2.5：须先在 HuggingFace 仓库页面接受许可协议，再在此填入你的 Token。仅保存在本机。</span>
             </label>
@@ -1302,13 +1302,13 @@
               <span data-i18n="settings.msToken">魔搭 ModelScope Token（可选）</span>
               <div class="token-field-wrap">
                 <input id="set-ms-token" type="password" autocomplete="off" placeholder="ms_xxxxxxxx" />
-                <button type="button" class="token-toggle" id="toggle-ms-token" aria-label="显示/隐藏 Token">👁</button>
+                <button type="button" class="token-toggle" id="toggle-ms-token" aria-label="显示/隐藏 Token" data-i18n-aria-label="settings.tokenToggle">👁</button>
               </div>
               <span class="mut tiny" data-i18n="settings.msTokenHint">仅私有 / 受控仓库需要；公开检索与下载无需填写。仅保存在本机。</span>
             </label>
           </section>
 
-          <section class="settings-section" data-section="appearance" aria-label="外观" hidden>
+          <section class="settings-section" data-section="appearance" aria-label="外观" data-i18n-aria-label="settings.navAppearance" hidden>
             <h3 class="settings-group-title" data-i18n="settings.navAppearance">外观</h3>
             <label class="field">
               <span data-i18n="settings.appearancePreview">主题预览</span>
@@ -1349,7 +1349,7 @@
             </label>
           </section>
 
-          <section class="settings-section" data-section="data" aria-label="数据管理" hidden>
+          <section class="settings-section" data-section="data" aria-label="数据管理" data-i18n-aria-label="settings.navData" hidden>
             <h3 class="settings-group-title" data-i18n="settings.navData">数据管理</h3>
             <p class="mut tiny" data-i18n="settings.dataDesc">导出设置、收藏、最近使用、知识库与 Agent 对话记录为 JSON 完整备份，或从备份恢复。导出文件可能包含 Token，请妥善保管。</p>
             <div class="data-portability-actions">
@@ -1358,7 +1358,7 @@
               <input type="file" id="import-file-input" accept=".json,application/json" hidden />
             </div>
             <div class="import-confirm" id="import-confirm" hidden>
-              <p class="mut tiny" id="import-confirm-text">已选择备份文件。请选择导入方式：</p>
+              <p class="mut tiny" id="import-confirm-text" data-i18n="settings.importConfirm">已选择备份文件。请选择导入方式：</p>
               <div class="import-confirm-row">
                 <button type="button" class="secondary" id="btn-import-merge" data-i18n="settings.importMerge">合并导入</button>
                 <button type="button" class="primary" id="btn-import-replace" data-i18n="settings.importReplace">替换导入</button>
@@ -1408,19 +1408,19 @@
             </div>
           </section>
 
-          <section class="settings-section" data-section="scheduler" aria-label="计划任务" hidden>
+          <section class="settings-section" data-section="scheduler" aria-label="计划任务" data-i18n-aria-label="settings.navScheduler" hidden>
             <h3 class="settings-group-title" data-i18n="scheduler.nav">计划任务</h3>
             <p class="mut tiny" data-i18n="scheduler.desc">统一管理后台周期性任务：启停、调整周期即时生效并保存。虾聊心跳与 sidecar 健康检查共用同一调度器，不再各自独立计时。</p>
             <div id="scheduler-task-list" class="scheduler-list"></div>
           </section>
 
-          <section class="settings-section" data-section="mcp" aria-label="MCP 服务器" hidden>
+          <section class="settings-section" data-section="mcp" aria-label="MCP 服务器" data-i18n-aria-label="settings.navMcp" hidden>
             <h3 class="settings-group-title" data-i18n="settings.navMcp">MCP 服务器</h3>
             <p class="mut tiny" data-i18n="mcp.desc">连接 MCP（Model Context Protocol）服务器，让 Agent 调用它们提供的外部工具。支持本地 stdio（如 npx / uvx 拉起），以及 streamable HTTP（地址以 /mcp 结尾）与 SSE（地址以 /sse 结尾）。</p>
             <div class="mcp-add-form">
               <input type="text" id="mcp-add-name" class="input" data-i18n-placeholder="mcp.namePh" placeholder="名称">
               <select id="mcp-add-transport" class="input">
-                <option value="stdio">stdio (本地)</option>
+                <option value="stdio" data-i18n="settings.mcpStdioLocal">stdio (本地)</option>
                 <option value="streamable-http">streamable HTTP</option>
                 <option value="sse">SSE</option>
               </select>
@@ -1435,7 +1435,7 @@
             <div id="mcp-server-list" class="mcp-server-list"></div>
           </section>
 
-          <section class="settings-section" data-section="about" aria-label="关于" hidden>
+          <section class="settings-section" data-section="about" aria-label="关于" data-i18n-aria-label="settings.navAbout" hidden>
             <h3 class="settings-group-title" data-i18n="settings.navAbout">关于</h3>
             <div class="settings-about">
               <span class="about-version">Kevrai Omni <span id="settings-version">…</span></span>

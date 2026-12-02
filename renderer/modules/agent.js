@@ -5,7 +5,7 @@
 import { api } from "./api.js";
 import { toast } from "./toast.js";
 import { unwrap } from "./net.js";
-import { t } from "./i18n.js";
+import { t, getLocale } from "./i18n.js";
 import { approvalCardHtml, parseEditedParams } from "./agent-approval.js";
 import {
   QUICK_PHRASE_GROUPS, findPhraseById, composePhraseValue,
@@ -208,12 +208,13 @@ function _renderShell() {
 // 数据与「点完输入框变成什么」抽在 agent-quickphrases.js（纯函数，可单测）。
 // ---------------------------------------------------------------------------
 function _renderQpGroup(g) {
+  const en = getLocale() === "en-US";
   const chips = g.phrases.map((p) =>
     `<button type="button" class="agent-qp-chip" data-qp="${esc(p.id)}"
-      title="${esc(p.text)}">${esc(p.label)}</button>`).join("");
+      title="${esc(en && p.textEn ? p.textEn : p.text)}">${esc(en && p.labelEn ? p.labelEn : p.label)}</button>`).join("");
   return `
     <div class="agent-qp-group">
-      <span class="agent-qp-group-label">${esc(g.label)}</span>
+      <span class="agent-qp-group-label">${esc(en && g.labelEn ? g.labelEn : g.label)}</span>
       <div class="agent-qp-chips">${chips}</div>
     </div>`;
 }
@@ -481,7 +482,7 @@ function _wireQuickPhrases(root, input, sendBtn) {
     if (!chip) return;
     const hit = findPhraseById(chip.dataset.qp);
     if (!hit || !input) return;
-    input.value = composePhraseValue(input.value, hit.phrase.text);
+    input.value = composePhraseValue(input.value, getLocale() === "en-US" && hit.phrase.textEn ? hit.phrase.textEn : hit.phrase.text);
     // 触发既有 input 监听，使发送按钮随内容启用（不在此处发送）。
     input.dispatchEvent(new Event("input"));
     input.focus();

@@ -48,7 +48,7 @@ async function loadCatalogMusicModels(known) {
       existing.add(repo);
       extra.push({
         id: repo,
-        label: `${m.name || m.id} · 市场`,
+        label: `${m.name || m.id}${t("music.marketSuffix")}`,
         license: m.license || "unknown",
         duration_max_s: 120,
         supports_lyrics: false,

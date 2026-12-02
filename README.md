@@ -101,6 +101,14 @@ Kevrai Omni 的用户数据分为两部分：
 
 ---
 
+## 国际化
+
+- 应用内置 `zh-CN` / `en-US` 两套完整字典（各 1771 条）。设置页与命令面板均可即时切换，选择保存在本机；缺失 key 自动回退中文。
+- 导航、按钮、表单、无障碍标签、空状态与错误提示都走 `data-i18n` / `t()`；英文界面不会混入中文静态文案。
+- 日期与数字按当前语言格式化（`Intl.DateTimeFormat` / `NumberFormat`）。后端返回的中文错误在英文界面按模式本地化，未覆盖的错误回退为通用英文提示，原文写入控制台日志。
+- 官网提供中文 `/` 与英文 `/en/` 两套静态页面，带 `hreflang`、语言切换和双语 sitemap。
+- `renderer/__tests__/i18n-completeness.test.js` 校验中英 key 集合、占位符、英文残留中文与 HTML 绑定；`python/tests/test_website_i18n.py` 校验官网语言配对、`hreflang` 与站内链接。
+
 ## 快捷键
 下表与 `renderer/modules/command-palette.js` 中实际注册的快捷键一一对应。Windows / Linux 用 `Ctrl`，macOS 用 `⌘`（Command）。
 | 按键 | 功能 |

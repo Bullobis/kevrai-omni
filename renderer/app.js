@@ -195,7 +195,7 @@ function _localOverlay(html) {
   div.innerHTML = `<div style="max-width:860px;max-height:90vh;overflow:auto;background:var(--bg,#fff);"
     + "color:var(--fg,#111);border-radius:12px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.4)">`
     + `${html}<p style="text-align:right;margin:12px 0 0">`
-    + `<button type="button" class="secondary small" data-close-local>关闭</button></p></div>`;
+    + `<button type="button" class="secondary small" data-close-local>${t("app.close")}</button></p></div>`;
   div.addEventListener("click", (e) => {
     if (e.target === div || e.target.closest("[data-close-local]")) div.remove();
   });
