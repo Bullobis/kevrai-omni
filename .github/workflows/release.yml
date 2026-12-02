@@ -37,7 +37,7 @@ jobs:
             target: "--win nsis zip"
             archflags: "--x64"
           - name: mac
-            os: macos-14
+            os: macos-15
             target: "--mac dmg"
             archflags: "--x64 --arm64"
     runs-on: ${{ matrix.os }}
