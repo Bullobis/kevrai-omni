@@ -95,6 +95,23 @@ def test_modelscope_rows_includes_ms_only_chat_and_filters_specialists():
     assert rows["LFM3-Audio-2B-MNN"]["modality"]["understand"] == ["image", "audio"]
 
 
+def test_modelscope_endpoints_use_www_host():
+    # 裸域名会被 YUNWAF 返回 403；www 才返回 JSON。
+    assert mc._MS_ORG_SEARCH.startswith("https://www.modelscope.cn/")
+    assert mc._MS_API.startswith("https://www.modelscope.cn/")
+    assert mc._MS_RESOLVE.startswith("https://www.modelscope.cn/")
+
+
+def test_modelscope_rows_rejects_non_mnn_suffix_and_doc_pipeline():
+    data = [
+        _ms_row("SmolVLM2-256M-Video-Instruct-NPU"),
+        _ms_row("SmolDocling-256M-preview-MNN"),
+        _ms_row("Qwen3.5-2B-MNN"),
+    ]
+    rows = {r["dest_id"] for r in mc._modelscope_rows(data)}
+    assert rows == {"Qwen3.5-2B-MNN"}
+
+
 def test_live_market_merges_modelscope_and_hf_without_duplicates(monkeypatch):
     monkeypatch.setattr(mc, "_LIVE_CACHE", {"ts": 0.0, "items": []})
     monkeypatch.setattr(mc, "_fetch_modelscope_org_models", lambda: [

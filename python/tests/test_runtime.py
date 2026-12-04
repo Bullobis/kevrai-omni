@@ -317,3 +317,87 @@ def test_build_storyboard_tolerates_bad_scene_id():
 def test_normalize_script_empty_scenes_raises_llm_output_error():
     with pytest.raises(LlmOutputError):
         _normalize_script({"title": "x", "scenes": []})
+
+
+class _TruncatingUtf8Llm(_FakeLlm):
+    """MNN 3.6 returns partial UTF-8 at the output-buffer boundary."""
+
+    def __init__(self):
+        super().__init__()
+        self._calls = 0
+
+    def get_context(self):
+        self._calls += 1
+        if self._calls == 1:
+            return {"generate_str": "你好"}
+        raise UnicodeDecodeError("utf-8", b"\xe4", 0, 1, "unexpected end of data")
+
+
+def test_chat_stream_keeps_text_before_truncated_utf8(isolated_mnn):
+    isolated_mnn.setattr(mnn_runtime, "_LLM", _TruncatingUtf8Llm())
+    out = list(mnn_runtime.chat_stream("你好"))
+    assert "".join(d for d, _ in out) == "你好"
+    assert out[-1] == ("", True)
+
+
+def test_chat_explains_truncated_utf8(isolated_mnn):
+    class _Broken(_FakeLlm):
+        def response(self, prompt, stream):
+            raise UnicodeDecodeError("utf-8", b"\xe4", 0, 1, "unexpected end of data")
+
+    isolated_mnn.setattr(mnn_runtime, "_LLM", _Broken())
+    with pytest.raises(RuntimeError, match="中文多字节字符"):
+        mnn_runtime.chat("你好")
+
+
+def test_chat_uses_llm_config_template_when_apply_returns_input(monkeypatch):
+    """旧版 MNN 导出没有 config.chat_template，必须回退 llm_config 模板。"""
+    fake = mnn_runtime._FakeLlmForTests("", "normal")
+    monkeypatch.setattr(mnn_runtime, "_LLM", fake)
+    monkeypatch.setattr(mnn_runtime, "_LEGACY_TEMPLATE", {
+        "bos": "<|im_start|>",
+        "system": "You are helpful.",
+        "system_t": "System: %s<end_of_utterance>\n",
+        "user_t": "User:%s<end_of_utterance>\n",
+        "asst_t": "Assistant:%s<end_of_utterance>\n",
+    })
+    out = mnn_runtime.chat("2+2")["text"]
+    assert "<|im_start|>System: You are helpful.<end_of_utterance>" in out
+    assert "<|im_start|>User:2+2<end_of_utterance>" in out
+    assert out.rstrip().endswith("<|im_start|>Assistant:<end_of_utterance>")
+
+
+def test_read_legacy_template_rejects_missing_placeholders(tmp_path):
+    (tmp_path / "llm_config.json").write_text(
+        '{"user_prompt_template": "User:", "assistant_prompt_template": "A:%s"}',
+        encoding="utf-8",
+    )
+    assert mnn_runtime._read_legacy_template(tmp_path) is None
+
+
+def test_chat_includes_history_in_prompt(monkeypatch):
+    """MNN 每次 response 会重置上下文，历史必须显式拼进提示词。"""
+    fake = mnn_runtime._FakeLlmForTests("", "normal")
+    monkeypatch.setattr(mnn_runtime, "_LLM", fake)
+    monkeypatch.setattr(mnn_runtime, "_LEGACY_TEMPLATE", None)
+    out = mnn_runtime.chat("What is my name?", [
+        {"role": "user", "content": "My name is Tom."},
+        {"role": "assistant", "content": "Hi Tom."},
+    ])["text"]
+    assert "User: My name is Tom." in out
+    assert "Assistant: Hi Tom." in out
+    assert out.rstrip().endswith("User: What is my name?")
+
+
+def test_jinja_template_renders_real_multi_turn(monkeypatch):
+    """有 jinja.chat_template 时按 messages 原生渲染，不能把历史塞进单条 user。"""
+    monkeypatch.setattr(mnn_runtime, "_LLM", mnn_runtime._FakeLlmForTests("", "normal"))
+    monkeypatch.setattr(mnn_runtime, "_LEGACY_TEMPLATE", None)
+    monkeypatch.setattr(mnn_runtime, "_JINJA_TEMPLATE",
+                        "{% for m in messages %}{{ m.role }}:{{ m.content }}\n"
+                        "{% endfor %}{% if add_generation_prompt %}assistant:\n{% endif %}")
+    out = mnn_runtime._render_chat_prompt("what?", [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "hello"},
+    ])
+    assert out == "user:hi\nassistant:hello\nuser:what?\nassistant:\n"

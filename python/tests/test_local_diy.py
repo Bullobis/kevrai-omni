@@ -174,3 +174,28 @@ def test_mnn_local_dedupes_by_path(diy_client):
     assert r.status_code == 200
     assert r.json()["count"] == 1
     assert "diy" not in r.json()["models"][0]  # official listing wins
+
+
+def test_mnn_local_marks_unloadable_directories(diy_client):
+    """A leftover HF/draft directory must be visible but not advertised as loadable."""
+    client, mdir = diy_client
+    good = mdir / "mnn" / "good-model"
+    good.mkdir(parents=True)
+    (good / "config.json").write_text(
+        '{"llm_model": "llm.mnn", "llm_weight": "llm.mnn.weight"}', encoding="utf-8")
+    (good / "llm.mnn").write_bytes(b"\0")
+    (good / "llm.mnn.weight").write_bytes(b"\0")
+
+    bad = mdir / "mnn" / "hf-draft"
+    bad.mkdir(parents=True)
+    (bad / "config.json").write_text('{"architectures": ["DFlashDraftModel"]}',
+                                     encoding="utf-8")
+    (bad / "model.safetensors").write_bytes(b"\0")
+
+    r = client.get("/api/mnn/local")
+    assert r.status_code == 200
+    models = {m["id"]: m for m in r.json()["models"]}
+    assert models["good-model"]["loadable"] is True
+    assert "load_error" not in models["good-model"]
+    assert models["hf-draft"]["loadable"] is False
+    assert "llm_config.json" in models["hf-draft"]["load_error"]

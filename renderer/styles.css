@@ -872,6 +872,8 @@ html[data-theme="light"] .mnn-msg.user { color: #fff; }
   border: 1px solid var(--bord); background: var(--bg-1); color: var(--fg);
   font-size: var(--fs-sm);
 }
+.mnn-market-count { margin-left: auto; white-space: nowrap; }
+.mnn-market-toolbar button:disabled { opacity: .45; cursor: default; }
 .mnn-market-toolbar input[type="search"]:focus-visible,
 .mnn-market-toolbar select:focus-visible {
   outline: none; border-color: var(--acc); box-shadow: var(--focus);

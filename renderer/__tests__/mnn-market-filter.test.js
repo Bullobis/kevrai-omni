@@ -54,15 +54,19 @@ test("MNN market renders every model and filters by keyword/type/size", async ()
   const root = document.getElementById("mnn-root");
   await renderMnnPage(root);
   assert.equal(rows().length, 5);
-  assert.equal(document.querySelectorAll("#mnn-market-toolbar").length, 0);
+  assert.equal(document.getElementById("mnn-market-count").textContent, "mnn.marketCount");
+  assert.equal(document.getElementById("mnn-market-clear").disabled, true);
 
   const search = document.getElementById("mnn-market-search");
   search.value = "Qwen3-VL";
   fire(search, "input");
   assert.deepEqual(names(), ["Qwen3 VL 2B"]);
+  assert.equal(document.getElementById("mnn-market-clear").disabled, false);
+  assert.equal(document.getElementById("mnn-market-count").textContent, "mnn.marketFiltered");
 
   document.getElementById("mnn-market-clear").click();
   assert.equal(rows().length, 5);
+  assert.equal(document.getElementById("mnn-market-clear").disabled, true);
 
   const category = document.getElementById("mnn-market-category");
   category.value = "llm";

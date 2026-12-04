@@ -54,7 +54,7 @@ export async function renderMnnPage(root) {
     <div id="mnn-local" class="list"></div>
     <h3 class="section">${t("mnn.convertTitle")}</h3>
     <div id="mnn-convert" class="mnn-convert-card"></div>
-    <h3 class="section">${t("mnn.marketTitle")} <span id="mnn-market-count" class="mut tiny"></span></h3>
+    <h3 class="section">${t("mnn.marketTitle")}</h3>
     <div class="mnn-market-toolbar">
       <input id="mnn-market-search" type="search" autocomplete="off"
              placeholder="${t("mnn.searchPlaceholder")}" aria-label="${t("mnn.searchPlaceholder")}">
@@ -76,7 +76,8 @@ export async function renderMnnPage(root) {
         <option value="size-desc">${t("mnn.sortSizeDesc")}</option>
         <option value="name">${t("mnn.sortName")}</option>
       </select>
-      <button class="ghost small" id="mnn-market-clear">${t("mnn.clearFilters")}</button>
+      <span id="mnn-market-count" class="mut tiny mnn-market-count" role="status" aria-live="polite"></span>
+      <button class="ghost small" id="mnn-market-clear" disabled>${t("mnn.clearFilters")}</button>
     </div>
     <div id="mnn-market" class="list"></div>
   `;
@@ -335,16 +336,20 @@ async function renderLocal(root) {
   }
   let st = {};
   try { const r = await api.mnnStatus(); st = r?.body || r || {}; } catch (_) {}
-  el.innerHTML = models.map((m) => `
+  el.innerHTML = models.map((m) => {
+    const bad = m.loadable === false;
+    return `
     <div class="row">
       <div class="grow">
         <div class="name">${esc(m.id)}
+          ${bad ? `<span class="pill warn">${t("mnn.notLoadable")}</span>` : ""}
           ${st.loaded && st.model_dir === m.dir ? `<span class="pill ok">${t("mnn.loaded")}</span>` : ""}</div>
-        <div class="sub" title="${esc(m.dir)}">${esc(m.dir)} · ${esc(m.size_gb)} GB</div>
+        <div class="sub" title="${esc(bad ? m.load_error || m.dir : m.dir)}">${esc(m.dir)} · ${esc(m.size_gb)} GB</div>
+        ${bad ? `<div class="sub warn" title="${esc(m.load_error || "")}">${t("mnn.notLoadableHint")}</div>` : ""}
       </div>
-      ${st.loaded && st.model_dir === m.dir ? "" : `<button class="primary small" data-action="mnn-load" data-dir="${esc(m.dir)}" data-name="${esc(m.id)}">${t("mnn.load")}</button>`}
-    </div>
-  `).join("");
+      ${st.loaded && st.model_dir === m.dir ? "" : `<button class="primary small" data-action="mnn-load" data-dir="${esc(m.dir)}" data-name="${esc(m.id)}" ${bad ? "disabled" : ""}>${t("mnn.load")}</button>`}
+    </div>`;
+  }).join("");
 
   el.querySelectorAll("[data-action=mnn-load]").forEach((b) => {
     b.addEventListener("click", async () => {
@@ -629,6 +634,9 @@ async function renderMarket(root) {
     const r = await api.mnnModels();
     data = r?.body || r || {};
   } catch (e) {
+    _marketModels = [];
+    const countEl = $("#mnn-market-count", root);
+    if (countEl) countEl.textContent = "";
     el.innerHTML = `<p class="hint">${t("mnn.marketLoadFailed", { err: esc(e?.message || e) })}</p>`;
     return;
   }
@@ -693,13 +701,20 @@ function _filteredMarketModels() {
   return rows;
 }
 
+function _marketHasFilters() {
+  return !!(_marketFilter.q.trim() || _marketFilter.category !== "all"
+    || _marketFilter.size !== "all" || _marketFilter.sort !== "recommended");
+}
+
 function _renderMarketRows(root) {
   const el = $("#mnn-market", root);
   if (!el) return;
   const countEl = $("#mnn-market-count", root);
+  const clearEl = $("#mnn-market-clear", root);
   const rows = _filteredMarketModels();
   const filtered = !!(_marketFilter.q.trim() || _marketFilter.category !== "all"
     || _marketFilter.size !== "all");
+  if (clearEl) clearEl.disabled = !_marketHasFilters();
   if (countEl) {
     countEl.textContent = filtered
       ? t("mnn.marketFiltered", { shown: rows.length, total: _marketModels.length })

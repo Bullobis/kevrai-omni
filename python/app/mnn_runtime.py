@@ -9,7 +9,7 @@ The MNN wheel ships a full C++ LLM engine behind `MNN.llm`:
 This module wraps that in a singleton with:
     * lazy import (engine missing → clear error, never a crash)
     * background load / unload
-    * chat with history (apply_chat_template + response)
+    * chat with history (Jinja/legacy template + response)
     * status introspection for the UI
 
 Thread-safety: one Llm instance at a time; all calls serialize on a lock
@@ -18,6 +18,7 @@ Thread-safety: one Llm instance at a time; all calls serialize on a lock
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import multiprocessing
 import os
@@ -53,6 +54,8 @@ _STATE: dict[str, Any] = {
     "chat_count": 0,
 }
 _LLM: Any = None  # MNN.llm.Llm instance (opaque)
+_LEGACY_TEMPLATE: dict[str, Any] | None = None
+_JINJA_TEMPLATE: str = ""
 
 
 class MnnEngineMissing(RuntimeError):
@@ -217,12 +220,151 @@ def validate_model_dir(model_dir: str | Path) -> Path:
 
 
 
+def _read_legacy_template(d: Path) -> dict[str, Any] | None:
+    """读取旧版 MNN 导出（llm_config.json）里的提示词模板。
+
+    部分官方仓库（如 SmolVLM-256M）没有 config.chat_template，MNN 3.6 的
+    ``apply_chat_template(str)`` 会原样返回输入；直接送模型会得到乱码。
+    """
+    try:
+        cfg = json.loads((d / "llm_config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(cfg, dict):
+        return None
+    user_t = cfg.get("user_prompt_template")
+    asst_t = cfg.get("assistant_prompt_template")
+    if not (isinstance(user_t, str) and isinstance(asst_t, str)):
+        return None
+    if "%s" not in user_t or "%s" not in asst_t:
+        return None
+    return {
+        "bos": str(cfg.get("bos") or ""),
+        "system": str(cfg.get("system_prompt") or "You are a helpful assistant."),
+        "system_t": cfg.get("system_prompt_template") if isinstance(cfg.get("system_prompt_template"), str) else "",
+        "user_t": user_t,
+        "asst_t": asst_t,
+    }
+
+
+def _read_jinja_template(d: Path) -> str:
+    """读取 llm_config.json 里的 Jinja chat_template（新版 MNN 导出）。"""
+    try:
+        cfg = json.loads((d / "llm_config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(cfg, dict):
+        return ""
+    jinja = cfg.get("jinja")
+    if isinstance(jinja, dict) and isinstance(jinja.get("chat_template"), str):
+        return jinja["chat_template"]
+    tpl = cfg.get("chat_template")
+    return tpl if isinstance(tpl, str) else ""
+
+
+def _clean_messages(prompt: str, history: list[dict[str, str]]) -> list[dict[str, str]]:
+    msgs: list[dict[str, str]] = []
+    for m in history[-20:]:
+        if not isinstance(m, dict):
+            continue
+        role = str(m.get("role") or "").lower()
+        content = str(m.get("content") or "").strip()
+        if role in ("user", "assistant") and content:
+            msgs.append({"role": role, "content": content[:2000]})
+    msgs.append({"role": "user", "content": prompt})
+    return msgs
+
+
+def _jinja_prompt(prompt: str, history: list[dict[str, str]]) -> str:
+    from jinja2.sandbox import SandboxedEnvironment
+
+    # 模型模板来自第三方仓库，必须用沙箱环境，禁止访问 Python 对象属性。
+    env = SandboxedEnvironment(autoescape=False)  # noqa: S701 — 输出纯文本
+    tpl = env.from_string(_JINJA_TEMPLATE)
+    return str(tpl.render(
+        messages=_clean_messages(prompt, history),
+        add_generation_prompt=True,
+        bos_token="",
+        eos_token="",
+    ))
+
+
+def _legacy_prompt(text: str, history: list[dict[str, str]] | None = None) -> str:
+    tpl = _LEGACY_TEMPLATE
+    if not tpl:
+        return text
+    bos = tpl["bos"]
+    parts: list[str] = []
+    if tpl["system_t"] and "%s" in tpl["system_t"]:
+        parts.append(bos + (tpl["system_t"] % tpl["system"]))
+    for m in (history or [])[-20:]:
+        if not isinstance(m, dict):
+            continue
+        role = str(m.get("role") or "").lower()
+        content = str(m.get("content") or "").strip()
+        if not content:
+            continue
+        if role == "user":
+            parts.append(bos + (tpl["user_t"] % content[:2000]))
+        elif role == "assistant":
+            parts.append(bos + (tpl["asst_t"] % content[:2000]))
+    parts.append(bos + (tpl["user_t"] % text))
+    parts.append(bos + (tpl["asst_t"] % ""))
+    return "".join(parts)
+
+
+def _history_prompt(prompt: str, history: list[dict[str, str]]) -> str:
+    """把 UI 传来的多轮历史压成一段文本，避免不同模型的模板差异。
+
+    MNN 3.6 的 ``response()`` 每次调用都会重置上下文（实测 Qwen2.5 第二轮
+    不记得第一轮的名字），因此历史必须显式进入提示词，不能依赖引擎内部状态。
+    """
+    if not history:
+        return prompt
+    lines = ["The following is the conversation so far."]
+    total = 0
+    for m in history[-10:]:
+        if not isinstance(m, dict):
+            continue
+        role = str(m.get("role") or "").lower()
+        content = str(m.get("content") or "").strip()
+        if role not in ("user", "assistant") or not content:
+            continue
+        content = content[:1200]
+        if total + len(content) > 6000:
+            break
+        total += len(content)
+        lines.append(f"{'User' if role == 'user' else 'Assistant'}: {content}")
+    lines.append(f"User: {prompt}")
+    return "\n".join(lines)
+
+
+def _render_chat_prompt(text: str, history: list[dict[str, str]] | None = None) -> str:
+    """按模型能力选择模板：Jinja 原生多轮 > 旧版 llm_config > MNN 默认。"""
+    text = str(text or "")
+    history = history or []
+    if _JINJA_TEMPLATE:
+        try:
+            return _jinja_prompt(text, history)
+        except Exception:  # noqa: BLE001 — 模板变量不兼容时退回旧路径
+            log.warning("mnn jinja template render failed", exc_info=True)
+    if _LEGACY_TEMPLATE:
+        return _legacy_prompt(text, history)
+    if history:
+        text = _history_prompt(text, history)
+    try:
+        out = _LLM.apply_chat_template(text)
+    except Exception:  # noqa: BLE001 — some models lack template support
+        out = text
+    return str(out or text)
+
+
 def load_model(model_dir: str | Path, model_name: str = "") -> dict[str, Any]:
     """Load an MNN model directory (contains config.json). Blocking."""
     validate_model_dir(model_dir)
     if _subprocess_mode():
         return _get_client().load_model(model_dir, model_name)
-    global _LLM
+    global _LLM, _LEGACY_TEMPLATE, _JINJA_TEMPLATE
     d = Path(model_dir)
     cfg = d / "config.json"
 
@@ -235,6 +377,8 @@ def load_model(model_dir: str | Path, model_name: str = "") -> dict[str, Any]:
             create = _import_llm()
             _LLM = create(str(cfg))
             _LLM.load()
+            _LEGACY_TEMPLATE = _read_legacy_template(d)
+            _JINJA_TEMPLATE = _read_jinja_template(d)
             _STATE.update({
                 "loaded": True,
                 "model_dir": str(d),
@@ -255,11 +399,13 @@ def load_model(model_dir: str | Path, model_name: str = "") -> dict[str, Any]:
 
 
 def unload_model_locked() -> None:
-    global _LLM
+    global _LLM, _LEGACY_TEMPLATE, _JINJA_TEMPLATE
     if _LLM is not None:
         with contextlib.suppress(Exception):  # best-effort reset; ignore failures
             _LLM.reset()
     _LLM = None
+    _LEGACY_TEMPLATE = None
+    _JINJA_TEMPLATE = ""
     _STATE["loaded"] = False
     _STATE["model_dir"] = ""
     _STATE["model_name"] = ""
@@ -319,13 +465,18 @@ def chat(prompt: str, history: list[dict[str, str]] | None = None,
             raise RuntimeError("MNN 模型已卸载")
         t0 = time.monotonic()
         try:
-            try:
-                templated = _LLM.apply_chat_template({"role": "user", "content": prompt})
-            except Exception:  # noqa: BLE001 — some models lack template support
-                templated = prompt
+            # 旧模型（无 config.chat_template）在 MNN 3.6 下会原样返回输入，
+            # 必须回退到 llm_config.json 的模板，否则输出是乱码。历史显式
+            # 拼进提示词，不依赖引擎是否保留上下文。
+            templated = _render_chat_prompt(prompt, history)
             with contextlib.suppress(Exception):  # best-effort config; ignore failures
                 _LLM.set_config({"max_new_tokens": int(max(16, min(int(max_new_tokens), 4096)))})
             out = _LLM.response(templated, False)
+        except UnicodeDecodeError as e:
+            # MNN 3.6.x 在输出缓冲区边界切断中文等多字节字符时，C++ 绑定
+            # 会抛 UnicodeDecodeError。不要把底层 codec 信息直接抛给用户。
+            _STATE["error"] = "MNN 输出在中文多字节字符处被截断，请重试或换用中文能力更好的模型"
+            raise RuntimeError(_STATE["error"]) from e
         except Exception as e:  # noqa: BLE001
             _STATE["error"] = str(e)
             raise
@@ -422,12 +573,12 @@ def chat_multimodal(prompt: str, history: list[dict[str, str]] | None = None,
         t0 = time.monotonic()
         try:
             templated = m_prompt
-            with contextlib.suppress(Exception):  # best-effort template; ignore failures
-                if isinstance(m_prompt, str):
-                    templated = _LLM.apply_chat_template({"role": "user", "content": m_prompt})
-                else:
-                    # 多模态 dict 走模板可能失败，先试，失败用原 dict
-                    templated = _LLM.apply_chat_template({"role": "user", "content": m_prompt})
+            if isinstance(m_prompt, str):
+                templated = _render_chat_prompt(m_prompt, history)
+            elif isinstance(m_prompt, dict):
+                # 图片/音频仍交给 response(dict)，只替换其中的文本模板。
+                templated = dict(m_prompt)
+                templated["text"] = _render_chat_prompt(str(m_prompt.get("text") or ""), history)
             with contextlib.suppress(Exception):  # best-effort config; ignore failures
                 _LLM.set_config({"max_new_tokens": int(max(16, min(int(max_new_tokens), 4096)))})
             try:
@@ -485,8 +636,12 @@ def chat_stream(prompt: str, history: list[dict[str, str]] | None = None,
             raise RuntimeError("MNN 模型已卸载")
         try:
             templated = m_prompt
-            with contextlib.suppress(Exception):  # best-effort template; ignore failures
-                templated = _LLM.apply_chat_template({"role": "user", "content": m_prompt})
+            if isinstance(m_prompt, str):
+                templated = _render_chat_prompt(m_prompt, history)
+            elif isinstance(m_prompt, dict):
+                # 图片/音频仍交给 response(dict)，只替换其中的文本模板。
+                templated = dict(m_prompt)
+                templated["text"] = _render_chat_prompt(str(m_prompt.get("text") or ""), history)
             with contextlib.suppress(Exception):  # best-effort config; ignore failures
                 _LLM.set_config({"max_new_tokens": int(max(16, min(int(max_new_tokens), 4096)))})
         except Exception as e:  # noqa: BLE001
@@ -527,18 +682,29 @@ def chat_stream(prompt: str, history: list[dict[str, str]] | None = None,
                     raise TimeoutError(_STATE["error"])
                 try:
                     ctx = _LLM.get_context() or {}
+                    cur = str(ctx.get("generate_str", "") or "")
+                except UnicodeDecodeError:
+                    # 已生成的内容先交付，丢掉缓冲区里被截断的半个字符。
+                    if prev:
+                        yield "", True
+                        return
+                    raise
                 except Exception:  # noqa: BLE001
-                    ctx = {}
-                cur = str(ctx.get("generate_str", "") or "")
+                    cur = ""
                 if cur != prev:
                     yield cur[len(prev):], False
                     prev = cur
                 time.sleep(0.03)
             try:
                 ctx = _LLM.get_context() or {}
+                cur = str(ctx.get("generate_str", "") or "")
+            except UnicodeDecodeError:
+                if prev:
+                    yield "", True
+                    return
+                raise
             except Exception:  # noqa: BLE001
-                ctx = {}
-            cur = str(ctx.get("generate_str", "") or "")
+                cur = ""
             if cur != prev:
                 yield cur[len(prev):], False
             if err:
@@ -561,6 +727,10 @@ def _fallback_once(llm: Any, templated: Any, m_prompt: Any) -> Iterator[tuple[st
             out = llm.response(templated.get("text", "") or "", False)
         else:
             raise
+    except UnicodeDecodeError as e:
+        raise RuntimeError(
+            "MNN 输出在中文多字节字符处被截断，请重试或换用中文能力更好的模型"
+        ) from e
     except Exception:  # noqa: BLE001
         if isinstance(templated, dict):
             out = llm.response(templated.get("text", "") or "", False)

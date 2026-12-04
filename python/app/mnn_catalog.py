@@ -7,9 +7,12 @@ mirror fallback so the downloader always has a reachable source.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from . import USER_AGENT
+
+log = logging.getLogger("kevrai.mnn.catalog")
 
 # Mirror prefixes tried in order for both API listing and file downloads.
 # More sources = better reachability from CN networks (user preference).
@@ -27,17 +30,27 @@ _MIRRORS = (
 
 # ModelScope hosts the same pre-converted models under the `MNN` org —
 # fast, stable, and Range-friendly inside CN. Preferred for downloads.
-_MS_API = "https://modelscope.cn/api/v1/models"
-_MS_RESOLVE = "https://modelscope.cn/models"
+_MS_API = "https://www.modelscope.cn/api/v1/models"
+_MS_RESOLVE = "https://www.modelscope.cn/models"
 _MS_ORG = "MNN"
 # ModelScope 的组织模型列表不是 REST 资源，而是搜索端点上的组织条件查询。
 # 前端「组织 → 模型」页在未登录时走同一个请求（PUT + Criterion.organizations）。
-_MS_ORG_SEARCH = "https://modelscope.cn/api/v1/dolphin/models"
+# 必须使用 www 前缀：裸域名的同一端点会被 YUNWAF 判为 unclassified client
+# 并返回 403，而 www 域名正常返回 JSON。
+_MS_ORG_SEARCH = "https://www.modelscope.cn/api/v1/dolphin/models"
 _SKIP_SUFFIXES = (".md", ".gitattributes", ".png", ".jpg")
 
 # ModelScope 上部分 MNN 仓库没有打 ``mnn`` library 标签，但已逐个核对
 # config.json / llm.mnn，属于可加载的 MNN LLM 仓库。只对这类例外做显式白名单，
 # 避免为了 6 个仓库把 180+ 个已验证名字硬编码进代码。
+# HuggingFace 的模型列表不返回文件大小；这三个仓库是 HF-only，实测
+# 下载体积后写入提示，避免「≤1GB」筛选取不到 0.72GB 的 S 版。
+_HF_KNOWN_SIZE_GB = {
+    "MobileMoE-L-SFT-MNN": 3.0,
+    "MobileMoE-M-SFT-MNN": 1.59,
+    "MobileMoE-S-SFT-MNN": 0.72,
+}
+
 _MS_UNTAGGED_VERIFIED = frozenset({
     "MiniCPM-V-4.7-1B-MNN",
     "MiniCPM-V-4.7-35B-A3B-MNN",
@@ -53,6 +66,8 @@ _MS_NON_CHAT_MARKERS = (
     "-base-mnn", "gguf", "stable-diffusion", "bge-", "gte-", "embedding",
     "reranker", "eagle", "guard", "qnn_", "sana", "supertonic", "piper",
     "bert-vits2", "sherpa", "taoavatar", "unitalker", "397b-a17b",
+    # 文档/版面理解且只有预发布目录，公开下载 404；不是通用对话模型。
+    "smoldocling", "docling",
 )
 
 
@@ -69,42 +84,42 @@ MARKET: list[dict[str, Any]] = [
         "id": "qwen3.6-27b-mnn",
         "repo": "taobao-mnn/Qwen3.6-27B-MNN",
         "name": "Qwen3.6 27B (MNN int4)",
-        "size_gb": 16.0,
+        "size_gb": 18.9,
         "quant": "int4",
         "category": "llm",
         "trending": True,
-        "description": "Qwen3.6 27B 官方 MNN 预转换：int4 量化 16GB，MNN CPU 后端速度显著优于 llama.cpp 同级。",
-        "hardware": {"vram_gb": 4, "min_vram_gb": 0, "ram_gb": 20, "disk_gb": 16,
-                     "notes": "MNN CPU 4 线程即可运行；16GB 内存机器流畅"},
+        "description": "Qwen3.6 27B 官方 MNN 预转换：int4 量化约 19GB，MNN CPU 后端速度显著优于 llama.cpp 同级。",
+        "hardware": {"vram_gb": 4, "min_vram_gb": 0, "ram_gb": 20, "disk_gb": 19,
+                     "notes": "MNN CPU 4 线程即可运行；建议 20GB 内存"},
     },
     {
         "id": "qwen3.6-35b-a3b-mnn",
         "repo": "taobao-mnn/Qwen3.6-35B-A3B-MNN",
         "name": "Qwen3.6 35B A3B (MNN int4)",
-        "size_gb": 19.0,
+        "size_gb": 20.5,
         "quant": "int4",
         "category": "llm",
         "trending": True,
         "description": "35B MoE / 3B 激活官方 MNN 版：激活参数少，端侧吞吐极高。",
-        "hardware": {"vram_gb": 4, "min_vram_gb": 0, "ram_gb": 24, "disk_gb": 19,
-                     "notes": "MoE 激活 3B：8GB 内存即可高吞吐"},
+        "hardware": {"vram_gb": 4, "min_vram_gb": 0, "ram_gb": 24, "disk_gb": 21,
+                     "notes": "MoE 激活 3B，但权重仍需约 21GB 磁盘/内存"},
     },
     {
         "id": "qwen3.5-9b-mnn",
         "repo": "taobao-mnn/Qwen3.5-9B-MNN",
         "name": "Qwen3.5 9B (MNN int4)",
-        "size_gb": 6.0,
+        "size_gb": 7.3,
         "quant": "int4",
         "category": "llm",
         "description": "Qwen3.5 9B 官方 MNN 预转换：小钢炮能力接近上代 27B。",
-        "hardware": {"vram_gb": 3, "min_vram_gb": 0, "ram_gb": 10, "disk_gb": 6,
-                     "notes": "8GB 内存机器流畅"},
+        "hardware": {"vram_gb": 3, "min_vram_gb": 0, "ram_gb": 10, "disk_gb": 8,
+                     "notes": "建议 10GB 内存"},
     },
     {
         "id": "qwen3.5-4b-mnn",
         "repo": "taobao-mnn/Qwen3.5-4B-MNN",
         "name": "Qwen3.5 4B (MNN int4)",
-        "size_gb": 2.8,
+        "size_gb": 2.9,
         "quant": "int4",
         "category": "llm",
         "description": "Qwen3.5 4B 官方 MNN 预转换：轻薄本/迷你主机友好。",
@@ -115,53 +130,53 @@ MARKET: list[dict[str, Any]] = [
         "id": "gemma-4-e4b-mnn",
         "repo": "taobao-mnn/gemma-4-E4B-it-MNN",
         "name": "Gemma 4 E4B (MNN int4)",
-        "size_gb": 3.2,
+        "size_gb": 5.5,
         "quant": "int4",
         "category": "llm",
         "trending": True,
         "description": "Google Gemma 4 高效架构 E4B（2026-04 发布）官方 MNN 预转换。",
-        "hardware": {"vram_gb": 2, "min_vram_gb": 0, "ram_gb": 6, "disk_gb": 4,
-                     "notes": "E 系列主打低功耗设备"},
+        "hardware": {"vram_gb": 2, "min_vram_gb": 0, "ram_gb": 8, "disk_gb": 6,
+                     "notes": "E 系列主打低功耗设备；建议 8GB 内存"},
     },
     {
         "id": "gemma-4-26b-a4b-mnn",
         "repo": "taobao-mnn/gemma-4-26B-A4B-it-MNN",
         "name": "Gemma 4 26B A4B (MNN int4)",
-        "size_gb": 15.0,
+        "size_gb": 14.9,
         "quant": "int4",
         "category": "llm",
         "description": "Gemma 4 MoE：26B 总参 / 4B 激活，质量与速度兼得。",
-        "hardware": {"vram_gb": 4, "min_vram_gb": 0, "ram_gb": 18, "disk_gb": 15,
-                     "notes": "MoE 激活 4B"},
+        "hardware": {"vram_gb": 4, "min_vram_gb": 0, "ram_gb": 20, "disk_gb": 15,
+                     "notes": "MoE 激活 4B：建议 20GB 内存"},
     },
     {
         "id": "gemma-4-31b-mnn",
         "repo": "taobao-mnn/gemma-4-31B-it-MNN",
         "name": "Gemma 4 31B (MNN int4)",
-        "size_gb": 18.0,
+        "size_gb": 19.9,
         "quant": "int4",
         "category": "llm",
         "description": "Gemma 4 旗舰 dense 31B 官方 MNN 预转换。",
-        "hardware": {"vram_gb": 4, "min_vram_gb": 0, "ram_gb": 24, "disk_gb": 18,
-                     "notes": "16GB 内存起"},
+        "hardware": {"vram_gb": 4, "min_vram_gb": 0, "ram_gb": 24, "disk_gb": 20,
+                     "notes": "建议 24GB 内存"},
     },
     {
         "id": "lfm2.5-8b-a1b-mnn",
         "repo": "taobao-mnn/LFM2.5-8B-A1B-MNN",
         "name": "LFM2.5 8B A1B (MNN)",
-        "size_gb": 5.0,
+        "size_gb": 4.8,
         "quant": "int4",
         "category": "llm",
         "trending": True,
         "description": "Liquid AI 混合卷积架构（2026-06 官方 MNN 版）：1B 激活，decode 速度同级最快。",
         "hardware": {"vram_gb": 2, "min_vram_gb": 0, "ram_gb": 8, "disk_gb": 5,
-                     "notes": "速度怪兽；6GB 内存可跑"},
+                     "notes": "速度怪兽；建议 8GB 内存"},
     },
     {
         "id": "lfm2.5-230m-mnn",
         "repo": "taobao-mnn/LFM2.5-230M-MNN",
         "name": "LFM2.5 230M (MNN)",
-        "size_gb": 0.2,
+        "size_gb": 0.13,
         "quant": "int4",
         "category": "llm",
         "description": "230M 超微模型：树莓派/老手机可跑，秒级加载。",
@@ -172,7 +187,7 @@ MARKET: list[dict[str, Any]] = [
         "id": "minicpm5-1b-mnn",
         "repo": "taobao-mnn/MiniCPM5-1B-MNN",
         "name": "MiniCPM5 1B (MNN)",
-        "size_gb": 0.9,
+        "size_gb": 0.63,
         "quant": "int4",
         "category": "llm",
         "description": "面壁 MiniCPM5（2026-05）：1B 端侧旗舰，中文能力强。",
@@ -183,7 +198,7 @@ MARKET: list[dict[str, Any]] = [
         "id": "qwen2.5-coder-7b-mnn",
         "repo": "taobao-mnn/Qwen2.5-Coder-7B-Instruct-MNN",
         "name": "Qwen2.5 Coder 7B (MNN)",
-        "size_gb": 4.5,
+        "size_gb": 5.5,
         "quant": "int4",
         "category": "llm",
         "description": "代码补全专用：离线 IDE 代码助手，MNN 版低延迟。",
@@ -194,7 +209,7 @@ MARKET: list[dict[str, Any]] = [
         "id": "deepseek-r1-1.5b-mnn",
         "repo": "taobao-mnn/DeepSeek-R1-1.5B-Qwen-MNN",
         "name": "DeepSeek R1 1.5B (MNN)",
-        "size_gb": 1.1,
+        "size_gb": 1.0,
         "quant": "int4",
         "category": "llm",
         "description": "R1 蒸馏 1.5B：端侧推理链（CoT）体验模型。",
@@ -202,21 +217,10 @@ MARKET: list[dict[str, Any]] = [
                      "notes": "带思考链输出"},
     },
     {
-        "id": "gui-owl-1.5-8b-mnn",
-        "repo": "taobao-mnn/GUI-Owl-1.5-8B-Instruct-MNN",
-        "name": "GUI-Owl 1.5 8B (MNN)",
-        "size_gb": 5.5,
-        "quant": "int4",
-        "category": "vision",
-        "description": "GUI 屏幕理解智能体（2026-03）：截图问答 / 界面元素定位。",
-        "hardware": {"vram_gb": 3, "min_vram_gb": 0, "ram_gb": 10, "disk_gb": 6,
-                     "notes": "多模态截图理解"},
-    },
-    {
         "id": "glm-ocr-mnn",
         "repo": "taobao-mnn/GLM-OCR-MNN",
         "name": "GLM-OCR (MNN)",
-        "size_gb": 1.5,
+        "size_gb": 1.0,
         "quant": "int4",
         "category": "vision",
         "description": "智谱 OCR 专用模型：端侧图片文字识别。",
@@ -240,7 +244,6 @@ MODALITY: dict[str, dict] = {
     'minicpm5-1b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧文本模型；MiniCPM-V 系视觉版需另行引入'},
     'qwen2.5-coder-7b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '代码补全专用文本模型'},
     'deepseek-r1-1.5b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧推理文本模型'},
-    'gui-owl-1.5-8b-mnn': {'multimodal': True, 'understand': ['image'], 'generate': ['text'], 'notes': 'GUI 屏幕理解：截图问答/界面元素定位'},
     'glm-ocr-mnn': {'multimodal': True, 'understand': ['image'], 'generate': ['text'], 'notes': 'OCR 专用：端侧图片文字识别'},
 }
 
@@ -306,8 +309,10 @@ def _live_rows(data: Any) -> list[dict[str, Any]]:
             category, mods = "multimodal", ["image", "audio"]
         else:
             category, mods = "llm", []
-        out.append(_live_item(repo, pipeline, m.get("createdAt"),
-                              category=category, modalities=mods))
+        out.append(_live_item(
+            repo, pipeline, m.get("createdAt"), category=category, modalities=mods,
+            size_gb=_HF_KNOWN_SIZE_GB.get(repo.split("/", 1)[-1], 0.0),
+        ))
     return out
 
 
@@ -326,6 +331,10 @@ def _modelscope_rows(models: Any) -> list[dict[str, Any]]:
         if not short or short.lower() in curated:
             continue
         low = short.lower()
+        # ModelScope 的组织列表里混有 ``-NPU`` / 未发布占位仓库。只接受
+        # MNN 预转换命名，避免把 NPU/ONNX/GGUF 包装成 MNN 模型。
+        if not (low.endswith("-mnn") or "-mnn-" in low):
+            continue
         libraries = {str(x).lower() for x in (m.get("Libraries") or [])}
         if "mnn" not in libraries and short not in _MS_UNTAGGED_VERIFIED:
             continue
@@ -338,7 +347,8 @@ def _modelscope_rows(models: Any) -> list[dict[str, Any]]:
         if any(marker in low for marker in _MS_NON_CHAT_MARKERS):
             continue
         if "image-text-to-text" in tasks or any(
-                x in low for x in ("-vl-", "vision", "-vlm-", "internvl", "deepseek-vl")):
+                x in low for x in ("-vl-", "vision", "-vlm-", "internvl", "deepseek-vl",
+                                    "smolvlm", "fastvlm", "minicpm-v", "gui-owl", "glm-ocr")):
             category, mods = "vision", ["image"]
         elif "any-to-any" in tasks or "audio" in low or "omni" in low:
             category, mods = "multimodal", ["image", "audio"]
@@ -357,7 +367,6 @@ def _fetch_modelscope_org_models() -> list[dict[str, Any]]:
 
     headers = {"User-Agent": USER_AGENT}
     collected: list[dict[str, Any]] = []
-    total = None
     with httpx.Client(timeout=15.0, follow_redirects=True, headers=headers) as client:
         for page in range(1, 6):
             body = {
@@ -365,15 +374,33 @@ def _fetch_modelscope_org_models() -> list[dict[str, Any]]:
                 "PageNumber": page,
                 "SortBy": "gmt_modified",
                 "Name": "",
-                "IncludePrePublish": True,
+                # 预发布仓库在公开 resolve 端点会 404，不能进市场。
+                "IncludePrePublish": False,
                 "Criterion": [{
                     "category": "organizations",
                     "predicate": "contains",
                     "values": [_MS_ORG],
                 }],
             }
-            r = client.put(_MS_ORG_SEARCH, json=body)
-            r.raise_for_status()
+            last_err: Exception | None = None
+            for attempt in range(2):
+                try:
+                    r = client.put(_MS_ORG_SEARCH, json=body)
+                    r.raise_for_status()
+                    last_err = None
+                    break
+                except Exception as e:  # noqa: BLE001 — 403/限流时退避重试一次
+                    last_err = e
+                    if attempt == 0:
+                        import time
+                        time.sleep(1.5)
+            if last_err is not None:
+                # 已经读到前几页时保留可用结果，避免整份目录被一页失败清空。
+                if collected:
+                    log.warning("modelscope org page %s failed, keeping %s rows: %s",
+                                page, len(collected), last_err)
+                    break
+                raise last_err
             payload = (r.json().get("Data") or {}).get("Model") or {}
             rows = payload.get("Models") or []
             if not isinstance(rows, list) or not rows:

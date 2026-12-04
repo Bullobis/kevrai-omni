@@ -2771,12 +2771,22 @@ def mnn_local(request: Request) -> dict[str, Any]:
         if real in seen:
             return
         seen.add(real)
+        loadable, error = True, ""
+        try:
+            # 目录里可能残留 HuggingFace 权重、草稿头或下载中断文件。列表层
+            # 只做一次与真正 load 相同的结构校验，避免用户点了「加载」才报错。
+            from .mnn_runtime import validate_model_dir
+            validate_model_dir(d)
+        except Exception as e:  # noqa: BLE001 — 坏目录也要展示，供用户删除/重下
+            loadable, error = False, str(e)
         out.append({
             "id": d.name,
             "dir": str(d),
             "size_gb": round(
                 sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) / 1e9, 2
             ),
+            "loadable": loadable,
+            **({"load_error": error} if error else {}),
             **({"diy": True} if diy else {}),
         })
 
