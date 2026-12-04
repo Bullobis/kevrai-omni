@@ -18,7 +18,10 @@ export function shortLabel(repo) {
 
 /** Render one checkbox per selectable brain model. */
 export function modelCheckboxesHtml(models) {
-  const list = Array.isArray(models) ? models : [];
+  // Compare runs each model through TextBrainManager (Transformers only).
+  // Keep MNN entries out until that backend is wired into compare.
+  const list = (Array.isArray(models) ? models : [])
+    .filter((m) => m && (!m.kind || m.kind === "transformers"));
   if (!list.length) {
     return `<p class="muted">${escapeHtml(t("compareAnswers.noModels"))}</p>`;
   }

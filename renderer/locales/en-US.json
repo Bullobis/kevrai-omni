@@ -960,7 +960,7 @@
     "stop": "Stop",
     "stopSent": "Stop requested",
     "ruleAuto": "Basic mode (no local model)",
-    "brainNote": "Autonomous mode: a local model plans and chains tool calls; the first turn downloads and loads it.",
+    "brainNote": "Autonomous mode: every downloaded compatible local model is listed; the first turn loads the selected model, which may take a while for larger models.",
     "brainSelected": "Brain selected: {model}",
     "ruleSelected": "Switched to basic mode",
     "brainWillLoad": "The brain loads on the first chat; please wait.",
@@ -990,7 +990,8 @@
     "traceHintOpen": "collapse",
     "deepThink": "Deep thinking",
     "deepThinkMeta": "{n} steps",
-    "deepThinkLive": "Thinking…"
+    "deepThinkLive": "Thinking…",
+    "brainNeedsEngine": "MNN engine not installed"
   },
   "mnn": {
     "title": "MNN inference engine (Alibaba open-source)",

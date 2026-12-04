@@ -325,8 +325,10 @@ function _wireEvents(root) {
       brainSelect.disabled = true;
       try {
         const r = unwrap(await api.agentSetBrain(brainSelect.value));
+        const picked = brainSelect.options[brainSelect.selectedIndex];
+        const pickedLabel = (picked && picked.textContent) || brainSelect.value;
         toast(brainSelect.value
-          ? t("agent.brainSelected", { model: brainSelect.value })
+          ? t("agent.brainSelected", { model: pickedLabel })
           : t("agent.ruleSelected"), { kind: "ok" });
         await Promise.all([_refreshStatus(), _loadBrain()]);
         if (!r.llm_ready && brainSelect.value) {
@@ -647,17 +649,31 @@ async function _loadBrain() {
   if (!sel) return;
   try {
     const res = unwrap(await api.agentBrain());
+    const models = Array.isArray(res.models) ? res.models : [];
+    const specOf = (m) => m.spec || `transformers:${m.repo}`;
     const opts = [
       `<option value="">${t("agent.ruleAuto")}</option>`,
-      ...(res.models || []).map((m) =>
-        `<option value="transformers:${esc(m.repo)}">${esc(m.label)}</option>`),
+      ...models.map((m) => {
+        const size = Number(m.size_gb) > 0
+          ? ` · ${Number(m.size_gb).toFixed(1)} GB` : "";
+        const blocked = m.available === false;
+        const label = `${m.label || m.repo}${size}${
+          blocked ? ` · ${t("agent.brainNeedsEngine")}` : ""}`;
+        return `<option value="${esc(specOf(m))}"${
+          blocked ? " disabled" : ""} title="${
+          esc(m.repo_id || m.repo || "")}">${esc(label)}</option>`;
+      }),
     ];
+    const current = res.spec || "";
+    // A configured remote/OpenAI backend is not in the downloaded-model list;
+    // keep it visible instead of silently resetting the select to rule mode.
+    if (current && !models.some((m) => specOf(m) === current)) {
+      opts.push(`<option value="${esc(current)}">${esc(current)}</option>`);
+    }
     sel.innerHTML = opts.join("");
-    sel.value = res.backend === "transformers"
-      ? `transformers:${res.repo}`
-      : "";
+    sel.value = current;
     const hint = document.getElementById("agent-brain-hint");
-    if (hint) hint.textContent = res.backend === "transformers"
+    if (hint) hint.textContent = ["transformers", "mnn"].includes(res.backend)
       ? t("agent.brainNote") : "";
   } catch (e) {
     console.warn("brain load failed:", e);

@@ -497,6 +497,10 @@ async function populateBrains() {
     const r = await api.agentBrain();
     const data = (r && r.body) ? r.body : r;
     (data.models || []).forEach((m) => {
+      // The knowledge-base answer path uses TextBrainManager, which only
+      // loads Transformers causal LMs. MNN entries are valid Agent brains but
+      // must not be offered here until this path supports them.
+      if (m.kind && m.kind !== "transformers") return;
       const o = document.createElement("option");
       o.value = m.repo || "";
       o.textContent = m.label || m.repo;

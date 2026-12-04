@@ -26,6 +26,15 @@ test("modelCheckboxesHtml empty list message", () => {
   assert.match(modelCheckboxesHtml([]), /noModels/);
 });
 
+test("modelCheckboxesHtml excludes MNN entries (compare is Transformers-only)", () => {
+  const html = modelCheckboxesHtml([
+    { repo: "/models/a", label: "A", kind: "transformers" },
+    { repo: "C:/models/b", label: "B", kind: "mnn" },
+  ]);
+  assert.match(html, /value="\/models\/a"/);
+  assert.doesNotMatch(html, /models\/b/);
+});
+
 test("answerColumnsHtml renders answers", () => {
   const html = answerColumnsHtml([
     { repo: "a/x", answer: "first answer", error: null },
