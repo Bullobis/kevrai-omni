@@ -435,3 +435,40 @@ def test_video_models_declare_duration_guidance():
         assert dur["source"], model_id
     # 20 seconds at 24fps needs 481 frames before normalization.
     assert cap["limits"]["num_frames"][1] >= 481
+
+
+def test_quantization_validation():
+    from app.ltx_runtime import LtxParamError, LtxParams
+
+    p = LtxParams(prompt="x", quantization="fp8")
+    p.validate()
+    assert p.quantization == "fp8"
+    with pytest.raises(LtxParamError):
+        LtxParams(prompt="x", quantization="int4").validate()
+
+
+def test_low_vram_presets_enable_fp8_and_tiling():
+    for pid in ("balanced", "speed", "draft"):
+        preset = PRESETS[pid]
+        assert preset["quantization"] == "fp8"
+        assert preset["enable_vae_tiling"] is True
+        assert preset["enable_model_cpu_offload"] is True
+
+
+def test_enable_fp8_uses_layerwise_casting():
+    from app import ltx_runtime
+
+    class FakeTransformer:
+        def __init__(self):
+            self.kwargs = None
+
+        def enable_layerwise_casting(self, **kwargs):
+            self.kwargs = kwargs
+
+    class FakePipe:
+        def __init__(self):
+            self.transformer = FakeTransformer()
+
+    pipe = FakePipe()
+    assert ltx_runtime._enable_fp8(pipe, "fp8") is True
+    assert pipe.transformer.kwargs is not None

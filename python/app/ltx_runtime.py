@@ -21,11 +21,12 @@ loader tries a list of known class names and reports a clear
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -73,18 +74,24 @@ PRESETS: dict[str, dict[str, Any]] = {
         "label": "平衡 (12GB·实验)",
         "width": 768, "height": 432, "num_frames": 97,
         "num_inference_steps": 25, "guidance_scale": 3.0, "vram_gb": 12,
+        "quantization": "fp8", "enable_model_cpu_offload": True,
+        "enable_vae_tiling": True,
         "note": "低于官方最低 16GB：需蒸馏量化权重，可能显存不足",
     },
     "speed": {
         "label": "速度优先 (8GB·实验)",
         "width": 512, "height": 320, "num_frames": 65,
         "num_inference_steps": 20, "guidance_scale": 2.5, "vram_gb": 8,
+        "quantization": "fp8", "enable_model_cpu_offload": True,
+        "enable_vae_tiling": True,
         "note": "低于官方最低 16GB：需蒸馏量化权重，可能显存不足",
     },
     "draft": {
         "label": "草稿 (4GB·实验)",
         "width": 384, "height": 256, "num_frames": 33,
         "num_inference_steps": 12, "guidance_scale": 2.0, "vram_gb": 4,
+        "quantization": "fp8", "enable_model_cpu_offload": True,
+        "enable_vae_tiling": True,
         "note": "低于官方最低 16GB：需蒸馏量化权重，可能显存不足",
     },
 }
@@ -163,7 +170,10 @@ class LtxParams:
     fps: int = 24
     output_format: str = "mp4"         # mp4 | gif
     enable_vae_slicing: bool = True
+    enable_vae_tiling: bool = False
     enable_model_cpu_offload: bool = False
+    quantization: str = "none"         # none | fp8 | fp8-cast
+    use_distilled: bool = False        # 蒸馏权重：步数/CFG 由调用方显式给出
 
     def validate(self) -> None:
         if self.mode not in ("t2v", "i2v"):
@@ -197,6 +207,9 @@ class LtxParams:
             raise LtxParamError("fps must be 1..60")
         if self.output_format not in ("mp4", "gif"):
             raise LtxParamError("output_format must be mp4 or gif")
+        if self.quantization not in ("none", "fp8", "fp8-cast"):
+            raise LtxParamError(
+                "quantization must be none, fp8 or fp8-cast")
         if not (0.1 <= float(self.strength) <= 1.0):
             raise LtxParamError("strength must be 0.1..1.0")
         if self.mode == "i2v":
@@ -433,7 +446,25 @@ class LtxManager:
         stem = f"ltx25_{task.id}_{int(task.started_at)}"
         ext = "mp4" if p.output_format == "mp4" else "gif"
         out = self.output_root / f"{stem}.{ext}"
-        return _write_video(frames, out, fps=p.fps, fmt=p.output_format)
+        written = _write_video(frames, out, fps=p.fps, fmt=p.output_format)
+        # Reproducibility snapshot: a rendered clip is only useful for a
+        # content pipeline if the seed, preset, model and memory switches can
+        # be replayed.  The JSON sits next to the clip with the same stem.
+        try:
+            snapshot = {
+                "output": written.name,
+                "seed_used": getattr(task, "seed_used", p.seed),
+                "params": asdict(p),
+            }
+            (self.output_root / f"{stem}.json").write_text(
+                json.dumps(snapshot, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except (OSError, TypeError):
+            # The clip is the deliverable; a failed sidecar must not turn a
+            # finished render into an error.
+            pass
+        return written
 
 
 # ---------------------------------------------------------------------------
@@ -518,13 +549,56 @@ def _autocast_dtype() -> Any:
     return torch.float32
 
 
+def _enable_fp8(pipe: Any, quantization: str) -> bool:
+    """Best-effort FP8 layerwise casting across diffusers versions."""
+    if quantization not in ("fp8", "fp8-cast"):
+        return False
+    try:
+        import torch
+    except Exception:  # noqa: BLE001
+        return False
+    targets = [pipe, getattr(pipe, "transformer", None)]
+    for target in targets:
+        if target is None:
+            continue
+        fn = getattr(target, "enable_layerwise_casting", None)
+        if not callable(fn):
+            continue
+        try:
+            fn(storage_dtype=torch.float8_e4m3fn,
+               compute_dtype=torch.bfloat16)
+            return True
+        except TypeError:
+            try:
+                fn(storage_dtype=torch.float8_e4m3fn)
+                return True
+            except Exception:  # noqa: BLE001, S112 - older diffusers
+                continue
+        except Exception:  # noqa: BLE001, S112 - unsupported pipeline
+            continue
+    return False
+
+
 def _optimize_pipe(pipe: Any, p: LtxParams) -> None:
     """Apply memory optimizations based on settings."""
+    if p.quantization != "none":
+        applied = _enable_fp8(pipe, p.quantization)
+        if not applied:
+            # Do not pretend: the caller keeps the unquantized weights, and the
+            # preset note already warns that sub-16GB is experimental.
+            import logging
+
+            logging.getLogger("kevrai.ltx").warning(
+                "FP8 layerwise casting is not supported by this pipeline; "
+                "continuing with the original dtype"
+            )
     with contextlib.suppress(Exception):  # BLE001 — pipeline memory tweaks are best-effort
         if p.enable_model_cpu_offload:
             pipe.enable_model_cpu_offload()
-        elif p.enable_vae_slicing and hasattr(pipe, "enable_vae_slicing"):
+        if p.enable_vae_slicing and hasattr(pipe, "enable_vae_slicing"):
             pipe.enable_vae_slicing()
+        if p.enable_vae_tiling and hasattr(pipe, "enable_vae_tiling"):
+            pipe.enable_vae_tiling()
         if hasattr(pipe, "enable_attention_slicing"):
             pipe.enable_attention_slicing()
 
@@ -550,7 +624,10 @@ def _generate(pipe: Any, p: LtxParams, task: LtxTask) -> Any:
         height=p.height,
         num_frames=p.num_frames,
         num_inference_steps=p.num_inference_steps,
-        guidance_scale=p.guidance_scale,
+        # Distilled LTX checkpoints are trained without classifier-free
+        # guidance; keeping the user's CFG would double the denoising cost and
+        # usually oversaturate the result.
+        guidance_scale=(1.0 if p.use_distilled else p.guidance_scale),
         generator=generator,
         callback_on_step_end=_callback,
     )

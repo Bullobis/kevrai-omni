@@ -142,6 +142,12 @@ function applyPreset() {
   document.getElementById("ltx-frames").value = p.num_frames;
   document.getElementById("ltx-steps").value = p.num_inference_steps;
   document.getElementById("ltx-cfg").value = p.guidance_scale;
+  const tiling = document.getElementById("ltx-vae-tiling");
+  if (tiling) tiling.checked = !!p.enable_vae_tiling;
+  const offload = document.getElementById("ltx-cpu-offload");
+  if (offload) offload.checked = !!p.enable_model_cpu_offload;
+  const fp8 = document.getElementById("ltx-fp8");
+  if (fp8) fp8.checked = (p.quantization || "none") !== "none";
   const note = document.getElementById("ltx-preset-note");
   if (note) {
     note.textContent = p.note || "";
@@ -282,7 +288,9 @@ function collectParams() {
     fps: parseInt(document.getElementById("ltx-fps").value, 10),
     output_format: document.getElementById("ltx-format").value,
     enable_vae_slicing: document.getElementById("ltx-vae-slice").checked,
+    enable_vae_tiling: document.getElementById("ltx-vae-tiling").checked,
     enable_model_cpu_offload: document.getElementById("ltx-cpu-offload").checked,
+    quantization: document.getElementById("ltx-fp8").checked ? "fp8" : "none",
   };
 }
 
