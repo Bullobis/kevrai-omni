@@ -56,11 +56,27 @@ function interpolate(str, params) {
 /**
  * t(key, params?) — 取当前语言文案。
  * 回退：当前语言 → zh-CN → key 本身。params 用于 {name} 占位符替换。
+ * 当 params 带 count 或 n 时，优先查 `${key}_${pluralCategory}`
+ * （如 market.count_one / market.count_other），再回退到基础 key。
  */
 export function t(key, params) {
-  let raw = lookup(dicts[currentLocale], key);
-  if (raw === undefined && currentLocale !== FALLBACK) {
-    raw = lookup(dicts[FALLBACK], key);
+  const lookupKey = (k) => {
+    let value = lookup(dicts[currentLocale], k);
+    if (value === undefined && currentLocale !== FALLBACK) {
+      value = lookup(dicts[FALLBACK], k);
+    }
+    return value;
+  };
+  let raw = lookupKey(key);
+  const count = params && (params.count !== undefined ? params.count : params.n);
+  if (count !== undefined && Number.isFinite(Number(count))) {
+    let category = "other";
+    try {
+      category = new Intl.PluralRules(currentLocale).select(Number(count));
+    } catch (_) {}
+    const plural = lookupKey(`${key}_${category}`)
+      ?? lookupKey(`${key}_other`);
+    if (plural !== undefined) raw = plural;
   }
   if (raw === undefined || raw === null) return String(key);
   if (typeof raw !== "string") raw = String(raw);

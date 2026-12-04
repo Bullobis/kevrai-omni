@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  registerDict, setLocale, formatDate, formatNumber, localizeServerMessage,
+  registerDict, setLocale, formatDate, formatNumber, localizeServerMessage, t,
 } from "../modules/i18n.js";
 
 const here = new URL(".", import.meta.url);
@@ -48,4 +48,21 @@ test("unknown Chinese backend errors fall back to a generic English message", as
 test("Chinese locale keeps the original backend message", async () => {
   await setLocale("zh-CN");
   assert.equal(localizeServerMessage("MNN 模型尚未加载"), "MNN 模型尚未加载");
+});
+
+
+test("t() selects English plural forms from count/n", async () => {
+  await setLocale("en-US");
+  assert.equal(t("market.count", { n: 1 }), "1 item");
+  assert.equal(t("market.count", { n: 2 }), "2 items");
+  assert.equal(t("market.count", { n: 0 }), "0 items");
+  assert.equal(t("market.bottomReached", { n: 1 }), "End of results · 1 item total");
+  assert.equal(t("embeddings.count", { n: 1 }), "Generated 1 vector");
+  assert.equal(t("embeddings.count", { n: 5 }), "Generated 5 vectors");
+});
+
+test("t() keeps Chinese base strings without plural suffixes", async () => {
+  await setLocale("zh-CN");
+  assert.match(t("market.count", { n: 1 }), /1/);
+  assert.match(t("market.count", { n: 3 }), /3/);
 });

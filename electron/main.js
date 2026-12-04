@@ -397,10 +397,10 @@ async function installManagedPythonWindows() {
   fs.mkdirSync(dir, { recursive: true });
   const zipPath = path.join(userDataDir(), PY_EMBED_ZIP_NAME);
 
-  bootstrapProgress("download", 0, "正在下载 Python 运行环境（约 11 MB）…");
+  bootstrapProgress("download", 0, "");
   await downloadFile(PY_EMBED_MIRRORS, zipPath, "download");
 
-  bootstrapProgress("extract", 0, "正在解压…");
+  bootstrapProgress("extract", 0, "");
   // Windows 10+ 自带 bsdtar；失败则退回 PowerShell。
   try {
     await runCmd("tar", ["-xf", zipPath, "-C", dir]);
@@ -416,7 +416,7 @@ async function installManagedPythonWindows() {
 
   // embeddable 默认不带 site-packages 支持：取消 ._pth 里 "import site" 的注释，
   // 否则 pip 装的依赖无法被 import。
-  bootstrapProgress("patch", 0, "配置嵌入式 Python…");
+  bootstrapProgress("patch", 0, "");
   const pth = path.join(dir, `python${BOOTSTRAP_PY_VERSION.replace(/\.\d+$/, "")}._pth`);
   try {
     const txt = fs.readFileSync(pth, "utf-8");
@@ -424,7 +424,7 @@ async function installManagedPythonWindows() {
   } catch (e) { logWarn("._pth patch skipped:", e.message); }
 
   const pyExe = path.join(dir, "python.exe");
-  bootstrapProgress("get-pip", 0, "正在安装 pip…");
+  bootstrapProgress("get-pip", 0, "");
   const getPip = path.join(dir, "get-pip.py");
   await downloadFile([GET_PIP_URL], getPip, "get-pip");
   await runCmd(pyExe, [getPip, "--no-warn-script-location",
@@ -438,11 +438,11 @@ async function installManagedPythonWindows() {
 
 async function installDepsWith(pyExe) {
   const req = requirementsPath();
-  bootstrapProgress("deps", 0, "正在安装软件运行依赖（首次约 2-5 分钟）…");
+  bootstrapProgress("deps", 0, "");
   await runCmd(pyExe, ["-m", "pip", "install", "--no-warn-script-location",
     "-r", req, "-i", BOOTSTRAP_PIP_INDEX, "--extra-index-url", "https://pypi.org/simple"],
     { onLine: (t) => bootstrapProgress("deps", 50, t) });
-  bootstrapProgress("deps", 100, "依赖安装完成");
+  bootstrapProgress("deps", 100, "");
 }
 
 async function relaunchAfterBootstrap() {

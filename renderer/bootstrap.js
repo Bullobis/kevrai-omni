@@ -110,6 +110,15 @@ function stageText(stage) {
   })[stage] || stage;
 }
 
+// The main process used to send Chinese status sentences.  Static stages are
+// now localised here; only numeric details (e.g. "11.2 / 11.4 MB") and tool
+// output are forwarded.  Never splice a Chinese sentence into the English UI.
+function progressDetail(p) {
+  const raw = String((p && p.text) || "");
+  if (EN && /[\u4e00-\u9fff]/.test(raw)) return "";
+  return raw;
+}
+
 async function refreshStatus() {
   let st;
   try { st = await window.kevrai.bootstrapStatus(); }
@@ -144,7 +153,10 @@ function wire() {
     if (!p || typeof p !== "object") return;
     $("#bs-bar").hidden = false;
     $("#bs-bar-fill").style.width = `${Math.max(0, Math.min(100, p.pct || 0))}%`;
-    $("#bs-stage").textContent = `${stageText(p.stage)}… ${p.text || ""}`;
+    const detail = progressDetail(p);
+    $("#bs-stage").textContent = detail
+      ? `${stageText(p.stage)}… ${detail}`
+      : `${stageText(p.stage)}…`;
     appendLog(p.text);
   });
 
