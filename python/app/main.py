@@ -6192,33 +6192,35 @@ class BrainReq(BaseModel):
 def agent_brain(request: Request) -> dict[str, Any]:
     """List selectable brain models and report the active backend.
 
-    Only models actually present in the local registry are offered: the
-    selector must not advertise SmolLM2/Qwen3 repos that were never downloaded.
+    Discovery is filesystem-driven: every downloaded directory that the
+    Transformers runtime can actually load is offered, not only the three
+    curated defaults. ``repo`` is the absolute local path so selecting an
+    entry never triggers a remote download.
     """
-    from .llm_runtime import BRAIN_MODELS
+    from .llm_runtime import discover_local_brain_models
 
     agent = _get_agent(request)
     kind, repo = agent.router.backend
-    options: list[dict[str, str]] = []
-    for entry in load_local_registry(MODELS_DIR):
-        repo_id = str(entry.get("repo") or "")
-        if repo_id not in BRAIN_MODELS:
-            continue
-        path = Path(str(entry.get("path") or ""))
-        if not path.exists() or not (path / "config.json").is_file():
-            continue
-        options.append({
-            "repo": str(path),
-            "repo_id": repo_id,
-            "label": BRAIN_MODELS[repo_id],
-        })
+    options = discover_local_brain_models(MODELS_DIR)
+    mnn_available = False
+    try:
+        from . import mnn_runtime
+        mnn_available = bool(mnn_runtime.is_engine_available())
+    except Exception as e:  # noqa: BLE001 - engine probe must not break model listing
+        log.debug("MNN engine probe failed: %s", e)
+    for option in options:
+        option["available"] = (
+            True if option.get("kind") != "mnn" else mnn_available
+        )
     return {
         "backend": kind or "auto",
         "repo": repo,
         "spec": (f"transformers:{repo}" if kind == "transformers"
                  else (f"openai:{repo}" if kind == "openai"
-                       else (kind or "auto"))),
+                       else (f"mnn:{repo}" if kind == "mnn" and repo
+                             else (kind or "auto")))),
         "models": options,
+        "count": len(options),
     }
 
 

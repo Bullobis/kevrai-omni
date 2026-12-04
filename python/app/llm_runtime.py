@@ -12,7 +12,9 @@ chat, never just to report readiness.
 from __future__ import annotations
 
 import gc
+import json
 import logging
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -66,6 +68,222 @@ BRAIN_MODELS: dict[str, str] = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Local brain discovery
+# ---------------------------------------------------------------------------
+# The curated list above is only a default shortlist. A user who already
+# downloaded a compatible causal LM should be able to select it without
+# waiting for us to add it to that list. Discovery is deliberately filesystem
+# and config based: no model-name regex and no network access.
+_CAUSAL_ARCH_SUFFIXES: tuple[str, ...] = ("ForCausalLM", "LMHeadModel")
+_CAUSAL_MODEL_TYPES: frozenset[str] = frozenset({
+    "llama", "qwen2", "qwen3", "qwen2_moe", "qwen3_moe",
+    "mistral", "mixtral", "gemma", "gemma2", "gemma3_text",
+    "phi", "phi3", "gpt2", "gpt_neox", "gptj", "bloom", "opt",
+    "smollm", "stablelm", "rwkv", "mamba", "falcon", "codegen",
+    "deepseek_v2", "deepseek_v3", "glm", "chatglm", "baichuan",
+    "yi", "internlm2", "minicpm", "exaone", "olmo", "olmo2",
+    "cohere", "command_r", "dbrx", "jamba", "granite", "nemotron",
+    "arctic", "solar", "zephyr", "starcoder2", "lfm2", "hunyuan",
+})
+# Multimodal / audio / encoder-decoder configs are not loadable by
+# AutoModelForCausalLM, even when their model_type name looks close.
+_NON_CAUSAL_MODEL_TYPES: frozenset[str] = frozenset({
+    "whisper", "wav2vec2", "hubert", "clap", "clip", "siglip",
+    "blip", "blip2", "llava", "llava_next", "mllama", "qwen2_vl",
+    "qwen2_5_vl", "qwen2_audio", "t5", "mt5", "bart", "mbart",
+    "marian", "pegasus", "encoder_decoder", "vit", "deit",
+    "bert", "roberta", "xlm_roberta", "sentence-transformers",
+    "bge", "e5", "nomic_bert", "colbert",
+})
+_TOKENIZER_FILES: tuple[str, ...] = (
+    "tokenizer.json", "tokenizer.model", "spiece.model",
+    "sentencepiece.bpe.model", "vocab.json", "vocab.txt",
+)
+_WEIGHT_FILES: tuple[str, ...] = (
+    "model.safetensors", "pytorch_model.bin",
+    "model.safetensors.index.json", "pytorch_model.bin.index.json",
+)
+
+
+def inspect_local_causal_lm(path: str | Path) -> dict[str, Any] | None:
+    """Return metadata when ``path`` is a Transformers causal-LM directory.
+
+    This is intentionally conservative. Listing a directory the runtime
+    cannot load is worse than omitting it: the user picks it, the agent fails
+    on the first turn, and the failure looks like an agent bug. Requirements:
+
+    * ``config.json`` parses as a JSON object;
+    * the architecture/known model type is decoder-only causal LM;
+    * a tokenizer file and a PyTorch/safetensors weight file exist;
+    * no MNN / diffusers markers, vision or audio sub-configs.
+
+    Returns ``None`` when the directory is not a usable local brain.
+    """
+    try:
+        p = Path(path).expanduser()
+        if not p.is_dir():
+            return None
+        with os.scandir(p) as it:
+            names = {item.name for item in it}
+    except OSError:
+        return None
+    if "llm_config.json" in names or any(n.lower().endswith(".mnn") for n in names):
+        return None
+    if "model_index.json" in names:  # diffusers pipeline, not a text LM
+        return None
+    if not any(n in names for n in _TOKENIZER_FILES):
+        return None
+    if not any(n in names for n in _WEIGHT_FILES):
+        return None
+    try:
+        cfg = json.loads((p / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(cfg, dict):
+        return None
+    if cfg.get("is_encoder_decoder") is True:
+        return None
+    if cfg.get("vision_config") or cfg.get("audio_config"):
+        return None
+    model_type = str(cfg.get("model_type") or "").strip().lower()
+    if model_type in _NON_CAUSAL_MODEL_TYPES:
+        return None
+    archs = [
+        str(a) for a in (cfg.get("architectures") or [])
+        if isinstance(a, str)
+    ]
+    if archs:
+        if not any(a.endswith(_CAUSAL_ARCH_SUFFIXES) for a in archs):
+            return None
+    elif model_type not in _CAUSAL_MODEL_TYPES:
+        # Unknown architecture with no declared causal-LM class: do not guess.
+        return None
+    return {
+        "model_type": model_type,
+        "architectures": archs,
+    }
+
+
+def inspect_local_mnn_llm(path: str | Path) -> dict[str, Any] | None:
+    """Return metadata when ``path`` is a loadable MNN LLM directory.
+
+    The MNN runtime has its own marker set (``llm_config.json`` / ``llm.mnn``
+    / ``llm.mnn.weight``); a plain HF ``config.json`` must not be mistaken for
+    an MNN model.
+    """
+    try:
+        p = Path(path).expanduser()
+        if not p.is_dir():
+            return None
+        with os.scandir(p) as it:
+            names = {item.name for item in it}
+    except OSError:
+        return None
+    if "config.json" not in names:
+        return None
+    markers = ("llm_config.json", "llm.mnn", "llm.mnn.weight")
+    if not any(n in names for n in markers):
+        return None
+    return {"model_type": "mnn", "architectures": []}
+
+
+def discover_local_brain_models(
+    models_dir: str | Path,
+) -> list[dict[str, Any]]:
+    """List every downloaded, locally loadable model usable as a brain.
+
+    Both the app's local registry and top-level model directories are scanned,
+    so a model that was downloaded by an older build (or copied in manually)
+    still appears. Results are de-duplicated by resolved path.
+
+    Supported formats are Transformers causal LMs and MNN LLM directories.
+    GGUF is intentionally not listed here: the agent has no in-process GGUF
+    runtime; a GGUF model must be served by an OpenAI-compatible endpoint.
+
+    The returned ``repo`` is an absolute local path, not a HuggingFace repo id:
+    selecting it must never trigger a network download. ``spec`` is the exact
+    value accepted by ``ModelRouter.configure``.
+    """
+    root = Path(models_dir).expanduser()
+    if not root.is_dir():
+        return []
+    try:
+        from .importer import load_local_registry
+        entries = load_local_registry(root)
+    except Exception as e:  # noqa: BLE001 - registry is optional; scanning still works
+        log.warning("local model registry unreadable: %s", e)
+        entries = []
+
+    found: dict[str, dict[str, Any]] = {}
+
+    def _add(raw_path: Any, entry: dict[str, Any] | None = None) -> None:
+        raw = str(raw_path or "").strip()
+        if not raw:
+            return
+        p = Path(raw).expanduser()
+        if not p.is_absolute():
+            p = root / p
+        try:
+            p = p.resolve()
+        except OSError:
+            return
+        meta = inspect_local_causal_lm(p)
+        kind = "transformers"
+        if meta is None:
+            meta = inspect_local_mnn_llm(p)
+            kind = "mnn"
+        if meta is None:
+            return
+        entry = entry or {}
+        repo_id = str(entry.get("repo") or "").strip()
+        name = str(entry.get("name") or "").strip()
+        curated = kind == "transformers" and repo_id in BRAIN_MODELS
+        label = (BRAIN_MODELS.get(repo_id) or name or p.name) if curated \
+            else (name or p.name)
+        size_bytes = entry.get("size_bytes")
+        size_gb = 0.0
+        if isinstance(size_bytes, (int, float)) and size_bytes > 0:
+            size_gb = round(float(size_bytes) / 1_000_000_000, 1)
+        item = {
+            "repo": str(p),
+            "path": str(p),
+            "repo_id": repo_id,
+            "label": label,
+            "kind": kind,
+            "spec": f"{kind}:{p}",
+            "size_gb": size_gb,
+            "model_type": meta["model_type"],
+            "architectures": meta["architectures"],
+            "curated": curated,
+            "downloaded": True,
+        }
+        key = str(p)
+        old = found.get(key)
+        if old is None or (curated and not old.get("curated")):
+            found[key] = item
+
+    for entry in entries:
+        if isinstance(entry, dict):
+            _add(entry.get("path"), entry)
+    try:
+        children = list(root.iterdir())
+    except OSError:
+        children = []
+    for child in children:
+        if child.is_dir() and not child.name.startswith("."):
+            _add(child)
+
+    return sorted(
+        found.values(),
+        key=lambda m: (
+            not bool(m.get("curated")),
+            str(m.get("label") or "").lower(),
+            str(m.get("path") or ""),
+        ),
+    )
+
+
 class TextBrainManager:
     """Loads and runs a small causal LM via Transformers."""
 
@@ -89,7 +307,7 @@ class TextBrainManager:
         repo = repo.strip()
         local = Path(repo).expanduser()
         is_local = local.is_dir()
-        if not is_local and "/" not in repo:
+        if not is_local and "/" not in repo and "\\" not in repo:
             raise BrainParamError("brain model must be an 'owner/name' repo id or local path")
         try:
             tf = import_transformers(self.data_root)

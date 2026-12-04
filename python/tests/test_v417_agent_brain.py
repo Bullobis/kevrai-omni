@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -33,6 +34,62 @@ def test_configure_transformers(router, state_path):
     # Persisted to disk.
     data = json.loads(state_path.read_text(encoding="utf-8"))
     assert data == {"type": "transformers", "repo": "Qwen/Qwen3-0.6B"}
+
+
+def test_configure_local_model_path(router, state_path, tmp_path):
+    model_dir = tmp_path / "downloaded-model"
+    model_dir.mkdir()
+    router.configure(f"transformers:{model_dir}")
+    assert router.backend == ("transformers", str(model_dir))
+    ready, name = router.is_ready()
+    assert ready is True
+    assert name == f"transformers:{model_dir}"
+    # The path survives a sidecar restart.
+    reloaded = ModelRouter(state_path)
+    assert reloaded.backend == ("transformers", str(model_dir))
+
+
+def test_missing_local_model_is_not_ready(router, tmp_path):
+    router.configure(f"transformers:{tmp_path / 'gone'}")
+    ready, name = router.is_ready()
+    assert ready is False
+    assert name.startswith("transformers:")
+
+
+def test_configure_mnn_model_path_and_lazy_load(state_path, tmp_path, monkeypatch):
+    model_dir = tmp_path / "mnn-model"
+    model_dir.mkdir()
+    (model_dir / "config.json").write_text("{}", encoding="utf-8")
+    (model_dir / "llm_config.json").write_text("{}", encoding="utf-8")
+
+    import app.mnn_runtime as mnn
+    runtime = {"loaded": False, "model_dir": "", "model_name": ""}
+    loaded_paths: list[str] = []
+
+    def fake_load(path, model_name=""):
+        loaded_paths.append(str(path))
+        runtime.update({"loaded": True, "model_dir": str(path),
+                        "model_name": model_name or Path(path).name})
+        return dict(runtime)
+
+    monkeypatch.setattr(mnn, "is_engine_available", lambda: True)
+    monkeypatch.setattr(mnn, "status", lambda: dict(runtime))
+    monkeypatch.setattr(mnn, "load_model", fake_load)
+    monkeypatch.setattr(mnn, "chat",
+                        lambda prompt, max_new_tokens=2048: {"text": "mnn answer"})
+
+    router = ModelRouter(state_path)
+    router.configure(f"mnn:{model_dir}")
+    ready, name = router.is_ready()
+    assert ready is True
+    assert name == "mnn:mnn-model"
+    res = router.chat("hello")
+    assert res["ok"] is True
+    assert res["text"] == "mnn answer"
+    assert loaded_paths == [str(model_dir)]
+
+    reloaded = ModelRouter(state_path)
+    assert reloaded.backend == ("mnn", str(model_dir))
 
 
 def test_state_roundtrip(state_path, monkeypatch):

@@ -26,6 +26,24 @@ from ..structured_output import complete_json
 log = logging.getLogger("kevrai.agent")
 
 
+def _looks_like_model_ref(repo: str) -> bool:
+    """Whether ``repo`` is a HuggingFace id or a local model path.
+
+    Local paths must not be rejected just because they use Windows
+    backslashes: the desktop app supports Windows, and a downloaded model
+    selected from the UI is an absolute path there.
+    """
+    value = str(repo or "").strip()
+    if not value:
+        return False
+    if "/" in value or "\\" in value:
+        return True
+    try:
+        return Path(value).expanduser().is_dir()
+    except OSError:
+        return False
+
+
 class ModelRouter:
     """Routes agent reasoning to a configured local LLM backend."""
 
@@ -56,11 +74,13 @@ class ModelRouter:
             data = json.loads(self._state_path.read_text(encoding="utf-8"))
             kind = str(data.get("type") or "").strip()
             repo = data.get("repo")
-            if kind == "transformers" and isinstance(repo, str) and "/" in repo:
+            if kind == "transformers" and isinstance(repo, str) and _looks_like_model_ref(repo):
                 return ("transformers", repo)
             if kind == "openai" and isinstance(repo, str) and "|" in repo:
                 return ("openai", repo)
             if kind == "mnn":
+                if isinstance(repo, str) and Path(repo).expanduser().is_dir():
+                    return ("mnn", repo)
                 return ("mnn", None)
         except Exception as e:  # noqa: BLE001
             log.warning("brain state unreadable, ignoring: %s", e)
@@ -76,6 +96,8 @@ class ModelRouter:
             payload["repo"] = repo
         if kind == "openai":
             payload["repo"] = repo
+        if kind == "mnn" and repo:
+            payload["repo"] = repo
         self._state_path.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -86,7 +108,8 @@ class ModelRouter:
         """Set the brain from a compact spec.
 
         ``None``/``""``/``"auto"`` → auto (MNN if loaded, otherwise rule mode),
-        ``"mnn"`` → force MNN,
+        ``"mnn"`` → use the currently loaded MNN model,
+        ``"mnn:/abs/path"`` → load that downloaded MNN model on first chat,
         ``"transformers:owner/repo"`` → run that HF causal LM on CPU,
         ``"openai:http://host:port/v1|model"`` → an OpenAI-compatible server
         (llama.cpp, vLLM, SGLang, Ollama), typically on a GPU box.
@@ -94,12 +117,19 @@ class ModelRouter:
         spec = (spec or "").strip()
         if spec in ("", "auto"):
             self._backend = (None, None)
-        elif spec == "mnn":
-            self._backend = ("mnn", None)
+        elif spec == "mnn" or spec.startswith("mnn:"):
+            repo = spec.split(":", 1)[1].strip() if ":" in spec else ""
+            if repo:
+                p = Path(repo).expanduser()
+                if not p.is_dir():
+                    raise ValueError("mnn brain needs an existing model directory")
+                repo = str(p)
+            self._backend = ("mnn", repo or None)
         elif spec.startswith("transformers:"):
             repo = spec.split(":", 1)[1].strip()
-            if "/" not in repo:
-                raise ValueError("transformers brain needs an 'owner/repo' id")
+            if not _looks_like_model_ref(repo):
+                raise ValueError(
+                    "transformers brain needs an 'owner/repo' id or local path")
             self._backend = ("transformers", repo)
         elif spec.startswith("openai:"):
             rest = spec.split(":", 1)[1].strip()
@@ -146,12 +176,30 @@ class ModelRouter:
         if kind == "transformers":
             name = f"transformers:{repo}"
             self._last_model_name = name
+            # A selected local directory that has since been moved or deleted
+            # must not claim readiness: the agent would enter LLM mode and
+            # then fail on its first turn. Remote ids stay lazy (they may be
+            # downloaded on first use).
+            if repo and os.path.isabs(repo) and not Path(repo).expanduser().is_dir():
+                return False, name
             return True, name
         if kind == "openai":
             model = (repo or "").rsplit("|", 1)[-1]
             name = f"openai:{model}"
             self._last_model_name = name
             return True, name
+        if kind == "mnn" and repo:
+            name = f"mnn:{Path(repo).name}"
+            self._last_model_name = name
+            try:
+                from .. import mnn_runtime
+                if not Path(repo).expanduser().is_dir():
+                    return False, name
+                mnn_runtime.validate_model_dir(repo)
+                return bool(mnn_runtime.is_engine_available()), name
+            except Exception as e:  # noqa: BLE001
+                log.debug("MNN model check failed: %s", e)
+                return False, name
         loaded, name = self._check_mnn()
         if kind == "mnn":
             self._last_model_name = name
@@ -266,7 +314,21 @@ class ModelRouter:
                 return {"ok": False, "error": str(e),
                         "error_type": type(e).__name__}
 
-        # MNN (forced or auto).
+        # MNN (forced, a selected downloaded model, or auto).
+        kind, selected_mnn = self._backend
+        if kind == "mnn" and selected_mnn:
+            try:
+                from .. import mnn_runtime
+                status = mnn_runtime.status()
+                current = str(status.get("model_dir") or "")
+                same = bool(current) and Path(current).resolve() == Path(selected_mnn).resolve()
+                if not status.get("loaded") or not same:
+                    mnn_runtime.load_model(selected_mnn)
+            except Exception as e:  # noqa: BLE001
+                log.warning("selected MNN brain failed to load: %s", e)
+                return {"ok": False, "error": str(e),
+                        "error_type": type(e).__name__,
+                        "model_name": f"mnn:{Path(selected_mnn).name}"}
         ready, name = self._check_mnn()
         if not ready:
             return {
