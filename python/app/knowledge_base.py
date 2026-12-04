@@ -44,6 +44,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .ai_trace import query_fingerprint, record
 from .retrieval import (
     HYBRID_CANDIDATE_POOL,
     MODE_BM25,
@@ -69,7 +70,11 @@ DEFAULT_CHUNK_OVERLAP = 80
 DEFAULT_TOP_K = 4
 # Retrieval strategy: "dense" (cosine only, historical), "bm25" (lexical
 # only, works without an embedding engine) or "hybrid" (RRF fusion).
-DEFAULT_RETRIEVAL_MODE = MODE_DENSE
+DEFAULT_RETRIEVAL_MODE = MODE_HYBRID
+# Optional second stage.  Disabled by default because a cross-encoder costs
+# hundreds of milliseconds per query; enabled per request when quality matters.
+DEFAULT_RERANK_MODEL = "Qwen/Qwen3-Reranker-0.6B"
+RERANK_CANDIDATE_POOL = 20
 # HYBRID_CANDIDATE_POOL（每侧进入 RRF 融合的候选数）由 retrieval 模块定义并导入。
 # 这里**不能再定义一次**：重复定义会覆盖导入值，一旦 retrieval 侧调整，
 # 本模块仍在用旧值，融合的候选池与检索侧预期不一致，行为会微妙偏离且不报错。
@@ -668,7 +673,8 @@ class KnowledgeBase:
     """CRUD + ingestion + retrieval over on-disk JSON knowledge bases."""
 
     def __init__(self, data_root: Path | str | None = None,
-                 embedder: Any | None = None) -> None:
+                 embedder: Any | None = None,
+                 reranker: Any | None = None) -> None:
         root = Path(data_root) if data_root is not None else default_data_root()
         self.root = Path(root) / "knowledge"
         self.root.mkdir(parents=True, exist_ok=True)
@@ -676,6 +682,9 @@ class KnowledgeBase:
         # "embeddings"}``. None means "no embedding engine" — retrieval is
         # impossible until one is injected, but CRUD still works.
         self._embedder = embedder
+        # Optional second-stage reranker exposing
+        # ``.rerank(repo, query, docs) -> {"scores", "order"}``.
+        self._reranker = reranker
         self._lock = threading.RLock()
 
     # -- path helpers ------------------------------------------------------
@@ -1078,22 +1087,29 @@ class KnowledgeBase:
 
     def search(self, kb_id: str, query: str,
                top_k: int = DEFAULT_TOP_K,
-               mode: str = DEFAULT_RETRIEVAL_MODE) -> dict[str, Any]:
+               mode: str = DEFAULT_RETRIEVAL_MODE,
+               *,
+               rerank: bool = False,
+               rerank_model: str = DEFAULT_RERANK_MODEL) -> dict[str, Any]:
         """Rank chunks for ``query``.
 
         ``mode`` selects the retrieval strategy:
 
-        * ``"dense"``  — cosine over embeddings (the historical behaviour and
-          still the default; results and scores are byte-identical to before);
+        * ``"dense"``  — cosine over embeddings (historical behaviour);
         * ``"bm25"``   — pure Okapi BM25 over chunk text, no embedding engine
           required, so retrieval keeps working when it is missing;
         * ``"hybrid"`` — both rankings fused with Reciprocal Rank Fusion. When
           the embedding engine is missing this degrades to ``bm25``.
 
+        ``rerank=True`` adds an optional cross-encoder second stage over the
+        fused candidate pool.  A missing/broken reranker never fails the
+        query: the response carries the first-stage ranking and a warning.
+
         Unknown modes raise :class:`KnowledgeParamError` rather than silently
         falling back, so a typo in the UI is surfaced instead of hiding.
         """
         meta = self._load_meta(kb_id)
+        started = time.monotonic()
         query = (query or "").strip()
         if not query:
             raise KnowledgeParamError("query is empty")
@@ -1108,6 +1124,10 @@ class KnowledgeBase:
         pinned = self._load_pinned(kb_id)
         store = self._load_chunks(kb_id)
         if not store:
+            record("retrieval", kb_id=kb_id, mode=mode, hits=0,
+                   rerank=bool(rerank),
+                   duration_ms=int((time.monotonic() - started) * 1000),
+                   **query_fingerprint(query))
             return {"kb_id": kb_id, "query": query, "model": meta["model"],
                     "mode": mode, "results": [], "pinned": pinned}
 
@@ -1127,7 +1147,13 @@ class KnowledgeBase:
                         continue
                     scored.append((_cosine(qvec, vec), idx))
                 scored.sort(key=lambda t: (-t[0], t[1]))
-                ranked = [(idx, score) for score, idx in scored[:top_k]]
+                # Hybrid fusion needs a wider dense candidate set than the
+                # final top-k; slicing to top_k here used to hide relevant
+                # chunks that BM25 could have promoted.
+                dense_limit = (
+                    HYBRID_CANDIDATE_POOL if mode == MODE_HYBRID else top_k
+                )
+                ranked = [(idx, score) for score, idx in scored[:dense_limit]]
 
         lexical: list[tuple[int, float]] = []
         if mode in (MODE_BM25, MODE_HYBRID):
@@ -1144,7 +1170,11 @@ class KnowledgeBase:
                     if idx in dense_hit or idx in lex_hit
                 ]
                 provenance = {
-                    idx: ("both" if idx in lex_hit else "dense")
+                    idx: (
+                        "both" if idx in dense_hit and idx in lex_hit
+                        else "bm25" if idx in lex_hit
+                        else "dense"
+                    )
                     for idx, _ in ranked
                 }
             elif lexical:
@@ -1159,12 +1189,38 @@ class KnowledgeBase:
         else:
             provenance = {idx: "dense" for idx, _ in ranked}
 
+        retrieval_scores = {idx: float(score) for idx, score in ranked}
+        rerank_warning: str | None = None
+        if rerank and ranked:
+            if self._reranker is None:
+                rerank_warning = "重排引擎未配置，已返回第一阶段排序"
+            else:
+                candidates = ranked[:max(top_k * 4, RERANK_CANDIDATE_POOL)]
+                try:
+                    out = self._reranker.rerank(
+                        rerank_model, query,
+                        [store[idx]["text"] for idx, _ in candidates],
+                    )
+                    order = list(out.get("order") or [])
+                    scores = list(out.get("scores") or [])
+                    if len(order) != len(candidates) or len(scores) != len(candidates):
+                        raise ValueError("reranker returned a misaligned result")
+                    ranked = [
+                        (candidates[i][0], float(scores[i])) for i in order
+                    ]
+                    provenance = {idx: "rerank" for idx, _ in ranked}
+                except Exception as exc:  # noqa: BLE001 - degrade, never 500
+                    log.warning("knowledge rerank failed: %s", exc)
+                    rerank_warning = f"重排失败，已返回第一阶段排序：{exc}"
+
         results = []
         for idx, score in ranked[:top_k]:
             rec = store[idx]
             results.append(
                 {
                     "score": round(float(score), 6),
+                    "retrieval_score": round(
+                        float(retrieval_scores.get(idx, score)), 6),
                     "chunk_id": rec["id"],
                     "doc_id": rec["doc_id"],
                     "doc_name": rec.get("doc_name", ""),
@@ -1174,22 +1230,32 @@ class KnowledgeBase:
                 }
             )
         payload = {"kb_id": kb_id, "query": query, "model": meta["model"],
-                   "mode": mode, "results": results, "pinned": pinned}
-        if dense_failed:
-            payload["warning"] = dense_failed
+                   "mode": mode, "results": results, "pinned": pinned,
+                   "rerank": bool(rerank)}
+        warnings = [w for w in (dense_failed, rerank_warning) if w]
+        if warnings:
+            payload["warning"] = "；".join(warnings)
+        record("retrieval", kb_id=kb_id, mode=mode, hits=len(results),
+               rerank=bool(rerank), warning=bool(warnings),
+               duration_ms=int((time.monotonic() - started) * 1000),
+               **query_fingerprint(query))
         return payload
 
     def ask(self, kb_id: str, question: str,
             top_k: int = DEFAULT_TOP_K,
             brain: Callable[[str, str], str] | None = None,
-            mode: str = DEFAULT_RETRIEVAL_MODE) -> dict[str, Any]:
+            mode: str = DEFAULT_RETRIEVAL_MODE,
+            *,
+            rerank: bool = False,
+            rerank_model: str = DEFAULT_RERANK_MODEL) -> dict[str, Any]:
         """Retrieve context for ``question`` and optionally ground a brain answer.
 
         ``brain`` is an optional ``(system, prompt) -> answer`` callable supplied
         by the route layer. When it is missing the response still carries the
         retrieved chunks and a flag noting that no generator is configured.
         """
-        hit = self.search(kb_id, question, top_k, mode=mode)
+        hit = self.search(kb_id, question, top_k, mode=mode,
+                          rerank=rerank, rerank_model=rerank_model)
         results = hit["results"]
         pinned = hit.get("pinned") or []
         # Pinned documents are injected verbatim *before* the retrieved chunks,
@@ -1239,6 +1305,8 @@ class KnowledgeBase:
             "question": question,
             "model": hit["model"],
             "mode": hit.get("mode", mode),
+            "rerank": hit.get("rerank", False),
+            "warning": hit.get("warning"),
             "context": context,
             "results": results,
             "pinned": pinned,
@@ -1252,7 +1320,10 @@ class KnowledgeBase:
     def ask_stream_sync(self, kb_id: str, question: str,
                         top_k: int = DEFAULT_TOP_K,
                         brain_stream: Callable[[str, str], Any] | None = None,
-                        mode: str = DEFAULT_RETRIEVAL_MODE
+                        mode: str = DEFAULT_RETRIEVAL_MODE,
+                        *,
+                        rerank: bool = False,
+                        rerank_model: str = DEFAULT_RERANK_MODEL,
                         ) -> Any:
         """Streaming variant of :meth:`ask` — a sync generator yielding events.
 
@@ -1273,7 +1344,8 @@ class KnowledgeBase:
         ``done`` with a note. A brain failure yields an error event instead of
         raising, mirroring :meth:`ask`.
         """
-        hit = self.search(kb_id, question, top_k, mode=mode)
+        hit = self.search(kb_id, question, top_k, mode=mode,
+                          rerank=rerank, rerank_model=rerank_model)
         results = hit["results"]
         pinned = hit.get("pinned") or []
         pinned_block = "\n\n".join(
@@ -1303,6 +1375,8 @@ class KnowledgeBase:
             "question": question,
             "model": hit["model"],
             "mode": hit.get("mode", mode),
+            "rerank": hit.get("rerank", False),
+            "warning": hit.get("warning"),
             "context": context,
             "results": results,
             "pinned": pinned,

@@ -484,3 +484,72 @@ def test_route_pin_lifecycle(client):
     r = client.post(f"/api/knowledge/kbs/{bid}/documents/{doc_id}/pin",
                     json={"pinned": True})
     assert r.status_code == 400
+
+
+# --------------------------------------------------------------------------
+# Hybrid defaults / optional reranking
+# --------------------------------------------------------------------------
+
+
+class ReverseReranker:
+    """Returns the candidate pool in reverse order, with stable scores."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def rerank(self, repo, query, documents, **_kw):
+        self.calls += 1
+        n = len(documents)
+        return {"model": repo, "device": "cpu",
+                "scores": [float(i) for i in range(n)],
+                "order": list(reversed(range(n)))}
+
+
+class BrokenReranker:
+    def rerank(self, *a, **k):
+        raise RuntimeError("boom")
+
+
+def test_search_defaults_to_hybrid(mgr):
+    k = mgr.create_kb("hy", "BAAI/bge-m3")
+    mgr.add_document(k["id"], "a.md", "fox dog animal")
+    res = mgr.search(k["id"], "fox")
+    assert res["mode"] == "hybrid"
+    assert res["rerank"] is False
+    assert res["results"]
+
+
+def test_search_rerank_reorders_and_keeps_first_stage_score(mgr):
+    reranker = ReverseReranker()
+    m = kb.KnowledgeBase(mgr.root.parent, embedder=FakeEmbedder(),
+                         reranker=reranker)
+    k = m.create_kb("rr", "BAAI/bge-m3")
+    bid = k["id"]
+    m.add_document(bid, "a.md", "alpha fox dog")
+    m.add_document(bid, "b.md", "beta fox dog")
+    m.add_document(bid, "c.md", "gamma fox dog")
+    res = m.search(bid, "fox", top_k=3, rerank=True)
+    assert reranker.calls == 1
+    assert res["rerank"] is True
+    assert all(r["match"] == "rerank" for r in res["results"])
+    assert all("retrieval_score" in r for r in res["results"])
+    assert res["results"][0]["score"] > res["results"][-1]["score"]
+
+
+def test_search_rerank_failure_degrades_with_warning(mgr):
+    m = kb.KnowledgeBase(mgr.root.parent, embedder=FakeEmbedder(),
+                         reranker=BrokenReranker())
+    k = m.create_kb("broken", "BAAI/bge-m3")
+    m.add_document(k["id"], "a.md", "fox dog")
+    res = m.search(k["id"], "fox", rerank=True)
+    assert res["results"]
+    assert "重排失败" in res.get("warning", "")
+    assert res["results"][0]["match"] != "rerank"
+
+
+def test_search_rerank_without_engine_warns(mgr):
+    k = mgr.create_kb("norerank", "BAAI/bge-m3")
+    mgr.add_document(k["id"], "a.md", "fox dog")
+    res = mgr.search(k["id"], "fox", rerank=True)
+    assert res["results"]
+    assert "未配置" in res.get("warning", "")

@@ -203,13 +203,23 @@ def test_hybrid_rank_returns_lexical_order():
 # --------------------------------------------------------------------------
 # KnowledgeBase integration
 # --------------------------------------------------------------------------
-def test_search_default_mode_is_dense(tmp_path):
-    """The default must reproduce the historical dense behaviour exactly."""
+def test_search_default_mode_is_hybrid(tmp_path):
+    """Default retrieval is hybrid; dense remains an explicit opt-in."""
     mgr, kb_id = _make_kb(tmp_path, embedder=KeywordEmbedder())
     mgr.add_document(kb_id, "a.txt", "ALPHA document about nothing else")
     mgr.add_document(kb_id, "b.txt", "BETA document about nothing else")
 
     hit = mgr.search(kb_id, "ALPHA")
+    assert hit["mode"] == MODE_HYBRID
+
+
+def test_search_dense_mode_is_explicit(tmp_path):
+    """Dense mode still reproduces the historical scoring exactly."""
+    mgr, kb_id = _make_kb(tmp_path, embedder=KeywordEmbedder())
+    mgr.add_document(kb_id, "a.txt", "ALPHA document about nothing else")
+    mgr.add_document(kb_id, "b.txt", "BETA document about nothing else")
+
+    hit = mgr.search(kb_id, "ALPHA", mode=MODE_DENSE)
     assert hit["mode"] == MODE_DENSE
     assert hit["results"][0]["doc_name"] == "a.txt"
     assert hit["results"][0]["score"] == pytest.approx(1.0)
@@ -332,7 +342,7 @@ def test_ask_stream_propagates_mode(tmp_path):
 
 def test_retrieval_modes_contract():
     assert kb.RETRIEVAL_MODES == ("dense", "bm25", "hybrid")
-    assert kb.DEFAULT_RETRIEVAL_MODE == "dense"
+    assert kb.DEFAULT_RETRIEVAL_MODE == "hybrid"
 
 
 # --------------------------------------------------------------------------
@@ -388,4 +398,4 @@ def test_api_capabilities_advertises_modes(tmp_path, monkeypatch):
 
     body = client.get("/api/knowledge/capabilities").json()
     assert body["retrieval_modes"] == ["dense", "bm25", "hybrid"]
-    assert body["default_retrieval_mode"] == "dense"
+    assert body["default_retrieval_mode"] == "hybrid"

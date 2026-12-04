@@ -482,14 +482,14 @@ class OverrideStore:
 # 知识库：先用 BM25，向量检索叠加，Rerank 只作可选二次评分。
 # Top K 默认 6、相似度阈值默认 0.0 —— 新用户用默认值就够，不必调。
 RAG_DEFAULTS: dict[str, Any] = {
-    "mode": "bm25",          # 关键词能命中就不必上向量
+    "mode": "hybrid",        # BM25 + 向量，RRF 融合；纯关键词漏同义词，纯向量漏专名
     "top_k": 6,
     "score_threshold": 0.0,  # 从 0 开始，觉得噪音多再上调
-    "rerank_enabled": False, # 只在召回不稳时才开
+    "rerank_enabled": False, # 召回不稳时按请求开启，cross-encoder 有延迟成本
     "chunk_size_tokens": 1024,
     "chunk_overlap_tokens": 200,
     "note": (
-        "这套默认值沿用 Cherry Studio 的基线：BM25 起步、Top K=6、阈值 0.0、"
-        "Rerank 默认关闭。关键词能命中就不开向量，向量召回不稳再加 Rerank。"
+        "默认 hybrid：BM25 与向量各取候选后用 RRF 融合，任何一路缺失都能降级。"
+        "Top K=6、阈值 0.0；Rerank 默认关闭，质量优先的场景再按请求开启。"
     ),
 }

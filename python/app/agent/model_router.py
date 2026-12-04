@@ -16,8 +16,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import time
 from pathlib import Path
 from typing import Any
+
+from ..structured_output import complete_json
 
 log = logging.getLogger("kevrai.agent")
 
@@ -54,6 +58,8 @@ class ModelRouter:
             repo = data.get("repo")
             if kind == "transformers" and isinstance(repo, str) and "/" in repo:
                 return ("transformers", repo)
+            if kind == "openai" and isinstance(repo, str) and "|" in repo:
+                return ("openai", repo)
             if kind == "mnn":
                 return ("mnn", None)
         except Exception as e:  # noqa: BLE001
@@ -68,6 +74,8 @@ class ModelRouter:
         payload: dict[str, Any] = {"type": kind or "auto"}
         if kind == "transformers":
             payload["repo"] = repo
+        if kind == "openai":
+            payload["repo"] = repo
         self._state_path.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -79,7 +87,9 @@ class ModelRouter:
 
         ``None``/``""``/``"auto"`` → auto (MNN if loaded, otherwise rule mode),
         ``"mnn"`` → force MNN,
-        ``"transformers:owner/repo"`` → run that HF causal LM on CPU.
+        ``"transformers:owner/repo"`` → run that HF causal LM on CPU,
+        ``"openai:http://host:port/v1|model"`` → an OpenAI-compatible server
+        (llama.cpp, vLLM, SGLang, Ollama), typically on a GPU box.
         """
         spec = (spec or "").strip()
         if spec in ("", "auto"):
@@ -91,6 +101,16 @@ class ModelRouter:
             if "/" not in repo:
                 raise ValueError("transformers brain needs an 'owner/repo' id")
             self._backend = ("transformers", repo)
+        elif spec.startswith("openai:"):
+            rest = spec.split(":", 1)[1].strip()
+            if "|" not in rest:
+                raise ValueError(
+                    "openai brain needs 'openai:<base_url>|<model>'")
+            base_url, model = rest.rsplit("|", 1)
+            if not base_url.startswith(("http://", "https://")) or not model:
+                raise ValueError(
+                    "openai brain needs 'openai:<http(s)://...>|<model>'")
+            self._backend = ("openai", f"{base_url}|{model}")
         else:
             raise ValueError(f"unknown brain spec: {spec!r}")
         self._save_state()
@@ -127,6 +147,11 @@ class ModelRouter:
             name = f"transformers:{repo}"
             self._last_model_name = name
             return True, name
+        if kind == "openai":
+            model = (repo or "").rsplit("|", 1)[-1]
+            name = f"openai:{model}"
+            self._last_model_name = name
+            return True, name
         loaded, name = self._check_mnn()
         if kind == "mnn":
             self._last_model_name = name
@@ -142,14 +167,62 @@ class ModelRouter:
         system: str = "",
         max_new_tokens: int = 2048,
         should_stop=None,
+        schema: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Invoke the reasoning LLM; returns ``{"ok": ..., "text": ...}``."""
+        """Traced wrapper around the backend-specific implementation."""
+        from ..ai_trace import record
+
+        started = time.monotonic()
+        try:
+            result = self._chat(prompt, system, max_new_tokens,
+                               should_stop, schema)
+        except Exception as exc:  # noqa: BLE001 - record then re-raise
+            record("brain_chat", backend=self._backend[0] or "auto",
+                   model=self._backend[1], structured=schema is not None,
+                   duration_ms=int((time.monotonic() - started) * 1000),
+                   ok=False, error_type=type(exc).__name__)
+            raise
+        record("brain_chat", backend=self._backend[0] or "auto",
+               model=self._backend[1], structured=schema is not None,
+               duration_ms=int((time.monotonic() - started) * 1000),
+               ok=bool(result.get("ok")),
+               error_type=result.get("error_type"),
+               output_chars=len(result.get("text") or ""))
+        return result
+
+    def _chat(
+        self,
+        prompt: str,
+        system: str = "",
+        max_new_tokens: int = 2048,
+        should_stop=None,
+        schema: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Invoke the reasoning LLM; returns ``{"ok": ..., "text": ...}``.
+
+        When ``schema`` is supplied the backend is asked for a JSON value that
+        validates against it; the parsed value is returned under ``data`` and
+        serialised into ``text`` for callers that only expect text.
+        """
         kind, repo = self._backend
         full = f"{system}\n\n{prompt}" if system else prompt
 
         if kind == "transformers":
             try:
                 manager = self._brain()
+                if schema is not None:
+                    if not hasattr(manager, "answer_json"):
+                        return {"ok": False,
+                                "error": "当前大脑不支持结构化输出",
+                                "error_type": "StructuredUnsupported"}
+                    data = manager.answer_json(
+                        repo or "", prompt, schema, system=system,
+                        max_new_tokens=max_new_tokens,
+                        should_stop=should_stop,
+                    )
+                    return {"ok": True, "text": json.dumps(
+                        data, ensure_ascii=False),
+                        "data": data, "model_name": f"transformers:{repo}"}
                 # 用 chat template 包住 ReAct 指令；instruct 模型直接续写裸
                 # 文本会退化成符号串（SmolLM2 实测输出「；；；」）。
                 if hasattr(manager, "answer"):
@@ -172,6 +245,27 @@ class ModelRouter:
                 return {"ok": False, "error": str(e),
                         "error_type": type(e).__name__}
 
+        # OpenAI-compatible server (llama.cpp / vLLM / SGLang / Ollama).
+        if kind == "openai":
+            try:
+                from .. import openai_runtime
+                base_url, model = (repo or "").rsplit("|", 1)
+                res = openai_runtime.chat(
+                    base_url, model, prompt, system=system,
+                    max_tokens=max_new_tokens, schema=schema,
+                    api_key=os.environ.get("KEVRAI_OPENAI_API_KEY", ""),
+                )
+                if not res.get("ok"):
+                    return {"ok": False,
+                            "error": res.get("error") or "OpenAI 端点调用失败",
+                            "error_type": res.get("error_type", "OpenAIError"),
+                            "model_name": f"openai:{model}"}
+                return {**res, "model_name": f"openai:{model}"}
+            except Exception as e:  # noqa: BLE001
+                log.warning("openai-compatible brain chat failed: %s", e)
+                return {"ok": False, "error": str(e),
+                        "error_type": type(e).__name__}
+
         # MNN (forced or auto).
         ready, name = self._check_mnn()
         if not ready:
@@ -186,6 +280,16 @@ class ModelRouter:
             }
         try:
             from .. import mnn_runtime
+
+            if schema is not None:
+                def _mnn_json_text(p: str) -> str:
+                    asked = f"{system}\n\n{p}" if system else p
+                    return str(mnn_runtime.chat(
+                        asked, max_new_tokens=max_new_tokens).get("text") or "")
+
+                data = complete_json(_mnn_json_text, prompt, schema)
+                return {"ok": True, "text": json.dumps(data, ensure_ascii=False),
+                        "data": data, "model_name": name}
 
             res = mnn_runtime.chat(full, max_new_tokens=max_new_tokens)
             text = str(res.get("text") or "").strip()

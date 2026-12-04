@@ -65,6 +65,7 @@ from pydantic import BaseModel, Field, ValidationError
 from . import (
     USER_AGENT,
     __version__,
+    ai_trace,
     asr_runtime,
     availability,
     comfyui_image,
@@ -81,6 +82,7 @@ from . import (
     music_runtime,
     ocr_runtime,
     piper_runtime,
+    rerank_runtime,
     special_runtime,
     vllm_runtime,
 )
@@ -341,12 +343,16 @@ async def _lifespan(app: FastAPI):
     app.state.role_pins = OverrideStore()
     # Faster Whisper speech recognition manager (models cached in-process).
     app.state.asr = asr_runtime.AsrManager(APP_ROOT)
+    # Local-only AI trace (off unless KEVRAI_AI_TRACE=1).
+    ai_trace.configure(APP_ROOT)
     # Sentence-transformers embedding manager (models cached in-process).
     app.state.emb = embedding_runtime.EmbeddingManager(APP_ROOT)
+    # Optional cross-encoder reranker for the knowledge base (lazy-loaded).
+    app.state.rerank = rerank_runtime.RerankManager(APP_ROOT)
     # Local knowledge base (RAG). Reuses the shared embedding manager so no
     # second model instance is loaded; data lives under APP_ROOT/knowledge/.
     app.state.knowledge = knowledge_base.KnowledgeBase(
-        APP_ROOT, embedder=app.state.emb
+        APP_ROOT, embedder=app.state.emb, reranker=app.state.rerank
     )
     # RapidOCR manager (ONNX Runtime CPU, engine installed on demand).
     app.state.ocr = ocr_runtime.OCRManager(APP_ROOT)
@@ -3488,7 +3494,10 @@ class LtxGenerateReq(BaseModel):
     fps: int = 24
     output_format: str = "mp4"
     enable_vae_slicing: bool = True
+    enable_vae_tiling: bool = False
     enable_model_cpu_offload: bool = False
+    quantization: str = "none"
+    use_distilled: bool = False
 
 
 @app.post("/api/ltx/generate")
@@ -3501,7 +3510,10 @@ def ltx_generate(request: Request, req: LtxGenerateReq) -> dict[str, Any]:
         seed=req.seed, image_path=req.image_path, strength=req.strength,
         fps=req.fps, output_format=req.output_format,
         enable_vae_slicing=req.enable_vae_slicing,
+        enable_vae_tiling=req.enable_vae_tiling,
         enable_model_cpu_offload=req.enable_model_cpu_offload,
+        quantization=req.quantization,
+        use_distilled=req.use_distilled,
     )
     mgr = _ltx_manager(request)
     try:
@@ -3977,7 +3989,9 @@ def _knowledge_manager(request: Request) -> knowledge_base.KnowledgeBase:
     mgr = getattr(request.app.state, "knowledge", None)
     if mgr is None:
         mgr = knowledge_base.KnowledgeBase(
-            APP_ROOT, embedder=getattr(request.app.state, "emb", None)
+            APP_ROOT,
+            embedder=getattr(request.app.state, "emb", None),
+            reranker=getattr(request.app.state, "rerank", None),
         )
         request.app.state.knowledge = mgr
     return mgr
@@ -4190,8 +4204,11 @@ def knowledge_set_pin(request: Request, kb_id: str, doc_id: str,
 class KbSearchReq(BaseModel):
     query: str = Field(..., min_length=1)
     top_k: int = knowledge_base.DEFAULT_TOP_K
-    # "dense" (default, cosine) | "bm25" (keywords only) | "hybrid" (RRF).
+    # "hybrid" (default, RRF) | "dense" (cosine) | "bm25" (keywords only).
     mode: str = knowledge_base.DEFAULT_RETRIEVAL_MODE
+    rerank: bool = False
+    rerank_model: str = Field(
+        knowledge_base.DEFAULT_RERANK_MODEL, max_length=200)
 
 
 @app.post("/api/knowledge/kbs/{kb_id}/search")
@@ -4199,7 +4216,8 @@ def knowledge_search(request: Request, kb_id: str, req: KbSearchReq) -> dict[str
     mgr = _knowledge_manager(request)
     _require_kb(mgr, kb_id)
     try:
-        return mgr.search(kb_id, req.query, req.top_k, mode=req.mode)
+        return mgr.search(kb_id, req.query, req.top_k, mode=req.mode,
+                          rerank=req.rerank, rerank_model=req.rerank_model)
     except knowledge_base.KnowledgeError as e:
         raise HTTPException(
             status_code=_knowledge_status_for(e), detail=str(e)
@@ -4212,8 +4230,11 @@ class KbAskReq(BaseModel):
     # Optional transformers brain repo (e.g. "Qwen/Qwen2.5-1.5B-Instruct").
     # Empty/omitted → return retrieved context only.
     brain_model: str = Field("", max_length=200)
-    # "dense" (default, cosine) | "bm25" (keywords only) | "hybrid" (RRF).
+    # "hybrid" (default, RRF) | "dense" (cosine) | "bm25" (keywords only).
     mode: str = knowledge_base.DEFAULT_RETRIEVAL_MODE
+    rerank: bool = False
+    rerank_model: str = Field(
+        knowledge_base.DEFAULT_RERANK_MODEL, max_length=200)
 
 
 @app.post("/api/knowledge/kbs/{kb_id}/ask")
@@ -4237,7 +4258,8 @@ def knowledge_ask(request: Request, kb_id: str, req: KbAskReq) -> dict[str, Any]
 
     try:
         return mgr.ask(kb_id, req.question, req.top_k, brain=brain,
-                       mode=req.mode)
+                       mode=req.mode, rerank=req.rerank,
+                       rerank_model=req.rerank_model)
     except knowledge_base.KnowledgeError as e:
         raise HTTPException(
             status_code=_knowledge_status_for(e), detail=str(e)
@@ -4293,6 +4315,9 @@ async def ws_knowledge_ask(websocket: WebSocket, kb_id: str) -> None:
         return
     top_k = int(data.get("top_k") or knowledge_base.DEFAULT_TOP_K)
     mode = str(data.get("mode") or knowledge_base.DEFAULT_RETRIEVAL_MODE)
+    rerank = bool(data.get("rerank", False))
+    rerank_model = str(data.get("rerank_model")
+                       or knowledge_base.DEFAULT_RERANK_MODEL)
     brain_model = str(data.get("brain_model") or "")
 
     # Build the brain_stream callable (system, prompt) -> iterator[str].
@@ -4317,7 +4342,8 @@ async def ws_knowledge_ask(websocket: WebSocket, kb_id: str) -> None:
     def _produce() -> None:
         try:
             gen = mgr.ask_stream_sync(kb_id, question, top_k,
-                                      mode=mode,
+                                      mode=mode, rerank=rerank,
+                                      rerank_model=rerank_model,
                                       brain_stream=brain_stream)
             for ev in gen:
                 asyncio.run_coroutine_threadsafe(
@@ -6154,8 +6180,12 @@ def agent_status(request: Request) -> dict[str, Any]:
 
 
 class BrainReq(BaseModel):
-    # Compact spec: ""/"auto"/"mnn"/"transformers:owner/repo".
-    backend: str = Field(default="", max_length=200)
+    # Compact spec: ""/"auto"/"mnn"/"transformers:owner/repo"/
+    # "openai:http://host:port/v1|model".
+    backend: str = Field(default="", max_length=300)
+    # Convenience fields for the OpenAI-compatible deployment path.
+    base_url: str = Field(default="", max_length=300)
+    model: str = Field(default="", max_length=200)
 
 
 @app.get("/api/agent/brain")
@@ -6186,7 +6216,8 @@ def agent_brain(request: Request) -> dict[str, Any]:
         "backend": kind or "auto",
         "repo": repo,
         "spec": (f"transformers:{repo}" if kind == "transformers"
-                 else (kind or "auto")),
+                 else (f"openai:{repo}" if kind == "openai"
+                       else (kind or "auto"))),
         "models": options,
     }
 
@@ -6195,8 +6226,16 @@ def agent_brain(request: Request) -> dict[str, Any]:
 def agent_set_brain(request: Request, req: BrainReq) -> dict[str, Any]:
     """Select the reasoning brain (or clear it for rule-based mode)."""
     agent = _get_agent(request)
+    spec = req.backend
+    if req.base_url or spec == "openai":
+        if not req.base_url or not req.model:
+            raise HTTPException(
+                status_code=400,
+                detail="OpenAI 兼容端点需要同时提供 base_url 与 model",
+            )
+        spec = f"openai:{req.base_url}|{req.model}"
     try:
-        agent.router.configure(req.backend)
+        agent.router.configure(spec)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
     kind, repo = agent.router.backend
@@ -6209,6 +6248,38 @@ class CompareAnswersReq(BaseModel):
     repos: list[str] = Field(default_factory=list)
     question: str = Field(default="", max_length=8000)
     max_new_tokens: int = 512
+
+
+class StructuredChatReq(BaseModel):
+    prompt: str = Field(..., min_length=1, max_length=12000)
+    json_schema: dict[str, Any] = Field(...)
+    system: str = Field(default="", max_length=4000)
+    max_new_tokens: int = Field(default=512, ge=1, le=4096)
+
+
+@app.post("/api/agent/structured")
+def agent_structured_chat(request: Request,
+                          req: StructuredChatReq) -> dict[str, Any]:
+    """Ask the active brain for a JSON value validated against a schema.
+
+    This is the product-facing entry point for structured extraction and
+    machine-readable agent steps.  Token-level constrained decoding lives in
+    the inference engines; this endpoint adds prompt guidance, extraction and
+    one validation-driven retry so it also works on Transformers/MNN.
+    """
+    agent = _get_agent(request)
+    result = agent.router.chat(
+        req.prompt,
+        system=req.system,
+        max_new_tokens=req.max_new_tokens,
+        schema=req.json_schema,
+    )
+    if not result.get("ok"):
+        raise HTTPException(
+            status_code=422,
+            detail=result.get("error") or "structured generation failed",
+        )
+    return result
 
 
 @app.post("/api/agent/compare-answers")
@@ -6835,6 +6906,8 @@ class ExecutionModeReq(BaseModel):
     mode: str = Field(min_length=1, max_length=32)
     # Selecting the no-isolation shell requires an explicit risk acknowledgement.
     acknowledge_risk: bool = False
+    # "auto" | "require" | "off". Empty keeps the current setting.
+    sandbox: str = Field(default="", max_length=16)
 
 
 @app.get("/api/agent/execution-mode")
@@ -6863,6 +6936,8 @@ def agent_set_execution_mode(req: ExecutionModeReq, request: Request) -> dict[st
         raise HTTPException(status_code=503, detail="workspace runtime unavailable")
     try:
         workspace.set_mode(req.mode, acknowledge_risk=req.acknowledge_risk)
+        if req.sandbox:
+            workspace.set_sandbox(req.sandbox)
     except WorkspaceError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
     return {"ok": True, **workspace.describe()}

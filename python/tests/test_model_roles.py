@@ -304,14 +304,14 @@ def test_pins_do_not_leak_across_roles():
 
 
 # ---------------------------------------------------------------------------
-# RAG defaults (Cherry Studio baseline)
+# RAG defaults (hybrid baseline)
 # ---------------------------------------------------------------------------
 
-def test_rag_defaults_match_cherry_baseline():
+def test_rag_defaults_are_hybrid():
     assert RAG_DEFAULTS["top_k"] == 6
     assert RAG_DEFAULTS["score_threshold"] == 0.0
     assert RAG_DEFAULTS["rerank_enabled"] is False
-    assert RAG_DEFAULTS["mode"] == "bm25"
+    assert RAG_DEFAULTS["mode"] == "hybrid"
     assert RAG_DEFAULTS["chunk_size_tokens"] == 1024
     assert RAG_DEFAULTS["chunk_overlap_tokens"] == 200
 

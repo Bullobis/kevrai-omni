@@ -19,6 +19,7 @@ from typing import Any
 
 from .multimodal_runtime import import_transformers
 from .settings import default_data_root
+from .structured_output import complete_json
 
 log = logging.getLogger("kevrai.brain")
 
@@ -228,6 +229,41 @@ class TextBrainManager:
                 raise
             except Exception as e:  # noqa: BLE001
                 raise BrainModelError(f"大脑生成失败: {e}") from e
+
+    # ------------------------------------------------------------------
+    def answer_json(
+        self,
+        repo: str,
+        question: str,
+        schema: dict[str, Any],
+        *,
+        system: str = "",
+        max_new_tokens: int = 512,
+        should_stop=None,
+        attempts: int = 2,
+    ) -> Any:
+        """Answer with a JSON value validated against ``schema``.
+
+        The model is asked for JSON only; the reply is extracted, validated,
+        and retried once with the concrete validation error.  This is the
+        backend-agnostic reliability layer for tool arguments, structured
+        extraction, and machine-readable knowledge-base answers.
+        """
+        if not isinstance(schema, dict) or not schema:
+            raise BrainParamError("schema must be a non-empty JSON object")
+
+        def _generate(prompt: str) -> str:
+            return self.answer(
+                repo,
+                prompt,
+                system=system or (
+                    "你是严格的结构化输出引擎。只输出 JSON，不要解释。"
+                ),
+                max_new_tokens=max_new_tokens,
+                should_stop=should_stop,
+            )
+
+        return complete_json(_generate, question, schema, attempts=attempts)
 
     # ------------------------------------------------------------------
     def unload(self) -> None:
