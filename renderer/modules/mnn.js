@@ -22,6 +22,10 @@ let _lastCvtArch = "";
 // 恢复下载轮询（renderMnnPage 本身也会在切回时跑，这里只为防御时序）。
 let _lastRoot = null;
 
+// 市场筛选状态跨刷新/切页保留；184 条目录靠搜索 + 类型/体积筛选才可用。
+const _marketFilter = { q: "", category: "all", size: "all", sort: "recommended" };
+let _marketModels = [];
+
 export async function renderMnnPage(root) {
   _lastRoot = root;
   // 每次 render 先停掉上一份下载轮询，避免反复切页叠加定时器。
@@ -51,10 +55,66 @@ export async function renderMnnPage(root) {
     <h3 class="section">${t("mnn.convertTitle")}</h3>
     <div id="mnn-convert" class="mnn-convert-card"></div>
     <h3 class="section">${t("mnn.marketTitle")} <span id="mnn-market-count" class="mut tiny"></span></h3>
+    <div class="mnn-market-toolbar">
+      <input id="mnn-market-search" type="search" autocomplete="off"
+             placeholder="${t("mnn.searchPlaceholder")}" aria-label="${t("mnn.searchPlaceholder")}">
+      <select id="mnn-market-category" aria-label="${t("mnn.filterCategory")}">
+        <option value="all">${t("mnn.filterAll")}</option>
+        <option value="llm">${t("mnn.catLlm")}</option>
+        <option value="vision">${t("mnn.catVision")}</option>
+        <option value="multimodal">${t("mnn.catMultimodal")}</option>
+      </select>
+      <select id="mnn-market-size" aria-label="${t("mnn.filterSize")}">
+        <option value="all">${t("mnn.filterAll")}</option>
+        <option value="small">${t("mnn.sizeSmall")}</option>
+        <option value="medium">${t("mnn.sizeMedium")}</option>
+        <option value="large">${t("mnn.sizeLarge")}</option>
+      </select>
+      <select id="mnn-market-sort" aria-label="${t("mnn.sort")}">
+        <option value="recommended">${t("mnn.sortRecommended")}</option>
+        <option value="size-asc">${t("mnn.sortSizeAsc")}</option>
+        <option value="size-desc">${t("mnn.sortSizeDesc")}</option>
+        <option value="name">${t("mnn.sortName")}</option>
+      </select>
+      <button class="ghost small" id="mnn-market-clear">${t("mnn.clearFilters")}</button>
+    </div>
     <div id="mnn-market" class="list"></div>
   `;
 
   $("#mnn-refresh", root).addEventListener("click", () => refreshAll(root));
+  const searchEl = $("#mnn-market-search", root);
+  searchEl.value = _marketFilter.q;
+  $("#mnn-market-category", root).value = _marketFilter.category;
+  $("#mnn-market-size", root).value = _marketFilter.size;
+  $("#mnn-market-sort", root).value = _marketFilter.sort;
+  searchEl.addEventListener("input", () => {
+    _marketFilter.q = searchEl.value;
+    _renderMarketRows(root);
+  });
+  $("#mnn-market-category", root).addEventListener("change", (e) => {
+    _marketFilter.category = e.target.value;
+    _renderMarketRows(root);
+  });
+  $("#mnn-market-size", root).addEventListener("change", (e) => {
+    _marketFilter.size = e.target.value;
+    _renderMarketRows(root);
+  });
+  $("#mnn-market-sort", root).addEventListener("change", (e) => {
+    _marketFilter.sort = e.target.value;
+    _renderMarketRows(root);
+  });
+  $("#mnn-market-clear", root).addEventListener("click", () => {
+    _marketFilter.q = "";
+    _marketFilter.category = "all";
+    _marketFilter.size = "all";
+    _marketFilter.sort = "recommended";
+    searchEl.value = "";
+    $("#mnn-market-category", root).value = "all";
+    $("#mnn-market-size", root).value = "all";
+    $("#mnn-market-sort", root).value = "recommended";
+    _renderMarketRows(root);
+    searchEl.focus();
+  });
   $("#mnn-dl-cancel", root).addEventListener("click", async () => {
     try { await api.mnnDownloadCancel(); toast(t("mnn.cancelRequested"), { kind: "ok" }); }
     catch (_) {}
@@ -572,20 +632,26 @@ async function renderMarket(root) {
     el.innerHTML = `<p class="hint">${t("mnn.marketLoadFailed", { err: esc(e?.message || e) })}</p>`;
     return;
   }
-  const models = data.models || [];
-  const countEl = $("#mnn-market-count", root);
-  if (countEl) countEl.textContent = t("mnn.marketCount", { n: models.length });
-  el.innerHTML = models.map((m) => {
-    const sizeGb = Number(m.size_gb) || 0;
-    const ram = Number((m.hardware || {}).ram_gb) || 0;
-    const sizeText = sizeGb > 0 ? t("mnn.approxGb", { gb: esc(m.size_gb) }) : t("mnn.sizeAtDownload");
-    const ramText = ram > 0 ? t("mnn.suggestRam", { ram }) : t("mnn.ramAtDownload");
-    return `
+  _marketModels = data.models || [];
+  _renderMarketRows(root);
+}
+
+function _categoryLabel(category) {
+  const key = { llm: "mnn.catLlm", vision: "mnn.catVision", multimodal: "mnn.catMultimodal" }[category];
+  return key ? t(key) : (category || t("mnn.catLlm"));
+}
+
+function _marketRowHtml(m) {
+  const sizeGb = Number(m.size_gb) || 0;
+  const ram = Number((m.hardware || {}).ram_gb) || 0;
+  const sizeText = sizeGb > 0 ? t("mnn.approxGb", { gb: esc(m.size_gb) }) : t("mnn.sizeAtDownload");
+  const ramText = ram > 0 ? t("mnn.suggestRam", { ram }) : t("mnn.ramAtDownload");
+  return `
     <div class="row">
       <div class="grow">
         <div class="name">${esc(m.name)}
           ${m.trending ? '<span class="pill warn">🔥</span>' : ""}
-          <span class="pill">${esc(m.quant || "int4")}</span>
+          <span class="pill">${esc(m.quant || "MNN")}</span>
           ${m.live ? `<span class="pill">${t("mnn.liveBadge")}</span>` : ""}
         </div>
         <div class="sub">${esc(m.description || "")}</div>
@@ -596,15 +662,62 @@ async function renderMarket(root) {
         </div>
       </div>
       <div class="hw-rec-side">
-        <span class="pill">${esc(m.category || "llm")}</span>
+        <span class="pill">${esc(_categoryLabel(m.category))}</span>
         <button class="primary small" data-action="mnn-download" data-id="${esc(m.id)}">${t("mnn.download")}</button>
       </div>
     </div>`;
-  }).join("");
+}
+
+function _filteredMarketModels() {
+  const q = _marketFilter.q.trim().toLowerCase();
+  const size = (m) => Number(m.size_gb) || 0;
+  const rows = _marketModels.filter((m) => {
+    if (q) {
+      const hay = `${m.name || ""} ${m.repo || ""} ${m.description || ""} ${m.id || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (_marketFilter.category !== "all" && (m.category || "llm") !== _marketFilter.category) return false;
+    const gb = size(m);
+    if (_marketFilter.size === "small" && !(gb > 0 && gb <= 1)) return false;
+    if (_marketFilter.size === "medium" && !(gb > 1 && gb <= 5)) return false;
+    if (_marketFilter.size === "large" && !(gb > 5)) return false;
+    return true;
+  });
+  if (_marketFilter.sort === "size-asc") {
+    rows.sort((a, b) => (size(a) || Infinity) - (size(b) || Infinity));
+  } else if (_marketFilter.sort === "size-desc") {
+    rows.sort((a, b) => size(b) - size(a));
+  } else if (_marketFilter.sort === "name") {
+    rows.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+  }
+  return rows;
+}
+
+function _renderMarketRows(root) {
+  const el = $("#mnn-market", root);
+  if (!el) return;
+  const countEl = $("#mnn-market-count", root);
+  const rows = _filteredMarketModels();
+  const filtered = !!(_marketFilter.q.trim() || _marketFilter.category !== "all"
+    || _marketFilter.size !== "all");
+  if (countEl) {
+    countEl.textContent = filtered
+      ? t("mnn.marketFiltered", { shown: rows.length, total: _marketModels.length })
+      : t("mnn.marketCount", { n: _marketModels.length });
+  }
+  if (!_marketModels.length) {
+    el.innerHTML = `<p class="hint">${t("mnn.noModels")}</p>`;
+    return;
+  }
+  if (!rows.length) {
+    el.innerHTML = `<p class="hint">${t("mnn.noMatches")}</p>`;
+    return;
+  }
+  el.innerHTML = rows.map(_marketRowHtml).join("");
 
   el.querySelectorAll("[data-action=mnn-download]").forEach((b) => {
     b.addEventListener("click", async () => {
-      const model = models.find((m) => m.id === b.dataset.id);
+      const model = _marketModels.find((m) => m.id === b.dataset.id);
       if (!model) return;
       b.disabled = true;
       try {

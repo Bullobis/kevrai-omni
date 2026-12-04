@@ -857,6 +857,25 @@ html[data-theme="light"] .mnn-msg.user { color: #fff; }
   border-radius: var(--radius);
   padding: var(--sp-1) var(--sp-2);
 }
+.mnn-market-toolbar {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin: 8px 0 10px;
+}
+.mnn-market-toolbar input[type="search"] {
+  flex: 1 1 240px; min-width: 180px;
+  padding: 8px 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--bord); background: var(--bg-1); color: var(--fg);
+  font-size: var(--fs-base);
+}
+.mnn-market-toolbar select {
+  padding: 7px 9px; border-radius: var(--radius-sm);
+  border: 1px solid var(--bord); background: var(--bg-1); color: var(--fg);
+  font-size: var(--fs-sm);
+}
+.mnn-market-toolbar input[type="search"]:focus-visible,
+.mnn-market-toolbar select:focus-visible {
+  outline: none; border-color: var(--acc); box-shadow: var(--focus);
+}
 .mnn-row-dl { margin-top: 6px; }
 .mnn-dl-head {
   display: flex; justify-content: space-between; align-items: center; gap: 8px;
