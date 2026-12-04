@@ -171,21 +171,50 @@ def validate_model_dir(model_dir: str | Path) -> Path:
 
     HuggingFace transformers 仓库也带 ``config.json`` + ``model.safetensors``，
     只查 config.json 会把它们当成 MNN 模型「加载成功」，随后 chat 返回空串。
-    真正的 MNN 大模型至少要有 ``llm_config.json`` 或 ``llm.mnn``/``llm.mnn.weight``。
+    真正的 MNN 大模型 config.json 会声明 ``llm_model``（如 ``llm.mnn``），
+    并可能声明 ``llm_weight``。优先按声明检查文件是否真实存在，可覆盖
+    Baichuan / ChatGLM 等使用自定义文件名的旧版预转换仓库；没有声明的旧目录
+    再回退到 ``llm_config.json`` / ``llm.mnn`` / ``llm.mnn.weight`` 标记。
     """
     d = Path(model_dir)
-    if not (d / "config.json").is_file():
+    cfg_path = d / "config.json"
+    if not cfg_path.is_file():
         raise FileNotFoundError(f"MNN 模型目录缺少 config.json：{d}")
-    markers = ("llm_config.json", "llm.mnn", "llm.mnn.weight")
+
     # 测试用假模型只有 config.json（真实推理由 _FakeLlmForTests 接管）。
-    if not os.environ.get(_TEST_FAKE_ENV_VAR) and not any((d / m).is_file() for m in markers):
-        raise ValueError(
-            f"这不是可加载的 MNN 大模型目录：{d}\n"
-            "缺少 llm_config.json / llm.mnn / llm.mnn.weight。"
-            "带 config.json + model.safetensors 的是 HuggingFace transformers 仓库，"
-            "请改用「本地模型」的 Transformers 入口。"
-        )
+    if not os.environ.get(_TEST_FAKE_ENV_VAR):
+        declared: str = ""
+        declared_weight: str = ""
+        try:
+            import json
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(cfg, dict):
+                declared = str(cfg.get("llm_model") or "").strip()
+                declared_weight = str(cfg.get("llm_weight") or "").strip()
+        except Exception:  # noqa: BLE001, S110 — 坏 JSON 交给下面的标记检查报错
+            pass
+        if declared:
+            if not (d / declared).is_file():
+                raise ValueError(
+                    f"这不是可加载的 MNN 大模型目录：{d}\n"
+                    f"config.json 声明了 llm_model={declared!r}，但文件不存在。"
+                )
+            if declared_weight and not (d / declared_weight).is_file():
+                raise ValueError(
+                    f"这不是可加载的 MNN 大模型目录：{d}\n"
+                    f"config.json 声明了 llm_weight={declared_weight!r}，但文件不存在。"
+                )
+            return d
+        markers = ("llm_config.json", "llm.mnn", "llm.mnn.weight")
+        if not any((d / m).is_file() for m in markers):
+            raise ValueError(
+                f"这不是可加载的 MNN 大模型目录：{d}\n"
+                "缺少 llm_config.json / llm.mnn / llm.mnn.weight。"
+                "带 config.json + model.safetensors 的是 HuggingFace transformers 仓库，"
+                "请改用「本地模型」的 Transformers 入口。"
+            )
     return d
+
 
 
 def load_model(model_dir: str | Path, model_name: str = "") -> dict[str, Any]:

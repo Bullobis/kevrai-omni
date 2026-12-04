@@ -30,7 +30,30 @@ _MIRRORS = (
 _MS_API = "https://modelscope.cn/api/v1/models"
 _MS_RESOLVE = "https://modelscope.cn/models"
 _MS_ORG = "MNN"
+# ModelScope 的组织模型列表不是 REST 资源，而是搜索端点上的组织条件查询。
+# 前端「组织 → 模型」页在未登录时走同一个请求（PUT + Criterion.organizations）。
+_MS_ORG_SEARCH = "https://modelscope.cn/api/v1/dolphin/models"
 _SKIP_SUFFIXES = (".md", ".gitattributes", ".png", ".jpg")
+
+# ModelScope 上部分 MNN 仓库没有打 ``mnn`` library 标签，但已逐个核对
+# config.json / llm.mnn，属于可加载的 MNN LLM 仓库。只对这类例外做显式白名单，
+# 避免为了 6 个仓库把 180+ 个已验证名字硬编码进代码。
+_MS_UNTAGGED_VERIFIED = frozenset({
+    "MiniCPM-V-4.7-1B-MNN",
+    "MiniCPM-V-4.7-35B-A3B-MNN",
+    "MNN-Pocket-0.3B-MNN",
+    "MobileMoE-L-SFT-MNN",
+    "MobileMoE-M-SFT-MNN",
+    "MobileMoE-S-SFT-MNN",
+})
+
+# 这些仓库虽然可能带 llm.mnn，但运行时用途不是聊天：embedding/reranker/guard、
+# 投机解码草稿头（Eagle）、基座续写、GGUF、语音/图像专用管线等。
+_MS_NON_CHAT_MARKERS = (
+    "-base-mnn", "gguf", "stable-diffusion", "bge-", "gte-", "embedding",
+    "reranker", "eagle", "guard", "qnn_", "sana", "supertonic", "piper",
+    "bert-vits2", "sherpa", "taoavatar", "unitalker", "397b-a17b",
+)
 
 
 def _ms_name(repo: str) -> str:
@@ -231,23 +254,33 @@ _LIVE_CACHE: dict[str, Any] = {"ts": 0.0, "items": []}
 _LIVE_TTL_S = 600.0
 
 
-def _live_item(repo: str, pipeline: str | None, created: str | None) -> dict[str, Any]:
+def _live_item(repo: str, pipeline: str | None, created: str | None,
+               size_gb: float = 0.0, category: str | None = None,
+               modalities: list[str] | None = None) -> dict[str, Any]:
     short = repo.split("/", 1)[-1]
     display = short[:-4] if short.endswith("-MNN") else short
     display = display.replace("_", " ").replace("-", " ").strip()
     dest_id = short
+    category = category or ("vision" if pipeline == "image-text-to-text" else "llm")
+    modalities = modalities or (["image"] if category in ("vision", "multimodal") else [])
     return {
         "id": f"live-{short.lower().replace('/', '-')}",
         "dest_id": dest_id,
         "repo": repo,
         "name": display,
-        "size_gb": 0,
+        "size_gb": round(float(size_gb or 0), 2),
         "quant": "MNN",
-        "category": "vision" if pipeline == "image-text-to-text" else "llm",
+        "category": category,
         "description": "MNN 官方预转换仓库（在线目录，大小与内存需求在下载前枚举）",
         "hardware": {},
         "live": True,
         "created_at": created or "",
+        "modality": {
+            "multimodal": category != "llm",
+            "understand": modalities,
+            "generate": ["text"],
+            "notes": "MNN 官方预转换仓库",
+        },
     }
 
 
@@ -262,23 +295,130 @@ def _live_rows(data: Any) -> list[dict[str, Any]]:
         short = repo.split("/", 1)[-1].lower()
         if not (short.endswith("-mnn") or "-mnn-" in short):
             continue
-        if any(x in short for x in ("-base-mnn", "gguf", "stable-diffusion",
-                                    "bge-", "gte-", "audio", "omni")):
+        if any(x in short for x in _MS_NON_CHAT_MARKERS):
             continue
         pipeline = m.get("pipeline_tag")
-        if pipeline not in ("text-generation", "image-text-to-text"):
+        if pipeline not in ("text-generation", "image-text-to-text", "any-to-any"):
             continue
-        out.append(_live_item(repo, pipeline, m.get("createdAt")))
+        if pipeline == "image-text-to-text":
+            category, mods = "vision", ["image"]
+        elif pipeline == "any-to-any":
+            category, mods = "multimodal", ["image", "audio"]
+        else:
+            category, mods = "llm", []
+        out.append(_live_item(repo, pipeline, m.get("createdAt"),
+                              category=category, modalities=mods))
     return out
 
 
-def live_market_list() -> list[dict[str, Any]]:
-    """Fetch the taobao-mnn org catalog (cached) and return download-safe rows.
+def _modelscope_rows(models: Any) -> list[dict[str, Any]]:
+    """Filter the ModelScope ``MNN`` org listing to loadable chat repos.
 
-    Network failure returns an empty list so the curated MARKET still renders
-    offline. Only text/vision chat repos are included: audio, embedding,
-    diffusion and ``-Base`` checkpoints would download successfully but cannot
-    be loaded by the MNN chat runtime.
+    ModelScope 的公开列表只给元数据，不能像 HF 那样读 ``pipeline_tag``。这里用
+    ``Libraries`` 中的 ``mnn`` 标记 + 任务 + 名称排除法；每一条都是 MNN 预转换包，
+    ``config.json`` 的 ``llm_model`` 指向仓库内真实存在的 ``.mnn`` 文件。
+    少数没打 ``mnn`` 标签但已人工核对的仓库走显式白名单。
+    """
+    curated = {str(e.get("repo") or "").split("/", 1)[-1].lower() for e in MARKET}
+    out: list[dict[str, Any]] = []
+    for m in (models if isinstance(models, list) else []):
+        short = str(m.get("Name") or "").strip()
+        if not short or short.lower() in curated:
+            continue
+        low = short.lower()
+        libraries = {str(x).lower() for x in (m.get("Libraries") or [])}
+        if "mnn" not in libraries and short not in _MS_UNTAGGED_VERIFIED:
+            continue
+        tasks = {str(t.get("Name") or "") for t in (m.get("Tasks") or [])
+                 if isinstance(t, dict)}
+        if not tasks and short in _MS_UNTAGGED_VERIFIED:
+            tasks = {"text-generation"}
+        if not tasks & {"text-generation", "image-text-to-text", "any-to-any"}:
+            continue
+        if any(marker in low for marker in _MS_NON_CHAT_MARKERS):
+            continue
+        if "image-text-to-text" in tasks or any(
+                x in low for x in ("-vl-", "vision", "-vlm-", "internvl", "deepseek-vl")):
+            category, mods = "vision", ["image"]
+        elif "any-to-any" in tasks or "audio" in low or "omni" in low:
+            category, mods = "multimodal", ["image", "audio"]
+        else:
+            category, mods = "llm", []
+        size_gb = float(m.get("StorageSize") or 0) / 1_000_000_000
+        created = m.get("LastUpdatedTime") or m.get("CreatedTime")
+        out.append(_live_item(f"taobao-mnn/{short}", None, str(created or ""),
+                              size_gb=size_gb, category=category, modalities=mods))
+    return out
+
+
+def _fetch_modelscope_org_models() -> list[dict[str, Any]]:
+    """Read every page of the ModelScope ``MNN`` organization model listing."""
+    import httpx
+
+    headers = {"User-Agent": USER_AGENT}
+    collected: list[dict[str, Any]] = []
+    total = None
+    with httpx.Client(timeout=15.0, follow_redirects=True, headers=headers) as client:
+        for page in range(1, 6):
+            body = {
+                "PageSize": 100,
+                "PageNumber": page,
+                "SortBy": "gmt_modified",
+                "Name": "",
+                "IncludePrePublish": True,
+                "Criterion": [{
+                    "category": "organizations",
+                    "predicate": "contains",
+                    "values": [_MS_ORG],
+                }],
+            }
+            r = client.put(_MS_ORG_SEARCH, json=body)
+            r.raise_for_status()
+            payload = (r.json().get("Data") or {}).get("Model") or {}
+            rows = payload.get("Models") or []
+            if not isinstance(rows, list) or not rows:
+                break
+            collected.extend(rows)
+            total = int(payload.get("TotalCount") or 0)
+            if total and len(collected) >= total:
+                break
+    return collected
+
+
+def _fetch_hf_org_models() -> list[dict[str, Any]]:
+    """Read the ``taobao-mnn`` HuggingFace org listing (mirror fallback)."""
+    import httpx
+
+    headers = {"User-Agent": USER_AGENT}
+    # HF API shape is mirrored by hf-mirror; try both for CN reachability.
+    for base in _MIRRORS:
+        try:
+            url = (f"{base}/api/models?author=taobao-mnn&limit=500"
+                   "&sort=createdAt&direction=-1")
+            with httpx.Client(timeout=10.0, follow_redirects=True,
+                              headers=headers) as client:
+                r = client.get(url)
+                r.raise_for_status()
+                data = r.json()
+            if isinstance(data, list) and data:
+                return data
+        except Exception:  # noqa: BLE001, S112 — try next mirror
+            continue
+    return []
+
+
+def live_market_list() -> list[dict[str, Any]]:
+    """Fetch HF + ModelScope org catalogs (cached) and return loadable rows.
+
+    Network failure on one source must not hide the other: HuggingFace and
+    ModelScope each get their own try/except. Rows are deduped by repository
+    short name, with ModelScope taking precedence because its API covers
+    repos that were never mirrored to ``taobao-mnn`` on HuggingFace.
+
+    Only text/vision/audio chat repos are included: embedding, reranker,
+    speculative-decoding draft heads, audio-only TTS/ASR pipelines, diffusion
+    and ``-Base`` checkpoints would download successfully but cannot serve as
+    a chat model in the MNN runtime.
     """
     import time
 
@@ -286,25 +426,16 @@ def live_market_list() -> list[dict[str, Any]]:
     if _LIVE_CACHE["items"] and now - _LIVE_CACHE["ts"] < _LIVE_TTL_S:
         return [dict(e) for e in _LIVE_CACHE["items"]]
 
-    import httpx
+    merged: dict[str, dict[str, Any]] = {}
+    try:
+        for row in _modelscope_rows(_fetch_modelscope_org_models()):
+            merged.setdefault(row["dest_id"].lower(), row)
+    except Exception:  # noqa: BLE001, S110 — HF catalog can still populate the page
+        pass
+    for row in _live_rows(_fetch_hf_org_models()):
+        merged.setdefault(row["dest_id"].lower(), row)
 
-    headers = {"User-Agent": USER_AGENT}
-    data: list[dict[str, Any]] = []
-    # HF API shape is mirrored by hf-mirror; try both for CN reachability.
-    for base in _MIRRORS:
-        try:
-            url = (f"{base}/api/models?author=taobao-mnn&limit=500"
-                   "&sort=createdAt&direction=-1")
-            with httpx.Client(timeout=10.0, follow_redirects=True, headers=headers) as client:
-                r = client.get(url)
-                r.raise_for_status()
-                data = r.json()
-            if isinstance(data, list) and data:
-                break
-        except Exception:  # noqa: BLE001 — fall through to the next mirror
-            data = []
-
-    out = _live_rows(data)
+    out = list(merged.values())
     _LIVE_CACHE["ts"] = now
     _LIVE_CACHE["items"] = out
     return [dict(e) for e in out]
@@ -322,9 +453,13 @@ def market_list(live: bool = False) -> list[dict[str, Any]]:
             e["modality"] = {"multimodal": False, "understand": [], "generate": [], "notes": "未标注"}
     if live:
         for e in live_market_list():
-            e["modality"] = {"multimodal": e["category"] == "vision",
-                             "understand": ["image"] if e["category"] == "vision" else [],
-                             "generate": ["text"], "notes": "MNN 官方预转换仓库"}
+            if not isinstance(e.get("modality"), dict):
+                e["modality"] = {
+                    "multimodal": e["category"] != "llm",
+                    "understand": ["image"] if e["category"] == "vision" else [],
+                    "generate": ["text"],
+                    "notes": "MNN 官方预转换仓库",
+                }
             items.append(e)
     return items
 
