@@ -1,17 +1,21 @@
 """Workspace and command execution boundary for the coding agent skill.
 
-This module is deliberately *not* an operating-system sandbox. It provides:
+This module provides:
 
 * a fixed workspace root and path resolution that rejects absolute paths,
   parent traversal, and symlink escapes;
 * an explicit, per-workspace execution mode (``none`` / ``test_runner`` /
   ``approval_shell``);
 * bounded command execution with a timeout, output cap, process-group kill,
-  a scrubbed environment, and a small audit log.
+  a scrubbed environment, and a small audit log;
+* a platform-native sandbox around approved commands (bubblewrap on Linux,
+  ``sandbox-exec`` on macOS).  The default is deny-network, read-only system
+  directories, workspace-only writes.  Windows has no portable unprivileged
+  sandbox, so the plan is marked inactive rather than pretending otherwise.
 
-The shell mode is a trusted-user mode: the command is shown to the user and
-must pass the existing approval gate. It does not isolate network, processes,
-or the rest of the filesystem. The UI must say so.
+The shell mode is still a trusted-user mode: every command is shown and must
+pass the approval gate.  The sandbox reduces blast radius; it does not make an
+untrusted workspace safe, and the UI must keep saying so.
 """
 from __future__ import annotations
 
@@ -31,6 +35,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .sandbox import (
+    SANDBOX_AUTO,
+    SANDBOX_OFF,
+    SANDBOX_REQUIRE,
+    VALID_SANDBOX_MODES,
+    SandboxUnavailable,
+    available_backends,
+    build_sandbox,
+)
+
 MODE_NONE = "none"
 MODE_TEST_RUNNER = "test_runner"
 MODE_APPROVAL_SHELL = "approval_shell"
@@ -39,7 +53,7 @@ VALID_MODES = (MODE_NONE, MODE_TEST_RUNNER, MODE_APPROVAL_SHELL)
 MODE_LABELS = {
     MODE_NONE: "不执行命令",
     MODE_TEST_RUNNER: "测试运行器",
-    MODE_APPROVAL_SHELL: "完整 Shell（无隔离）",
+    MODE_APPROVAL_SHELL: "完整 Shell（已审批，默认沙箱）",
 }
 
 MAX_READ_BYTES = 1 * 1024 * 1024
@@ -67,6 +81,9 @@ class CommandResult:
     timed_out: bool
     truncated: bool
     duration_ms: int
+    sandbox_backend: str = "none"
+    sandbox_active: bool = False
+    network: bool = True
 
     def public(self) -> dict[str, Any]:
         return {
@@ -78,6 +95,11 @@ class CommandResult:
             "timed_out": self.timed_out,
             "truncated": self.truncated,
             "duration_ms": self.duration_ms,
+            "sandbox": {
+                "backend": self.sandbox_backend,
+                "active": self.sandbox_active,
+                "network": self.network,
+            },
         }
 
 
@@ -91,6 +113,7 @@ class WorkspaceRuntime:
         self.audit_path = self.root.parent / "workspace-executions.jsonl"
         self._mode = MODE_NONE
         self._explicit = False
+        self._sandbox = SANDBOX_AUTO
         self._load_settings()
 
     # ------------------------------------------------------------------
@@ -107,11 +130,18 @@ class WorkspaceRuntime:
         if mode in VALID_MODES:
             self._mode = mode
             self._explicit = bool(raw.get("explicit", True))
+        sandbox = raw.get("sandbox")
+        if sandbox in VALID_SANDBOX_MODES:
+            self._sandbox = sandbox
         # A file with an unknown mode is not a valid user choice; fail closed.
 
     def _save_settings(self) -> None:
         self.settings_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"mode": self._mode, "explicit": self._explicit}
+        payload = {
+            "mode": self._mode,
+            "explicit": self._explicit,
+            "sandbox": self._sandbox,
+        }
         tmp = self.settings_path.with_suffix(".tmp")
         tmp.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2),
@@ -127,12 +157,26 @@ class WorkspaceRuntime:
     def explicit(self) -> bool:
         return self._explicit
 
+    @property
+    def sandbox(self) -> str:
+        return self._sandbox
+
+    def set_sandbox(self, mode: str) -> str:
+        if mode not in VALID_SANDBOX_MODES:
+            raise WorkspaceError(f"invalid sandbox mode: {mode!r}")
+        if mode == SANDBOX_REQUIRE and not available_backends():
+            raise WorkspaceError("当前平台没有可用的进程级沙箱，无法启用 require")
+        self._sandbox = mode
+        self._save_settings()
+        return self._sandbox
+
     def set_mode(self, mode: str, *, acknowledge_risk: bool = False) -> str:
         if mode not in VALID_MODES:
             raise WorkspaceError(f"invalid execution mode: {mode!r}")
         if mode == MODE_APPROVAL_SHELL and not acknowledge_risk:
             raise WorkspaceError(
-                "完整 Shell 没有操作系统隔离。继续前必须确认你理解这一风险。"
+                "完整 Shell 会执行任意命令。Linux/macOS 会尽量进入进程级沙箱，"
+                "Windows 暂无同等隔离；继续前必须确认你理解这一风险。"
             )
         self._mode = mode
         self._explicit = True
@@ -144,6 +188,11 @@ class WorkspaceRuntime:
             "mode": self._mode,
             "explicit": self._explicit,
             "root": str(self.root),
+            "sandbox": {
+                "mode": self._sandbox,
+                "available": available_backends(),
+                "network": False,
+            },
             "modes": [
                 {
                     "id": MODE_NONE,
@@ -155,7 +204,7 @@ class WorkspaceRuntime:
                     "label": MODE_LABELS[MODE_TEST_RUNNER],
                     "description": (
                         "只运行 pytest / npm test / cargo test 等白名单命令。"
-                        "它会执行项目代码，不是沙箱；只用于你信任的工作区。"
+                        "可用时会在进程级沙箱内执行；只用于你信任的工作区。"
                     ),
                 },
                 {
@@ -163,7 +212,8 @@ class WorkspaceRuntime:
                     "label": MODE_LABELS[MODE_APPROVAL_SHELL],
                     "description": (
                         "可以运行任意命令；每次执行前显示命令并等待确认。"
-                        "没有网络/进程/文件系统隔离，只建议开发者临时使用。"
+                        "Linux/macOS 默认进入沙箱（禁网、系统目录只读、仅工作区可写）；"
+                        "Windows 暂无同等隔离，会明确标注为未沙箱。"
                     ),
                 },
             ],
@@ -524,20 +574,54 @@ class WorkspaceRuntime:
         timed_out = False
         try:
             env = _safe_env()
+            plan = None
+            if self._sandbox != SANDBOX_OFF and mode in (
+                MODE_APPROVAL_SHELL, MODE_TEST_RUNNER,
+            ):
+                try:
+                    plan = build_sandbox(
+                        argv if argv is not None else display,
+                        self.root,
+                        shell=shell if argv is None else False,
+                        allow_network=False,
+                        require=(self._sandbox == SANDBOX_REQUIRE),
+                        base_env=env,
+                    )
+                except SandboxUnavailable as exc:
+                    # require mode: fail closed instead of silently using host.
+                    result = CommandResult(
+                        command=display,
+                        cwd=str(self.root),
+                        mode=mode,
+                        exit_code=None,
+                        output=f"沙箱不可用，已拒绝执行：{exc}",
+                        timed_out=False,
+                        truncated=False,
+                        duration_ms=int((time.monotonic() - started) * 1000),
+                        sandbox_backend="unavailable",
+                        sandbox_active=False,
+                        network=False,
+                    )
+                    self._audit(result)
+                    return result
+            run_argv = plan.argv if plan and plan.active else (
+                argv if argv is not None else display)
             kwargs: dict[str, Any] = {
                 "cwd": str(self.root),
                 "stdin": subprocess.DEVNULL,
                 "stdout": output_file,
                 "stderr": subprocess.STDOUT,
-                "env": env,
-                "shell": shell,
+                "env": plan.env if plan and plan.active else env,
+                # A sandbox plan already wraps ``/bin/sh -c command``; passing
+                # shell=True again would execute the wrapper as a shell string.
+                "shell": bool(shell and not (plan and plan.active)),
             }
             if os.name == "nt":
                 kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
             else:
                 kwargs["start_new_session"] = True
             proc = subprocess.Popen(  # noqa: S603 - command is user-approved
-                argv if argv is not None else display, **kwargs
+                run_argv, **kwargs
             )
             try:
                 proc.wait(timeout=timeout)
@@ -564,6 +648,9 @@ class WorkspaceRuntime:
                 timed_out=timed_out,
                 truncated=truncated,
                 duration_ms=duration_ms,
+                sandbox_backend=(plan.backend if plan else "none"),
+                sandbox_active=bool(plan and plan.active),
+                network=(plan.network if plan else True),
             )
             self._audit(result)
             return result
@@ -581,6 +668,11 @@ class WorkspaceRuntime:
                 "timed_out": result.timed_out,
                 "truncated": result.truncated,
                 "duration_ms": result.duration_ms,
+                "sandbox": {
+                    "backend": result.sandbox_backend,
+                    "active": result.sandbox_active,
+                    "network": result.network,
+                },
             }
             with self.audit_path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(record, ensure_ascii=False) + "\n")
