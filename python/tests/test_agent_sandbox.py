@@ -33,6 +33,16 @@ def test_linux_plan_falls_back_when_proc_mount_is_denied(monkeypatch, tmp_path):
     assert plan.notes
 
 
+def test_probe_cache_is_invalidated_when_bwrap_path_changes(monkeypatch):
+    """A phantom test stub must not pin a later real bwrap to a false result."""
+    monkeypatch.setattr(sandbox, "_BWRAP_CAN_MOUNT", None)
+    monkeypatch.setattr(sandbox, "_BWRAP_CAN_MOUNT_PATH", None)
+    monkeypatch.setattr(sandbox.shutil, "which", lambda _name: "/bin/true")
+    assert sandbox._bwrap_can_mount() is True
+    monkeypatch.setattr(sandbox.shutil, "which", lambda _name: "/bin/false")
+    assert sandbox._bwrap_can_mount() is False
+
+
 def test_linux_plan_can_allow_network(monkeypatch, tmp_path):
     monkeypatch.setattr(sandbox.shutil, "which", lambda name: f"/usr/bin/{name}")
     plan = sandbox.build_sandbox("curl x", tmp_path, platform="linux",

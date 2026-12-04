@@ -44,15 +44,18 @@ class SandboxUnavailable(RuntimeError):
 
 
 _BWRAP_OK: bool | None = None
+_BWRAP_OK_PATH: str | None = None
 _BWRAP_CAN_MOUNT: bool | None = None
+_BWRAP_CAN_MOUNT_PATH: str | None = None
 
 
 def _bwrap_available() -> bool:
-    """Probe bubblewrap once; installed-but-unusable is common in containers."""
-    global _BWRAP_OK
-    if _BWRAP_OK is not None:
-        return _BWRAP_OK
+    """Probe bubblewrap once per resolved binary; installed-but-unusable is common."""
+    global _BWRAP_OK, _BWRAP_OK_PATH
     path = shutil.which("bwrap")
+    if _BWRAP_OK is not None and path == _BWRAP_OK_PATH:
+        return _BWRAP_OK
+    _BWRAP_OK_PATH = path
     if not path:
         _BWRAP_OK = False
         return False
@@ -81,10 +84,13 @@ def _bwrap_can_mount() -> bool:
     proc/dev.  Probing once lets normal desktops keep the stronger plan while
     containers fall back to read-only host proc and explicit device binds.
     """
-    global _BWRAP_CAN_MOUNT
-    if _BWRAP_CAN_MOUNT is not None:
-        return _BWRAP_CAN_MOUNT
+    global _BWRAP_CAN_MOUNT, _BWRAP_CAN_MOUNT_PATH
     path = shutil.which("bwrap")
+    if _BWRAP_CAN_MOUNT is not None and path == _BWRAP_CAN_MOUNT_PATH:
+        return _BWRAP_CAN_MOUNT
+    # A different/updated bwrap binary must not inherit a probe result from a
+    # phantom test stub or a previously installed path.
+    _BWRAP_CAN_MOUNT_PATH = path
     if not path or not Path(path).exists():
         _BWRAP_CAN_MOUNT = True
         return True
