@@ -1,4 +1,4 @@
-// renderer/bootstrap.js — first-run environment bootstrap page (v4.18.7).
+// renderer/bootstrap.js — first-run environment bootstrap page (v4.19.0).
 "use strict";
 
 const $ = (s) => document.querySelector(s);

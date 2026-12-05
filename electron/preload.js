@@ -178,6 +178,28 @@ const api = {
   piperCapabilities:      () => invoke("api:tts-piper:capabilities"),
   piperSynthesize:        (payload) => invoke("api:tts-piper:synthesize", payload),
   piperStream:            (params) => invoke("api:tts-piper:stream", params),
+  // Open World Lab: Panoramax street search, depth point cloud, audio workshop.
+  openworldStatus:        () => invoke("api:openworld:status"),
+  openworldStreetSearch:  (payload) => invoke("api:openworld:street-search", payload),
+  openworldStreetImage:   (url) => {
+    assertString(url, "url", 4096);
+    return invoke("api:openworld:street-image", url);
+  },
+  openworldDepthModel:    () => invoke("api:openworld:depth-model"),
+  openworldDepth:         (payload) => invoke("api:openworld:depth", payload),
+  openworldReconstruct:   (payload) => invoke("api:openworld:reconstruct", payload),
+  openworldSceneFile:     (sceneId) => {
+    assertString(sceneId, "scene_id", 80);
+    return invoke("api:openworld:scene-file", sceneId);
+  },
+  openworldAudioScript:   (payload) => invoke("api:openworld:audio-script", payload),
+  openworldAudioSynth:    (payload) => invoke("api:openworld:audio-synthesize", payload),
+  openworldAudioFile:     (jobId) => {
+    assertString(jobId, "job_id", 80);
+    return invoke("api:openworld:audio-file", jobId);
+  },
+  openworldDecide:        (payload) => invoke("api:openworld:decide", payload),
+  openworldTurtle:        (payload) => invoke("api:openworld:turtle", payload),
   multimodalCapabilities: () => invoke("api:multimodal:capabilities"),
   multimodalChat:         (payload) => invoke("api:multimodal:chat", payload),
   multimodalGenerateImage:(payload) => invoke("api:multimodal:generate-image", payload),
@@ -766,6 +788,7 @@ const api = {
   pickFolder:   () => invoke("dialog:pickFolder"),
   pickFile:     () => invoke("dialog:pickFile"),
   pickImage:    () => invoke("dialog:pickImage"),
+  pickImages:   () => invoke("dialog:pickImages"),
   // Custom / frameless title bar controls (see main.js window:* handlers).
   platform: process.platform,
   winMinimize:       () => invoke("window:minimize"),

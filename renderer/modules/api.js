@@ -26,6 +26,10 @@ function wrap(name, fn) {
   };
 }
 
+// sidecarFetch returns {status, body}; binary routes return bytes directly.
+// Open World callers want the payload, not the HTTP envelope.
+const data = (r) => (r && typeof r === "object" && "body" in r ? r.body : r);
+
 const k = () => {
   if (!window.kevrai) {
     throw new Error("preload bridge unavailable (window.kevrai missing)");
@@ -92,6 +96,19 @@ export const api = {
   piperCapabilities:      wrap("piperCapabilities", () => k().piperCapabilities()),
   piperSynthesize:        wrap("piperSynthesize", (payload) => k().piperSynthesize(payload)),
   piperStream:            wrap("piperStream", (params) => k().piperStream(params)),
+  // Open World Lab (v4.19.0)
+  openworldStatus:        wrap("openworldStatus", () => k().openworldStatus().then(data)),
+  openworldStreetSearch:  wrap("openworldStreetSearch", (payload) => k().openworldStreetSearch(payload).then(data)),
+  openworldStreetImage:   wrap("openworldStreetImage", (url) => k().openworldStreetImage(url)),
+  openworldDepthModel:    wrap("openworldDepthModel", () => k().openworldDepthModel().then(data)),
+  openworldDepth:         wrap("openworldDepth", (payload) => k().openworldDepth(payload).then(data)),
+  openworldReconstruct:   wrap("openworldReconstruct", (payload) => k().openworldReconstruct(payload).then(data)),
+  openworldSceneFile:     wrap("openworldSceneFile", (sceneId) => k().openworldSceneFile(sceneId)),
+  openworldAudioScript:   wrap("openworldAudioScript", (payload) => k().openworldAudioScript(payload).then(data)),
+  openworldAudioSynth:    wrap("openworldAudioSynth", (payload) => k().openworldAudioSynth(payload).then(data)),
+  openworldAudioFile:     wrap("openworldAudioFile", (jobId) => k().openworldAudioFile(jobId)),
+  openworldDecide:        wrap("openworldDecide", (payload) => k().openworldDecide(payload).then(data)),
+  openworldTurtle:        wrap("openworldTurtle", (payload) => k().openworldTurtle(payload).then(data)),
   multimodalCapabilities: wrap("multimodalCapabilities", () => k().multimodalCapabilities()),
   multimodalChat:         wrap("multimodalChat", (payload) => k().multimodalChat(payload)),
   // 图像生成。preload 与 IPC 早已具备（api:multimodal:generate-image），
@@ -158,6 +175,7 @@ export const api = {
   pickFolder:    wrap("pickFolder",    () => k().pickFolder()),
   pickFile:      wrap("pickFile",      () => k().pickFile()),
   pickImage:     wrap("pickImage",     () => k().pickImage()),
+  pickImages:    wrap("pickImages",    () => k().pickImages()),
   openExternal:  wrap("openExternal",  (url) => k().openExternal(url)),
   checkUpdates:  wrap("checkUpdates",  () => k().checkUpdates()),
   downloadUpdate: wrap("downloadUpdate", () => k().downloadUpdate()),

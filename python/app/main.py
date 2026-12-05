@@ -81,6 +81,7 @@ from . import (
     multimodal_runtime,
     music_runtime,
     ocr_runtime,
+    openworld_runtime,
     piper_runtime,
     rerank_runtime,
     special_runtime,
@@ -7222,3 +7223,396 @@ async def ws_agent(websocket: WebSocket, session_id: str) -> None:
     finally:
         with contextlib.suppress(Exception):
             await websocket.close()
+
+
+# ===========================================================================
+# v4.19.0 — Open World Lab
+# ===========================================================================
+# 开源平替分组：Panoramax 街景、Depth Anything 单图 2.5D、声音工坊、决策游戏。
+# 这些接口刻意不依赖任何闭源 API；需要本地模型/引擎时返回明确 503/409，
+# 不把"没装"伪装成"生成失败"。
+
+
+class OpenWorldDepthReq(BaseModel):
+    image_path: str = Field(..., min_length=1, max_length=4096)
+    max_side: int = Field(default=1024, ge=256, le=2048)
+
+
+class OpenWorldReconstructReq(BaseModel):
+    image_paths: list[str] = Field(..., min_length=1, max_length=6)
+    max_points: int = Field(default=180_000, ge=10_000, le=300_000)
+    max_side: int = Field(default=640, ge=256, le=2048)
+
+
+class OpenWorldAudioScriptReq(BaseModel):
+    mode: str = Field(default="podcast", max_length=20)
+    topic: str = Field(default="", max_length=4000)
+    source_text: str = Field(default="", max_length=12000)
+    language: str = Field(default="zh", max_length=10)
+    level: str = Field(default="intermediate", max_length=20)
+    duration_min: int = Field(default=5, ge=1, le=20)
+    tone: str = Field(default="", max_length=200)
+
+
+class OpenWorldAudioSegment(BaseModel):
+    speaker: str = Field(default="A", max_length=20)
+    text: str = Field(..., min_length=1, max_length=4000)
+    voice_id: str = Field(default="", max_length=120)
+
+
+class OpenWorldAudioSynthReq(BaseModel):
+    title: str = Field(default="", max_length=200)
+    segments: list[OpenWorldAudioSegment] = Field(default_factory=list)
+    voice_a: str = Field(default="", max_length=120)
+    voice_b: str = Field(default="", max_length=120)
+    gap_ms: int = Field(default=300, ge=0, le=3000)
+
+
+class OpenWorldDecideReq(BaseModel):
+    game: str = Field(default="snake", max_length=20)
+    state: dict[str, Any] = Field(default_factory=dict)
+
+
+class OpenWorldTurtleReq(BaseModel):
+    title: str = Field(default="", max_length=120)
+    surface: str = Field(default="", max_length=2000)
+    secret: str = Field(default="", max_length=4000)
+    question: str = Field(..., min_length=1, max_length=1000)
+    history: list[dict[str, str]] = Field(default_factory=list)
+
+
+def _openworld_http_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, openworld_runtime.OpenWorldNotFound):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, openworld_runtime.OpenWorldParamError):
+        return HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, (openworld_runtime.OpenWorldUnavailable,
+                        openworld_runtime.OpenWorldNetworkError)):
+        return HTTPException(status_code=503, detail=str(exc))
+    return HTTPException(status_code=422, detail=str(exc))
+
+
+def _openworld_brain(request: Request) -> tuple[Any, bool, str]:
+    agent = _get_agent(request)
+    ready, name = agent.router.is_ready()
+    return agent, bool(ready), str(name or "")
+
+
+@app.get("/api/openworld/status")
+def openworld_status(request: Request) -> dict[str, Any]:
+    """Capabilities for the Open World Lab landing page."""
+    try:
+        _agent, brain_ready, brain_name = _openworld_brain(request)
+    except Exception as e:  # noqa: BLE001 — status must stay readable
+        log.debug("openworld brain probe failed: %s", e)
+        brain_ready, brain_name = False, ""
+    piper = piper_runtime.capabilities(APP_ROOT)
+    return {
+        "version": __version__,
+        "brain": {"ready": brain_ready, "model": brain_name},
+        "street": {
+            "source": openworld_runtime.PANORAMAX_SEARCH,
+            "license": openworld_runtime.PANORAMAX_LICENSE,
+            "attribution": openworld_runtime.PANORAMAX_ATTRIBUTION,
+            "requires_key": False,
+        },
+        "depth": openworld_runtime.depth_capabilities(APP_ROOT),
+        "scene": {
+            "max_views": openworld_runtime.SCENE_MAX_VIEWS,
+            "max_points": openworld_runtime.SCENE_MAX_POINTS,
+            "format": "binary PLY (XYZ + RGB)",
+        },
+        "audio": {
+            "piper_installed": bool(piper.get("installed")),
+            "voices": piper.get("voices") or [],
+            "kokoro": piper.get("kokoro") or {},
+        },
+        "world_models": openworld_runtime.world_model_status(APP_ROOT),
+    }
+
+
+@app.get("/api/openworld/street/search")
+def openworld_street_search(
+    lat: float,
+    lon: float,
+    radius: int = 350,
+    limit: int = 12,
+) -> dict[str, Any]:
+    try:
+        return openworld_runtime.search_street(lat, lon, radius_m=radius, limit=limit)
+    except Exception as e:  # noqa: BLE001
+        raise _openworld_http_error(e) from e
+
+
+@app.get("/api/openworld/street/image")
+def openworld_street_image(url: str) -> Response:
+    try:
+        data, ctype = openworld_runtime.fetch_street_image(url)
+    except Exception as e:  # noqa: BLE001
+        raise _openworld_http_error(e) from e
+    return Response(content=data, media_type=ctype,
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.post("/api/openworld/depth/model")
+async def openworld_depth_model() -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(openworld_runtime.ensure_depth_model, APP_ROOT)
+    except Exception as e:  # noqa: BLE001
+        raise _openworld_http_error(e) from e
+
+
+@app.post("/api/openworld/depth")
+async def openworld_depth(req: OpenWorldDepthReq) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(
+            openworld_runtime.estimate_depth, req.image_path, APP_ROOT,
+            max_side=req.max_side,
+        )
+    except Exception as e:  # noqa: BLE001
+        raise _openworld_http_error(e) from e
+
+
+@app.post("/api/openworld/reconstruct")
+async def openworld_reconstruct(req: OpenWorldReconstructReq) -> dict[str, Any]:
+    """Fuse 1–6 photos with DA3 poses and write a binary PLY."""
+    try:
+        return await asyncio.to_thread(
+            openworld_runtime.reconstruct_scene, req.image_paths, APP_ROOT,
+            max_points=req.max_points, max_side=req.max_side,
+        )
+    except Exception as e:  # noqa: BLE001
+        raise _openworld_http_error(e) from e
+
+
+@app.get("/api/openworld/scene/{scene_id}.ply")
+def openworld_scene_file(scene_id: str) -> FileResponse:
+    try:
+        target = openworld_runtime.scene_ply_path(APP_ROOT, scene_id)
+    except Exception as e:  # noqa: BLE001
+        raise _openworld_http_error(e) from e
+    return FileResponse(target, media_type="application/octet-stream", filename=target.name)
+
+
+_OPENWORLD_SCRIPT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["title", "segments"],
+    "properties": {
+        "title": {"type": "string"},
+        "segments": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 40,
+            "items": {
+                "type": "object",
+                "required": ["speaker", "text"],
+                "properties": {
+                    "speaker": {"type": "string", "enum": ["A", "B", "Narrator"]},
+                    "text": {"type": "string"},
+                },
+            },
+        },
+        "questions": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+                "type": "object",
+                "required": ["question"],
+                "properties": {
+                    "question": {"type": "string"},
+                    "options": {"type": "array", "items": {"type": "string"}},
+                    "answer": {"type": "string"},
+                },
+            },
+        },
+    },
+}
+
+
+@app.post("/api/openworld/audio/script")
+def openworld_audio_script(request: Request, req: OpenWorldAudioScriptReq) -> dict[str, Any]:
+    """Ask the active local brain for a podcast/listening script."""
+    mode = (req.mode or "podcast").strip().lower()
+    if mode not in ("podcast", "listening"):
+        raise HTTPException(status_code=400, detail="mode 必须是 podcast 或 listening")
+    if not (req.topic.strip() or req.source_text.strip()):
+        raise HTTPException(status_code=400, detail="请提供主题或原文")
+    agent, ready, model_name = _openworld_brain(request)
+    if not ready:
+        raise HTTPException(
+            status_code=409,
+            detail="本地大脑未就绪：请到「AI Agent」选择一个已下载的模型，或先配置外部 OpenAI 兼容端点",
+        )
+    if mode == "podcast":
+        instruction = (
+            "你是双人播客编剧。把材料改写成自然、有来有回的中文/英文对话，"
+            "两位主持人 A 与 B 分工明确，不要念稿，不要空洞吹捧。"
+            f"目标时长约 {req.duration_min} 分钟，语言 {req.language}，语气 {req.tone or '自然、克制'}。"
+            "只输出 JSON；segments 里 speaker 只能是 A 或 B。"
+        )
+    else:
+        instruction = (
+            "你是听力教材编辑。把材料改写成一段适合精听的独白，"
+            "再出 4 道理解题（每题 3 个选项并给出 answer）。"
+            f"难度 {req.level}，语言 {req.language}，目标时长约 {req.duration_min} 分钟。"
+            "只输出 JSON；segments 里 speaker 用 Narrator。"
+        )
+    material = req.source_text.strip() or req.topic.strip()
+    prompt = f"{instruction}\n\n材料：\n{material[:10000]}"
+    try:
+        result = agent.router.chat(
+            prompt, system=instruction, max_new_tokens=2048,
+            schema=_OPENWORLD_SCRIPT_SCHEMA,
+        )
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=422, detail=f"脚本生成失败：{e}") from e
+    if not result.get("ok"):
+        raise HTTPException(status_code=422, detail=result.get("error") or "脚本生成失败")
+    data = result.get("data")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=422, detail="模型没有返回结构化脚本")
+    segments = [
+        {"speaker": str(s.get("speaker") or ("A" if mode == "podcast" else "Narrator")),
+         "text": str(s.get("text") or "").strip()}
+        for s in (data.get("segments") or []) if isinstance(s, dict) and str(s.get("text") or "").strip()
+    ]
+    if len(segments) < 2:
+        raise HTTPException(status_code=422, detail="模型返回的脚本段落不足")
+    return {
+        "ok": True,
+        "mode": mode,
+        "title": str(data.get("title") or req.topic or "Untitled"),
+        "segments": segments[:60],
+        "questions": data.get("questions") or [],
+        "model": model_name,
+    }
+
+
+@app.post("/api/openworld/audio/synthesize")
+async def openworld_audio_synthesize(
+    request: Request, req: OpenWorldAudioSynthReq,
+) -> dict[str, Any]:
+    """Synthesize each script segment with local TTS and concatenate the WAVs."""
+    if not req.segments:
+        raise HTTPException(status_code=400, detail="脚本为空")
+    if len(req.segments) > 60:
+        raise HTTPException(status_code=400, detail="一次最多合成 60 段")
+    total = sum(len(s.text) for s in req.segments)
+    if total > 24000:
+        raise HTTPException(status_code=400, detail="总文本超过 24000 字符")
+    mgr = _piper_manager(request)
+    caps = piper_runtime.capabilities(APP_ROOT)
+    voices = [v.get("id") for v in (caps.get("voices") or []) if v.get("id")]
+    if not caps.get("installed") or not voices:
+        raise HTTPException(status_code=503, detail="Piper 未安装或没有可用音色，请先安装本地 TTS 引擎")
+    voice_a = req.voice_a or voices[0]
+    voice_b = req.voice_b or (voices[1] if len(voices) > 1 else voice_a)
+    job_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
+    out_dir = APP_ROOT / "openworld" / "audio"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    parts: list[Path] = []
+    used: list[dict[str, Any]] = []
+    try:
+        for seg in req.segments:
+            voice = seg.voice_id or (voice_b if seg.speaker.upper() == "B" else voice_a)
+            if voice not in voices:
+                raise HTTPException(status_code=400, detail=f"未知音色：{voice}")
+            info = await asyncio.to_thread(mgr.synthesize, voice, seg.text)
+            path = Path(str(info.get("path") or ""))
+            if not path.is_file():
+                raise HTTPException(status_code=422, detail="TTS 没有返回音频文件")
+            parts.append(path)
+            used.append({
+                "speaker": seg.speaker, "voice_id": voice,
+                "duration_s": info.get("duration_s", 0), "path": str(path),
+            })
+        target = out_dir / f"{job_id}.wav"
+        merged = await asyncio.to_thread(
+            openworld_runtime.concat_wavs, parts, target, gap_ms=req.gap_ms,
+        )
+    except HTTPException:
+        raise
+    except piper_runtime.PiperError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        raise _openworld_http_error(e) from e
+    return {
+        "ok": True,
+        "job_id": job_id,
+        "title": req.title,
+        "path": merged["path"],
+        "duration_s": merged["duration_s"],
+        "sample_rate": merged["sample_rate"],
+        "size_bytes": merged["size_bytes"],
+        "segments": used,
+        "url": f"/api/openworld/audio/file/{job_id}.wav",
+    }
+
+
+@app.get("/api/openworld/audio/file/{job_id}.wav")
+def openworld_audio_file(job_id: str) -> FileResponse:
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", job_id or ""):
+        raise HTTPException(status_code=400, detail="bad job id")
+    root = (APP_ROOT / "openworld" / "audio").resolve()
+    target = (root / f"{job_id}.wav").resolve()
+    if not str(target).startswith(str(root)) or not target.is_file():
+        raise HTTPException(status_code=404, detail="audio not found")
+    return FileResponse(target, media_type="audio/wav", filename=target.name)
+
+
+@app.post("/api/openworld/decide")
+def openworld_decide(request: Request, req: OpenWorldDecideReq) -> dict[str, Any]:
+    """One-step decision for a small game (currently Snake)."""
+    agent, ready, model_name = _openworld_brain(request)
+    if not ready:
+        raise HTTPException(status_code=409, detail="本地大脑未就绪")
+    if req.game != "snake":
+        raise HTTPException(status_code=400, detail="目前只支持 snake")
+    schema = {
+        "type": "object",
+        "required": ["action"],
+        "properties": {"action": {"type": "string", "enum": ["up", "down", "left", "right"]}},
+    }
+    prompt = (
+        "你在玩贪吃蛇。网格 20x20，坐标原点左上，x 向右，y 向下。"
+        "蛇头为 snake[0]，身体按顺序排列，food 是食物坐标，"
+        "禁止反向移动，撞墙或撞身体即失败。只输出下一步动作。\n"
+        f"状态：{json.dumps(req.state, ensure_ascii=False)[:6000]}"
+    )
+    result = agent.router.chat(prompt, system="你是精确的游戏决策器，只输出 JSON。",
+                               max_new_tokens=64, schema=schema)
+    if not result.get("ok") or not isinstance(result.get("data"), dict):
+        raise HTTPException(status_code=422, detail=result.get("error") or "决策失败")
+    return {"ok": True, "action": result["data"].get("action"), "model": model_name}
+
+
+@app.post("/api/openworld/turtle/ask")
+def openworld_turtle_ask(request: Request, req: OpenWorldTurtleReq) -> dict[str, Any]:
+    """Answer one yes/no question as the Turtle Soup host."""
+    agent, ready, model_name = _openworld_brain(request)
+    if not ready:
+        raise HTTPException(status_code=409, detail="本地大脑未就绪")
+    schema = {
+        "type": "object",
+        "required": ["verdict", "reply"],
+        "properties": {
+            "verdict": {"type": "string", "enum": ["yes", "no", "irrelevant", "close"]},
+            "reply": {"type": "string"},
+        },
+    }
+    history = "\n".join(
+        f"Q: {h.get('question','')}\nA: {h.get('answer','')}"
+        for h in req.history[-12:] if isinstance(h, dict)
+    )
+    prompt = (
+        "你是海龟汤主持人。汤面、汤底与之前的问答如下。"
+        "玩家问一个只能回答是/否/无关/接近的问题；不要泄露汤底，"
+        "不要编造与汤底冲突的事实。回答要短。\n\n"
+        f"汤面：{req.surface}\n汤底（只供你判断，不可直接说出）：{req.secret}\n"
+        f"历史：\n{history}\n\n玩家问题：{req.question}"
+    )
+    result = agent.router.chat(prompt, system="你是海龟汤主持人，只输出 JSON。",
+                               max_new_tokens=200, schema=schema)
+    if not result.get("ok") or not isinstance(result.get("data"), dict):
+        raise HTTPException(status_code=422, detail=result.get("error") or "主持失败")
+    return {"ok": True, **result["data"], "model": model_name}

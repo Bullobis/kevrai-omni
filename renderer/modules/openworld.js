@@ -1,0 +1,1235 @@
+// renderer/modules/openworld.js — Open World Lab UI (v4.19.0)
+"use strict";
+
+import { api } from "./api.js";
+import { toast } from "./toast.js";
+import { t } from "./i18n.js";
+import { escapeHtml } from "./net.js";
+import {
+  TURTLE_PUZZLES, VERDICT_LABEL, chooseSnakeAction, createSnakeGame,
+  parseScriptLines, ruleTurtleAnswer, scriptToText, stepSnake,
+} from "./openworld-logic.js";
+
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
+
+let statusCache = null;
+let statusPromise = null;
+
+async function getStatus(force = false) {
+  if (force) { statusCache = null; statusPromise = null; }
+  if (statusCache) return statusCache;
+  if (!statusPromise) {
+    statusPromise = api.openworldStatus().then((s) => {
+      statusCache = s;
+      return s;
+    }).catch((e) => {
+      statusPromise = null;
+      throw e;
+    });
+  }
+  return statusPromise;
+}
+
+function errText(e) {
+  return String((e && e.message) || e || "unknown error");
+}
+
+function setBusy(btn, busy, label) {
+  if (!btn) return;
+  if (busy) {
+    btn.dataset.oldLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = label || t("openworld.working") || "处理中…";
+  } else {
+    btn.disabled = false;
+    if (btn.dataset.oldLabel) btn.textContent = btn.dataset.oldLabel;
+  }
+}
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("image decode failed"));
+    img.src = src;
+  });
+}
+
+function blobUrl(bytes, type) {
+  return URL.createObjectURL(new Blob([bytes], { type: type || "application/octet-stream" }));
+}
+
+// ---------------------------------------------------------------------------
+// WebGL helpers
+// ---------------------------------------------------------------------------
+
+function createGL(canvas) {
+  const gl = canvas.getContext("webgl", { antialias: true, alpha: false })
+    || canvas.getContext("experimental-webgl");
+  if (!gl) return null;
+  return gl;
+}
+
+function compile(gl, type, src) {
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(sh);
+    gl.deleteShader(sh);
+    throw new Error(log || "shader compile failed");
+  }
+  return sh;
+}
+
+function program(gl, vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(p) || "program link failed");
+  }
+  return p;
+}
+
+function perspective(fovy, aspect, near, far) {
+  const f = 1 / Math.tan(fovy / 2);
+  const nf = 1 / (near - far);
+  return new Float32Array([
+    f / aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, (far + near) * nf, -1,
+    0, 0, 2 * far * near * nf, 0,
+  ]);
+}
+
+function mul(a, b) {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) {
+      o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1]
+        + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    }
+  }
+  return o;
+}
+
+function translate(x, y, z) {
+  const m = new Float32Array(16);
+  m[0] = m[5] = m[10] = m[15] = 1;
+  m[12] = x; m[13] = y; m[14] = z;
+  return m;
+}
+
+function rotX(a) {
+  const c = Math.cos(a), s = Math.sin(a);
+  const m = new Float32Array(16);
+  m[0] = m[15] = 1; m[5] = c; m[6] = s; m[9] = -s; m[10] = c;
+  return m;
+}
+
+function rotY(a) {
+  const c = Math.cos(a), s = Math.sin(a);
+  const m = new Float32Array(16);
+  m[0] = c; m[2] = -s; m[5] = m[10] = 1; m[8] = s; m[15] = 1;
+  return m;
+}
+
+export function parseBinaryPly(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input || []);
+  const marker = new TextEncoder().encode("end_header\n");
+  let headerEnd = -1;
+  for (let i = 0; i + marker.length <= bytes.length; i++) {
+    let ok = true;
+    for (let j = 0; j < marker.length; j++) {
+      if (bytes[i + j] !== marker[j]) { ok = false; break; }
+    }
+    if (ok) { headerEnd = i; break; }
+  }
+  if (headerEnd < 0) throw new Error("PLY header not found");
+  const header = new TextDecoder("ascii").decode(bytes.subarray(0, headerEnd));
+  if (!/format\s+binary_little_endian/.test(header)) throw new Error("only binary little-endian PLY is supported");
+  const sizes = {
+    char: 1, uchar: 1, int8: 1, uint8: 1,
+    short: 2, ushort: 2, int16: 2, uint16: 2,
+    int: 4, uint: 4, int32: 4, uint32: 4, float: 4, float32: 4,
+    double: 8, float64: 8,
+  };
+  let element = "";
+  let count = 0;
+  let stride = 0;
+  const props = [];
+  for (const line of header.split(/\r?\n/)) {
+    const tline = line.trim();
+    if (tline.startsWith("element ")) {
+      const parts = tline.split(/\s+/);
+      element = parts[1] || "";
+      if (element === "vertex") count = Math.max(0, parseInt(parts[2], 10) || 0);
+      continue;
+    }
+    if (element === "vertex" && tline.startsWith("property ")) {
+      const parts = tline.split(/\s+/);
+      if (parts[1] === "list") throw new Error("list properties are not supported");
+      const size = sizes[parts[1]];
+      if (!size) throw new Error(`unsupported PLY property type: ${parts[1]}`);
+      props.push({ name: parts[2], type: parts[1], offset: stride });
+      stride += size;
+    }
+  }
+  if (!count || !stride) throw new Error("PLY has no vertex data");
+  const start = headerEnd + marker.length;
+  if (start + count * stride > bytes.length) throw new Error("PLY vertex data is truncated");
+  const get = {
+    name: (name) => props.find((p) => p.name === name),
+  };
+  for (const name of ["x", "y", "z"]) if (!get.name(name)) throw new Error(`PLY missing ${name}`);
+  const pos = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3);
+  const view = new DataView(bytes.buffer, bytes.byteOffset + start, count * stride);
+  const read = (prop, at) => {
+    if (!prop) return 0;
+    if (prop.type === "uchar" || prop.type === "uint8") return view.getUint8(at);
+    if (prop.type === "char" || prop.type === "int8") return view.getInt8(at);
+    if (prop.type === "ushort" || prop.type === "uint16") return view.getUint16(at, true);
+    if (prop.type === "short" || prop.type === "int16") return view.getInt16(at, true);
+    if (prop.type === "uint" || prop.type === "uint32") return view.getUint32(at, true);
+    if (prop.type === "int" || prop.type === "int32") return view.getInt32(at, true);
+    if (prop.type === "double" || prop.type === "float64") return view.getFloat64(at, true);
+    return view.getFloat32(at, true);
+  };
+  const px = get.name("x"), py = get.name("y"), pz = get.name("z");
+  const pr = get.name("red"), pg = get.name("green"), pb = get.name("blue");
+  const channel = (v, fallback) => (pr || pg || pb ? Math.max(0, Math.min(1, v / 255)) : fallback);
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < count; i++) {
+    const base = i * stride;
+    const x = read(px, base + px.offset);
+    const y = read(py, base + py.offset);
+    const z = read(pz, base + pz.offset);
+    pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+    col[i * 3] = channel(read(pr, base + (pr ? pr.offset : 0)), 0.75);
+    col[i * 3 + 1] = channel(read(pg, base + (pg ? pg.offset : 0)), 0.78);
+    col[i * 3 + 2] = channel(read(pb, base + (pb ? pb.offset : 0)), 0.82);
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+  }
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2;
+  const span = Math.max(1e-6, maxX - minX, maxY - minY, maxZ - minZ);
+  const scale = 2.6 / span;
+  for (let i = 0; i < count; i++) {
+    pos[i * 3] = (pos[i * 3] - cx) * scale;
+    pos[i * 3 + 1] = (pos[i * 3 + 1] - cy) * scale;
+    pos[i * 3 + 2] = (pos[i * 3 + 2] - cz) * scale;
+  }
+  return { positions: pos, colors: col, count, bbox: { minX, minY, minZ, maxX, maxY, maxZ } };
+}
+
+class PointCloudViewer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.gl = createGL(canvas);
+    this.yaw = 0; this.pitch = 0; this.dist = 3.2;
+    this.auto = false; this.drag = null;
+    this.points = 0;
+    this.ready = false;
+    if (!this.gl) return;
+    const gl = this.gl;
+    this.prog = program(gl, `
+      attribute vec3 aPos; attribute vec3 aColor;
+      uniform mat4 uMatrix; uniform float uSize;
+      varying vec3 vColor;
+      void main() {
+        gl_Position = uMatrix * vec4(aPos, 1.0);
+        gl_PointSize = clamp(uSize / max(0.6, gl_Position.w), 1.0, 5.0);
+        vColor = aColor;
+      }`, `
+      precision mediump float;
+      varying vec3 vColor;
+      void main() {
+        vec2 d = gl_PointCoord - vec2(0.5);
+        if (dot(d, d) > 0.25) discard;
+        gl_FragColor = vec4(vColor, 0.94);
+      }`);
+    this.aPos = gl.getAttribLocation(this.prog, "aPos");
+    this.aColor = gl.getAttribLocation(this.prog, "aColor");
+    this.uMatrix = gl.getUniformLocation(this.prog, "uMatrix");
+    this.uSize = gl.getUniformLocation(this.prog, "uSize");
+    this.bufPos = gl.createBuffer();
+    this.bufColor = gl.createBuffer();
+    this.wireInteraction();
+    this.resize();
+  }
+
+  wireInteraction() {
+    const c = this.canvas;
+    c.addEventListener("pointerdown", (e) => {
+      this.drag = { x: e.clientX, y: e.clientY, yaw: this.yaw, pitch: this.pitch };
+      c.setPointerCapture(e.pointerId);
+    });
+    c.addEventListener("pointermove", (e) => {
+      if (!this.drag) return;
+      this.yaw = this.drag.yaw + (e.clientX - this.drag.x) * 0.006;
+      this.pitch = Math.max(-1.1, Math.min(1.1,
+        this.drag.pitch + (e.clientY - this.drag.y) * 0.006));
+      this.render();
+    });
+    c.addEventListener("pointerup", () => { this.drag = null; });
+    c.addEventListener("pointercancel", () => { this.drag = null; });
+    c.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      this.dist = Math.max(1.5, Math.min(6.5, this.dist + Math.sign(e.deltaY) * 0.28));
+      this.render();
+    }, { passive: false });
+    c.addEventListener("dblclick", () => this.reset());
+    window.addEventListener("resize", () => { this.resize(); this.render(); });
+  }
+
+  reset() {
+    this.yaw = 0; this.pitch = 0; this.dist = 3.2;
+    this.render();
+  }
+
+  setAuto(on) { this.auto = Boolean(on); if (this.auto) this.spin(); }
+
+  spin() {
+    if (!this.auto) return;
+    if (!this._spinAt || performance.now() - this._spinAt > 32) {
+      this._spinAt = performance.now();
+      this.yaw += 0.004;
+      this.render();
+    }
+    requestAnimationFrame(() => this.spin());
+  }
+
+  resize() {
+    const rect = this.canvas.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(320, Math.round(rect.width * dpr));
+    const h = Math.max(220, Math.round((rect.height || rect.width * 0.62) * dpr));
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w; this.canvas.height = h;
+    }
+  }
+
+  async load(sourceUrl, depthUrl) {
+    if (!this.gl) throw new Error(t("openworld.noWebgl") || "WebGL 不可用");
+    const [src, dep] = await Promise.all([loadImage(sourceUrl), loadImage(depthUrl)]);
+    const n = 322;
+    const sc = document.createElement("canvas");
+    sc.width = n; sc.height = n;
+    const sctx = sc.getContext("2d", { willReadFrequently: true });
+    sctx.drawImage(src, 0, 0, n, n);
+    const rgb = sctx.getImageData(0, 0, n, n).data;
+
+    const dc = document.createElement("canvas");
+    dc.width = n; dc.height = n;
+    const dctx = dc.getContext("2d", { willReadFrequently: true });
+    dctx.drawImage(dep, 0, 0, n, n);
+    const depData = dctx.getImageData(0, 0, n, n).data;
+
+    const total = n * n;
+    const pos = new Float32Array(total * 3);
+    const col = new Float32Array(total * 3);
+    let k = 0;
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const i = (y * n + x) * 4;
+        const d = depData[i] / 255;
+        // 低置信/纯白天空尽量保留，但把极端亮部稍微压暗，避免点云糊成一片。
+        const sx = (x / (n - 1) - 0.5) * 1.9;
+        const sy = (0.5 - y / (n - 1)) * 1.9;
+        const sz = 1.35 - d * 1.15;
+        pos[k * 3] = sx; pos[k * 3 + 1] = sy; pos[k * 3 + 2] = sz;
+        const shade = 0.58 + 0.42 * (1 - d);
+        col[k * 3] = (rgb[i] / 255) * shade;
+        col[k * 3 + 1] = (rgb[i + 1] / 255) * shade;
+        col[k * 3 + 2] = (rgb[i + 2] / 255) * shade;
+        k += 1;
+      }
+    }
+    return this.loadPoints(pos, col);
+  }
+
+  loadPoints(pos, col) {
+    if (!this.gl) throw new Error(t("openworld.noWebgl") || "WebGL 不可用");
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufPos);
+    gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufColor);
+    gl.bufferData(gl.ARRAY_BUFFER, col, gl.STATIC_DRAW);
+    this.points = Math.floor(pos.length / 3);
+    this.ready = true;
+    this.resize();
+    this.render();
+    return { points: this.points };
+  }
+
+  loadPly(bytes) {
+    const cloud = parseBinaryPly(bytes);
+    const stats = this.loadPoints(cloud.positions, cloud.colors);
+    return { ...stats, bbox: cloud.bbox };
+  }
+
+  render() {
+    if (!this.gl || !this.ready) return;
+    const gl = this.gl;
+    const w = this.canvas.width, h = this.canvas.height;
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0.025, 0.033, 0.055, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.useProgram(this.prog);
+    const proj = perspective(1.0, w / h, 0.1, 20);
+    const view = mul(translate(0, 0, -this.dist), mul(rotX(this.pitch), rotY(this.yaw)));
+    gl.uniformMatrix4fv(this.uMatrix, false, mul(proj, view));
+    gl.uniform1f(this.uSize, 2.0 * Math.min(2, window.devicePixelRatio || 1));
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufPos);
+    gl.enableVertexAttribArray(this.aPos);
+    gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufColor);
+    gl.enableVertexAttribArray(this.aColor);
+    gl.vertexAttribPointer(this.aColor, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.POINTS, 0, this.points);
+  }
+}
+
+class PanoViewer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.gl = createGL(canvas);
+    this.yaw = 0; this.pitch = 0; this.fov = 1.22; this.drag = null;
+    if (!this.gl) return;
+    const gl = this.gl;
+    this.prog = program(gl, `
+      attribute vec2 aPos; varying vec2 vUv;
+      void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`,
+    `
+      precision mediump float;
+      varying vec2 vUv;
+      uniform sampler2D uTex;
+      uniform float uYaw, uPitch, uFov, uAspect;
+      const float PI = 3.141592653589793;
+      mat3 rotY(float a){ float c=cos(a), s=sin(a); return mat3(c,0.,-s, 0.,1.,0., s,0.,c); }
+      mat3 rotX(float a){ float c=cos(a), s=sin(a); return mat3(1.,0.,0., 0.,c,s, 0.,-s,c); }
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        vec3 dir = normalize(vec3(p.x * uAspect * tan(uFov*0.5), p.y * tan(uFov*0.5), -1.0));
+        dir = rotY(uYaw) * rotX(uPitch) * dir;
+        float lon = atan(dir.x, -dir.z) / (2.0*PI) + 0.5;
+        float lat = asin(clamp(dir.y, -1.0, 1.0)) / PI + 0.5;
+        vec3 col = texture2D(uTex, vec2(fract(lon), clamp(1.0-lat, 0.001, 0.999))).rgb;
+        gl_FragColor = vec4(col, 1.0);
+      }`);
+    this.aPos = gl.getAttribLocation(this.prog, "aPos");
+    this.uTex = gl.getUniformLocation(this.prog, "uTex");
+    this.uYaw = gl.getUniformLocation(this.prog, "uYaw");
+    this.uPitch = gl.getUniformLocation(this.prog, "uPitch");
+    this.uFov = gl.getUniformLocation(this.prog, "uFov");
+    this.uAspect = gl.getUniformLocation(this.prog, "uAspect");
+    this.buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    this.tex = gl.createTexture();
+    this.wireInteraction();
+    this.resize();
+  }
+
+  wireInteraction() {
+    const c = this.canvas;
+    c.addEventListener("pointerdown", (e) => {
+      this.drag = { x: e.clientX, y: e.clientY, yaw: this.yaw, pitch: this.pitch };
+      c.setPointerCapture(e.pointerId);
+    });
+    c.addEventListener("pointermove", (e) => {
+      if (!this.drag) return;
+      this.yaw = this.drag.yaw - (e.clientX - this.drag.x) * 0.005;
+      this.pitch = Math.max(-1.35, Math.min(1.35,
+        this.drag.pitch - (e.clientY - this.drag.y) * 0.005));
+      this.render();
+    });
+    c.addEventListener("pointerup", () => { this.drag = null; });
+    c.addEventListener("pointercancel", () => { this.drag = null; });
+    c.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      this.fov = Math.max(0.55, Math.min(1.85, this.fov + Math.sign(e.deltaY) * 0.08));
+      this.render();
+    }, { passive: false });
+    c.addEventListener("dblclick", () => { this.yaw = 0; this.pitch = 0; this.fov = 1.22; this.render(); });
+    window.addEventListener("resize", () => { this.resize(); this.render(); });
+  }
+
+  resize() {
+    const rect = this.canvas.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.canvas.width = Math.max(320, Math.round(rect.width * dpr));
+    this.canvas.height = Math.max(240, Math.round((rect.height || rect.width * 0.58) * dpr));
+  }
+
+  async load(url) {
+    if (!this.gl) throw new Error(t("openworld.noWebgl") || "WebGL 不可用");
+    const img = await loadImage(url);
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    this.resize();
+    this.render();
+  }
+
+  render() {
+    if (!this.gl) return;
+    const gl = this.gl;
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.clearColor(0.02, 0.025, 0.04, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(this.prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    gl.enableVertexAttribArray(this.aPos);
+    gl.vertexAttribPointer(this.aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.uniform1i(this.uTex, 0);
+    gl.uniform1f(this.uYaw, this.yaw);
+    gl.uniform1f(this.uPitch, this.pitch);
+    gl.uniform1f(this.uFov, this.fov);
+    gl.uniform1f(this.uAspect, this.canvas.width / this.canvas.height);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// World Lab
+// ---------------------------------------------------------------------------
+
+let worldInited = false;
+let worldViewer = null;
+let selectedImages = [];
+let lastSceneId = "";
+
+export async function initOpenWorld() {
+  if (worldInited) return;
+  worldInited = true;
+  wireSubtabs("#pane-openworld", "ow-tab", "ow-view");
+  const canvas = $("#ow-world-canvas");
+  if (canvas) worldViewer = new PointCloudViewer(canvas);
+  $("#ow-world-reset")?.addEventListener("click", () => worldViewer?.reset());
+  $("#ow-world-spin")?.addEventListener("click", (e) => {
+    const on = e.currentTarget.classList.toggle("active");
+    worldViewer?.setAuto(on);
+  });
+  $("#ow-pick-image")?.addEventListener("click", async () => {
+    try {
+      const paths = await api.pickImages();
+      if (!paths || !paths.length) return;
+      if (paths.length > 6) {
+        toast(t("openworld.tooMany"), { kind: "err" });
+        return;
+      }
+      selectedImages = paths;
+      lastSceneId = "";
+      $("#ow-download-ply").hidden = true;
+      $("#ow-scene-note").hidden = true;
+      const names = paths.map((p) => p.split(/[\\/]/).pop());
+      $("#ow-image-path").textContent = paths.length === 1
+        ? paths[0]
+        : `${paths.length} × ${names.join(" · ")}`;
+      $("#ow-world-empty").hidden = true;
+    } catch (e) { toast(errText(e), { kind: "err" }); }
+  });
+  $("#ow-run-depth")?.addEventListener("click", buildWorld);
+  $("#ow-download-depth")?.addEventListener("click", downloadDepthModel);
+  $("#ow-download-ply")?.addEventListener("click", downloadPly);
+  initStreet();
+  await refreshStatus();
+}
+
+async function refreshStatus() {
+  try {
+    const s = await getStatus(true);
+    renderDepthState(s.depth);
+    renderModels(s.world_models || []);
+    renderStreetStatus(s.street);
+    renderSoundStatus(s);
+    renderPlayStatus(s);
+  } catch (e) {
+    $("#ow-depth-state").textContent = errText(e);
+    $("#ow-depth-state").className = "ow-depth-state warn";
+  }
+}
+
+function wireSubtabs(rootSel, dataKey, viewKey) {
+  const root = $(rootSel);
+  if (!root) return;
+  if (root.dataset.subtabsWired === "1") return;
+  root.dataset.subtabsWired = "1";
+  $$(`[data-${dataKey}]`, root).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $$(`[data-${dataKey}]`, root).forEach((b) => b.classList.toggle("active", b === btn));
+      $$(`[data-${viewKey}]`, root).forEach((v) => {
+        v.hidden = v.dataset[viewKey.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] !== btn.dataset[dataKey.replace(/-([a-z])/g, (_, c) => c.toUpperCase())];
+      });
+    });
+  });
+}
+
+function renderDepthState(d) {
+  const box = $("#ow-depth-state");
+  const btn = $("#ow-download-depth");
+  if (!box) return;
+  if (d && d.ready) {
+    box.className = "ow-depth-state ok";
+    box.textContent = t("openworld.depthReady", { size: Math.round((d.size_bytes || 0) / 1048576) });
+    if (btn) btn.hidden = true;
+  } else {
+    box.className = "ow-depth-state warn";
+    box.textContent = t("openworld.depthMissing");
+    if (btn) btn.hidden = false;
+  }
+}
+
+function renderModels(models) {
+  const root = $("#ow-world-models");
+  if (!root) return;
+  if (!models.length) { root.innerHTML = `<p class="muted">${escapeHtml(t("openworld.emptyModels"))}</p>`; return; }
+  root.innerHTML = models.map((m) => {
+    const badges = [
+      `<span class="ow-badge ${m.commercial === "true" ? "ok" : "warn"}">${escapeHtml(m.license)}</span>`,
+      `<span class="ow-badge">${escapeHtml(m.vram)}</span>`,
+      m.installed ? `<span class="ow-badge ok">${escapeHtml(t("openworld.installed"))}</span>` : "",
+    ].filter(Boolean).join("");
+    return `<article class="ow-model-card">
+      <h4>${escapeHtml(m.name)} <span class="ow-meta">${escapeHtml(m.vendor)}</span></h4>
+      <div class="ow-badges">${badges}</div>
+      <p><b>${escapeHtml(t("openworld.input"))}:</b> ${escapeHtml(m.input)}</p>
+      <p><b>${escapeHtml(t("openworld.output"))}:</b> ${escapeHtml(m.output)}</p>
+      <p>${escapeHtml(m.note)}</p>
+      <a href="${escapeHtml(m.repo)}" target="_blank" rel="noreferrer">${escapeHtml(t("openworld.openRepo"))} ↗</a>
+    </article>`;
+  }).join("");
+}
+
+async function downloadDepthModel() {
+  const btn = $("#ow-download-depth");
+  setBusy(btn, true, t("openworld.downloading"));
+  try {
+    const d = await api.openworldDepthModel();
+    renderDepthState(d);
+    toast(t("openworld.downloadDone"), { kind: "ok" });
+  } catch (e) {
+    toast(errText(e), { kind: "err" });
+  } finally { setBusy(btn, false); }
+}
+
+async function buildWorld() {
+  const btn = $("#ow-run-depth");
+  if (!selectedImages.length) {
+    toast(t("openworld.needPhotos"));
+    return;
+  }
+  const multi = selectedImages.length > 1;
+  setBusy(btn, true, multi ? t("openworld.fusing") : t("openworld.building"));
+  $("#ow-world-meta").textContent = multi ? t("openworld.fusing") : t("openworld.building");
+  $("#ow-scene-note").hidden = true;
+  try {
+    if (multi) {
+      const r = await api.openworldReconstruct({
+        image_paths: selectedImages, max_points: 180_000, max_side: 640,
+      });
+      lastSceneId = r.id || "";
+      const bytes = await api.openworldSceneFile(r.id);
+      const stats = await worldViewer.loadPly(bytes);
+      const img = $("#ow-source-preview");
+      if (r.source_data_url) { img.src = r.source_data_url; img.hidden = false; }
+      $("#ow-depth-preview").hidden = true;
+      $("#ow-world-empty").hidden = true;
+      $("#ow-world-meta").textContent = t("openworld.viewsMeta", {
+        views: r.view_count, points: stats.points.toLocaleString(), ms: r.elapsed_ms,
+      });
+      const note = $("#ow-scene-note");
+      note.hidden = false;
+      note.textContent = r.warning
+        ? t("openworld.fusionWarning", { msg: r.warning })
+        : t("openworld.plyReady", {
+          views: r.view_count, points: r.points.toLocaleString(),
+          mb: Math.max(0.1, (r.size_bytes || 0) / 1048576).toFixed(1),
+        });
+      $("#ow-download-ply").hidden = !lastSceneId;
+    } else {
+      const r = await api.openworldDepth({ image_path: selectedImages[0], max_side: 1024 });
+      const img = $("#ow-source-preview");
+      img.src = r.source_data_url;
+      img.hidden = false;
+      const dp = $("#ow-depth-preview");
+      const dctx = dp.getContext("2d");
+      const dimg = await loadImage(r.depth_data_url);
+      dctx.drawImage(dimg, 0, 0, dp.width, dp.height);
+      dp.hidden = false;
+      $("#ow-world-empty").hidden = true;
+      $("#ow-download-ply").hidden = true;
+      const stats = await worldViewer.load(r.source_data_url, r.depth_data_url);
+      $("#ow-world-meta").textContent = t("openworld.worldMeta", {
+        points: stats.points.toLocaleString(), ms: r.elapsed_ms,
+      });
+      toast(t("openworld.buildDone"), { kind: "ok" });
+    }
+  } catch (e) {
+    $("#ow-world-meta").textContent = "—";
+    toast(errText(e), { kind: "err" });
+  } finally { setBusy(btn, false); }
+}
+
+async function downloadPly() {
+  if (!lastSceneId) return;
+  try {
+    const bytes = await api.openworldSceneFile(lastSceneId);
+    const url = blobUrl(bytes, "application/octet-stream");
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `kevrai-${lastSceneId}.ply`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 8000);
+  } catch (e) { toast(errText(e), { kind: "err" }); }
+}
+
+// ---------------------------------------------------------------------------
+// Street Atlas
+// ---------------------------------------------------------------------------
+
+let streetInited = false;
+let streetViewer = null;
+let streetCurrent = -1;
+let streetItems = [];
+let streetObjectUrls = [];
+
+export function initStreet() {
+  if (streetInited) return;
+  streetInited = true;
+  wireSubtabs("#pane-openworld", "ow-tab", "ow-view");
+  const canvas = $("#ow-street-canvas");
+  if (canvas) streetViewer = new PanoViewer(canvas);
+  $("#ow-street-search")?.addEventListener("click", searchStreet);
+  $("#ow-street-locate")?.addEventListener("click", locateMe);
+  $$(".ow-presets .chip").forEach((b) => b.addEventListener("click", () => {
+    $("#ow-street-lat").value = b.dataset.lat;
+    $("#ow-street-lon").value = b.dataset.lon;
+    searchStreet();
+  }));
+  // OpenWorld init may not have run yet (user opened street via deep link).
+  if (!worldInited) initOpenWorld();
+}
+
+function renderStreetStatus(s) {
+  const el = $("#ow-street-status");
+  if (!el || !s) return;
+  el.textContent = t("openworld.streetReady", { license: s.license });
+}
+
+async function locateMe() {
+  if (!navigator.geolocation) { toast(t("openworld.noGeo")); return; }
+  navigator.geolocation.getCurrentPosition((pos) => {
+    $("#ow-street-lat").value = pos.coords.latitude.toFixed(5);
+    $("#ow-street-lon").value = pos.coords.longitude.toFixed(5);
+    searchStreet();
+  }, (e) => toast(errText(e), { kind: "err" }), { timeout: 8000 });
+}
+
+async function searchStreet() {
+  const btn = $("#ow-street-search");
+  const lat = Number($("#ow-street-lat").value);
+  const lon = Number($("#ow-street-lon").value);
+  const radius = Number($("#ow-street-radius").value) || 350;
+  setBusy(btn, true, t("openworld.searching"));
+  $("#ow-street-status").textContent = t("openworld.searching");
+  try {
+    const r = await api.openworldStreetSearch({ lat, lon, radius, limit: 12 });
+    streetItems = r.features || [];
+    streetCurrent = -1;
+    renderStreetGrid();
+    $("#ow-street-status").textContent = streetItems.length
+      ? t("openworld.streetCount", { count: streetItems.length, license: r.license })
+      : t("openworld.streetNone");
+    if (!streetItems.length) {
+      $("#ow-street-empty").hidden = false;
+      $("#ow-street-caption").textContent = t("openworld.streetNoCoverage");
+    }
+  } catch (e) {
+    $("#ow-street-status").textContent = errText(e);
+    toast(errText(e), { kind: "err" });
+  } finally { setBusy(btn, false); }
+}
+
+function clearStreetUrls() {
+  streetObjectUrls.forEach((u) => URL.revokeObjectURL(u));
+  streetObjectUrls = [];
+}
+
+async function renderStreetGrid() {
+  const root = $("#ow-street-grid");
+  if (!root) return;
+  clearStreetUrls();
+  root.innerHTML = "";
+  for (let i = 0; i < streetItems.length; i++) {
+    const item = streetItems[i];
+    const div = document.createElement("div");
+    div.className = "ow-street-item";
+    div.dataset.index = String(i);
+    div.innerHTML = `<img alt="" /><span><b>${item.is_360 ? "360°" : "IMG"}</b><em>${Math.round(item.distance_m)}m</em></span>`;
+    div.addEventListener("click", () => openStreet(i));
+    root.appendChild(div);
+    // Thumbnails are independent; load them in parallel instead of making the
+    // grid appear one image per network round-trip.
+    void (async () => {
+      try {
+        const res = await api.openworldStreetImage(item.thumb_url);
+        const u = blobUrl(res.bytes, res.contentType || "image/jpeg");
+        streetObjectUrls.push(u);
+        div.querySelector("img").src = u;
+      } catch {
+        div.classList.add("broken");
+      }
+    })();
+  }
+}
+
+async function openStreet(index) {
+  const item = streetItems[index];
+  if (!item) return;
+  streetCurrent = index;
+  $$("#ow-street-grid .ow-street-item").forEach((el, i) => el.classList.toggle("active", i === index));
+  $("#ow-street-empty").hidden = true;
+  $("#ow-street-meta").textContent = `${item.is_360 ? "360°" : "PHOTO"} · ${Math.round(item.distance_m)}m`;
+  $("#ow-street-caption").textContent = [
+    item.producer || "Panoramax",
+    item.datetime ? item.datetime.slice(0, 10) : "",
+    item.license,
+  ].filter(Boolean).join(" · ");
+  try {
+    const res = await api.openworldStreetImage(item.image_url);
+    const u = blobUrl(res.bytes, res.contentType || "image/jpeg");
+    streetObjectUrls.push(u);
+    if (item.is_360 && streetViewer) {
+      await streetViewer.load(u);
+    } else {
+      drawFlatStreet(u);
+    }
+  } catch (e) {
+    toast(errText(e), { kind: "err" });
+  }
+}
+
+async function drawFlatStreet(url) {
+  const canvas = $("#ow-street-canvas");
+  const img = await loadImage(url);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.max(320, Math.round(rect.width * dpr));
+  canvas.height = Math.max(240, Math.round((rect.height || rect.width * 0.58) * dpr));
+  const ctx = canvas.getContext("2d");
+  const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
+  const w = img.width * scale, h = img.height * scale;
+  ctx.fillStyle = "#090b10";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+}
+
+// ---------------------------------------------------------------------------
+// Sound Lab
+// ---------------------------------------------------------------------------
+
+let soundInited = false;
+let soundMode = "podcast";
+let soundAudioUrl = "";
+
+export async function initSoundLab() {
+  if (soundInited) return;
+  soundInited = true;
+  $$("#pane-soundlab [data-sound-mode]").forEach((b) => b.addEventListener("click", () => {
+    soundMode = b.dataset.soundMode;
+    $$("#pane-soundlab [data-sound-mode]").forEach((x) => x.classList.toggle("active", x === b));
+    $("#sound-questions").innerHTML = "";
+    $("#sound-script").placeholder = soundMode === "podcast"
+      ? t("soundlab.scriptPh") : t("soundlab.listeningPh");
+  }));
+  $("#sound-generate")?.addEventListener("click", generateScript);
+  $("#sound-parse")?.addEventListener("click", () => {
+    const segs = parseScriptLines($("#sound-script").value);
+    $("#sound-status").textContent = segs.length
+      ? t("soundlab.parsed", { n: segs.length }) : t("soundlab.emptyScript");
+  });
+  $("#sound-synth")?.addEventListener("click", synthesizeAudio);
+  try {
+    const s = await getStatus();
+    renderSoundStatus(s);
+  } catch (e) {
+    $("#sound-brain-state").textContent = errText(e);
+  }
+}
+
+function renderSoundStatus(s) {
+  const brain = s.brain || {};
+  const audio = s.audio || {};
+  const bEl = $("#sound-brain-state");
+  if (bEl) {
+    bEl.textContent = brain.ready
+      ? t("soundlab.brainReady", { model: brain.model || "local" })
+      : t("soundlab.brainMissing");
+    bEl.className = brain.ready ? "ow-note ok" : "ow-note warn";
+  }
+  const voices = (audio.voices || []).filter((v) => v.id);
+  const piperReady = Boolean(audio.piper_installed) && voices.length > 0;
+  const a = $("#sound-voice-a"), b = $("#sound-voice-b");
+  if (piperReady && a && b && !a.options.length) {
+    for (const v of voices) {
+      a.add(new Option(v.label || v.id, v.id));
+      b.add(new Option(v.label || v.id, v.id));
+    }
+    if (voices[1]) b.value = voices[1].id;
+  }
+  const synth = $("#sound-synth");
+  if (synth) {
+    synth.disabled = !piperReady;
+    if (!piperReady) $("#sound-status").textContent = t("soundlab.noPiper");
+    else if ($("#sound-status")?.textContent === t("soundlab.noPiper")) {
+      $("#sound-status").textContent = "";
+    }
+  }
+}
+
+async function generateScript() {
+  const btn = $("#sound-generate");
+  const topic = $("#sound-topic").value.trim();
+  const source = $("#sound-source").value.trim();
+  if (!topic && !source) { toast(t("soundlab.needInput")); return; }
+  setBusy(btn, true, t("soundlab.generating"));
+  try {
+    const r = await api.openworldAudioScript({
+      mode: soundMode, topic, source_text: source,
+      language: $("#sound-language").value,
+      level: $("#sound-level").value,
+      duration_min: Number($("#sound-duration").value) || 5,
+    });
+    $("#sound-script").value = scriptToText(r.segments || []);
+    if (r.title && !topic) $("#sound-topic").value = r.title;
+    renderQuestions(r.questions || []);
+    $("#sound-status").textContent = t("soundlab.generated", { model: r.model || "" });
+  } catch (e) {
+    $("#sound-status").textContent = errText(e);
+    toast(errText(e), { kind: "err" });
+  } finally { setBusy(btn, false); }
+}
+
+function renderQuestions(questions) {
+  const root = $("#sound-questions");
+  if (!root) return;
+  if (!questions.length) { root.innerHTML = ""; return; }
+  root.innerHTML = questions.map((q, i) => {
+    const opts = (q.options || []).map((o) => `<li>${escapeHtml(o)}</li>`).join("");
+    return `<details class="ow-question"><summary><b>Q${i + 1}</b> ${escapeHtml(q.question || "")}</summary>
+      ${opts ? `<ol>${opts}</ol>` : ""}
+      ${q.answer ? `<p class="muted">${escapeHtml(t("soundlab.answer"))}: ${escapeHtml(q.answer)}</p>` : ""}
+    </details>`;
+  }).join("");
+}
+
+async function synthesizeAudio() {
+  const btn = $("#sound-synth");
+  const segs = parseScriptLines($("#sound-script").value);
+  if (!segs.length) { toast(t("soundlab.emptyScript")); return; }
+  setBusy(btn, true, t("soundlab.synthesizing"));
+  try {
+    const r = await api.openworldAudioSynth({
+      title: $("#sound-topic").value.trim(),
+      segments: segs,
+      voice_a: $("#sound-voice-a").value,
+      voice_b: $("#sound-voice-b").value || $("#sound-voice-a").value,
+      gap_ms: 280,
+    });
+    const bytes = await api.openworldAudioFile(r.job_id);
+    if (soundAudioUrl) URL.revokeObjectURL(soundAudioUrl);
+    soundAudioUrl = blobUrl(bytes, "audio/wav");
+    const player = $("#sound-player");
+    player.src = soundAudioUrl;
+    player.hidden = false;
+    const dl = $("#sound-download");
+    dl.href = soundAudioUrl;
+    dl.download = `${(r.title || "kevrai-podcast").replace(/[^\w\u4e00-\u9fa5-]+/g, "-")}.wav`;
+    $("#sound-download-row").hidden = false;
+    $("#sound-status").textContent = t("soundlab.synthDone", { s: r.duration_s, mb: (r.size_bytes / 1048576).toFixed(1) });
+    toast(t("soundlab.synthDoneToast"), { kind: "ok" });
+  } catch (e) {
+    $("#sound-status").textContent = errText(e);
+    toast(errText(e), { kind: "err" });
+  } finally { setBusy(btn, false); }
+}
+
+// ---------------------------------------------------------------------------
+// Play Lab — Snake
+// ---------------------------------------------------------------------------
+
+let playInited = false;
+let snake = null;
+let snakeTimer = null;
+let snakeRunning = false;
+let snakeLLMBusy = false;
+let snakeLog = [];
+
+export function initPlayLab() {
+  if (playInited) return;
+  playInited = true;
+  wireSubtabs("#pane-playlab", "play-tab", "play-view");
+  snake = createSnakeGame(20);
+  drawSnake();
+  wireSnake();
+  wireTurtle();
+  try { getStatus().then(renderPlayStatus).catch(() => {}); } catch { /* ignore */ }
+}
+
+function renderPlayStatus(s) {
+  const ready = Boolean(s.brain && s.brain.ready);
+  const llm = $("#snake-llm");
+  const tl = $("#turtle-llm");
+  if (llm) {
+    llm.disabled = !ready;
+    if (!ready) llm.checked = false;
+  }
+  if (tl) {
+    tl.disabled = !ready;
+    if (!ready) tl.checked = false;
+  }
+  const el = $("#turtle-host-state");
+  if (el) {
+    el.textContent = ready ? t("playlab.hostReady", { model: s.brain.model || "local" })
+      : t("playlab.hostMissing");
+    el.className = ready ? "ow-note ok" : "ow-note warn";
+  }
+}
+
+function wireSnake() {
+  $("#snake-start")?.addEventListener("click", startSnake);
+  $("#snake-pause")?.addEventListener("click", pauseSnake);
+  $("#snake-reset")?.addEventListener("click", resetSnake);
+  $("#snake-speed")?.addEventListener("input", () => {
+    if (snakeRunning) { pauseSnake(); startSnake(); }
+  });
+  $("#snake-ai")?.addEventListener("change", () => {
+    if ($("#snake-ai").checked) $("#snake-llm").checked = false;
+  });
+  $("#snake-llm")?.addEventListener("change", () => {
+    if ($("#snake-llm").checked) {
+      $("#snake-ai").checked = true;
+      toast(t("playlab.llmSlow"), { kind: "warn" });
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if ($("#pane-playlab")?.hidden) return;
+    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    if ($("#snake-ai")?.checked) return;
+    e.preventDefault();
+    const map = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+    snake = stepSnake(snake, map[e.key]);
+    drawSnake();
+    if (!snake.alive || snake.won) pauseSnake();
+  });
+}
+
+function resetSnake() {
+  pauseSnake();
+  snake = createSnakeGame(20);
+  snakeLog = [];
+  $("#snake-log").innerHTML = "";
+  $("#snake-status").textContent = "—";
+  drawSnake();
+}
+
+function startSnake() {
+  if (snakeRunning) return;
+  if (!snake || !snake.alive || snake.won) snake = createSnakeGame(20);
+  snakeRunning = true;
+  $("#snake-status").textContent = t("playlab.running");
+  scheduleSnake();
+}
+
+function pauseSnake() {
+  snakeRunning = false;
+  if (snakeTimer) clearTimeout(snakeTimer);
+  snakeTimer = null;
+  $("#snake-status").textContent = t("playlab.paused");
+}
+
+function scheduleSnake() {
+  if (snakeTimer) clearTimeout(snakeTimer);
+  const speed = Number($("#snake-speed").value) || 110;
+  snakeTimer = setTimeout(tickSnake, speed);
+}
+
+async function tickSnake() {
+  if (!snakeRunning) return;
+  let action = null;
+  if ($("#snake-llm")?.checked && !snakeLLMBusy) {
+    snakeLLMBusy = true;
+    try {
+      const r = await api.openworldDecide({
+        game: "snake",
+        state: {
+          size: snake.size, snake: snake.snake, dir: snake.dir,
+          food: snake.food, score: snake.score, steps: snake.steps,
+        },
+      });
+      action = r.action || null;
+      snakeLog.push(`LLM → ${action}`);
+    } catch (e) {
+      snakeLog.push(`LLM 失败：${errText(e)}，回退 BFS`);
+      $("#snake-llm").checked = false;
+      toast(t("playlab.llmFallback"), { kind: "warn" });
+    } finally { snakeLLMBusy = false; }
+  }
+  if (!action && $("#snake-ai")?.checked) action = chooseSnakeAction(snake);
+  snake = stepSnake(snake, action || snake.dir);
+  if ($("#snake-ai")?.checked) snakeLog.push(`AI ${action || snake.dir}`);
+  drawSnake();
+  if (!snake.alive) {
+    pauseSnake();
+    $("#snake-status").textContent = t("playlab.dead", { score: snake.score });
+    return;
+  }
+  if (snake.won) {
+    pauseSnake();
+    $("#snake-status").textContent = t("playlab.won", { score: snake.score });
+    return;
+  }
+  updateSnakeLog();
+  scheduleSnake();
+}
+
+function updateSnakeLog() {
+  const root = $("#snake-log");
+  if (!root) return;
+  root.innerHTML = snakeLog.slice(-10).map((x) => `<div>${escapeHtml(x)}</div>`).join("");
+}
+
+function drawSnake() {
+  const c = $("#snake-canvas");
+  if (!c || !snake) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const size = snake.size;
+  const cell = Math.floor(Math.min(c.width, c.height) / size);
+  const ctx = c.getContext("2d");
+  const w = cell * size, h = cell * size;
+  const ox = Math.floor((c.width - w) / 2), oy = Math.floor((c.height - h) / 2);
+  ctx.fillStyle = "#080c14";
+  ctx.fillRect(0, 0, c.width, c.height);
+  // grid
+  ctx.strokeStyle = "rgba(120,150,200,.07)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= size; i++) {
+    ctx.beginPath(); ctx.moveTo(ox + i * cell, oy); ctx.lineTo(ox + i * cell, oy + h); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ox, oy + i * cell); ctx.lineTo(ox + w, oy + i * cell); ctx.stroke();
+  }
+  // food
+  if (snake.food) {
+    const f = snake.food;
+    ctx.fillStyle = "#ff6b6b";
+    ctx.beginPath();
+    ctx.arc(ox + (f.x + 0.5) * cell, oy + (f.y + 0.5) * cell, cell * 0.33, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // snake
+  for (let i = snake.snake.length - 1; i >= 0; i--) {
+    const p = snake.snake[i];
+    const t = i / Math.max(1, snake.snake.length);
+    ctx.fillStyle = i === 0 ? "#8ef0c0" : `rgb(${Math.round(40 + 40 * (1 - t))}, ${Math.round(190 - 60 * t)}, ${Math.round(150 - 20 * t)})`;
+    const pad = i === 0 ? 1 : 2;
+    roundRect(ctx, ox + p.x * cell + pad, oy + p.y * cell + pad, cell - pad * 2, cell - pad * 2, Math.max(2, cell * 0.2));
+    ctx.fill();
+  }
+  const score = $("#snake-score");
+  if (score) score.textContent = String(snake.score);
+  updateSnakeLog();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+// ---------------------------------------------------------------------------
+// Play Lab — Turtle Soup
+// ---------------------------------------------------------------------------
+
+let turtleIndex = 0;
+let turtleHistory = [];
+
+function wireTurtle() {
+  const sel = $("#turtle-puzzle");
+  if (!sel || sel.dataset.wired === "1") return;
+  sel.dataset.wired = "1";
+  sel.innerHTML = TURTLE_PUZZLES.map((p, i) => `<option value="${i}">${escapeHtml(p.title)}</option>`).join("");
+  sel.addEventListener("change", () => {
+    turtleIndex = Number(sel.value) || 0;
+    turtleHistory = [];
+    renderTurtlePuzzle();
+  });
+  $("#turtle-ask")?.addEventListener("click", askTurtle);
+  $("#turtle-question")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); askTurtle(); }
+  });
+  $("#turtle-reveal")?.addEventListener("click", () => {
+    const p = TURTLE_PUZZLES[turtleIndex];
+    const box = $("#turtle-secret");
+    box.hidden = false;
+    box.innerHTML = `<b>${escapeHtml(t("playlab.secret"))}</b>${escapeHtml(p.secret)}`;
+  });
+  renderTurtlePuzzle();
+}
+
+function renderTurtlePuzzle() {
+  const p = TURTLE_PUZZLES[turtleIndex];
+  $("#turtle-surface").textContent = p.surface;
+  $("#turtle-log").innerHTML = "";
+  $("#turtle-secret").hidden = true;
+  $("#turtle-secret").innerHTML = "";
+}
+
+async function askTurtle() {
+  const p = TURTLE_PUZZLES[turtleIndex];
+  const q = $("#turtle-question").value.trim();
+  if (!q) return;
+  const btn = $("#turtle-ask");
+  setBusy(btn, true, t("playlab.asking"));
+  let ans;
+  try {
+    if ($("#turtle-llm")?.checked) {
+      const r = await api.openworldTurtle({
+        title: p.title, surface: p.surface, secret: p.secret,
+        question: q, history: turtleHistory,
+      });
+      ans = { verdict: r.verdict, reply: r.reply };
+    } else {
+      ans = ruleTurtleAnswer(p, q);
+    }
+  } catch (e) {
+    ans = { verdict: "irrelevant", reply: `${t("playlab.hostError")}: ${errText(e)}` };
+    toast(errText(e), { kind: "err" });
+  } finally { setBusy(btn, false); }
+  turtleHistory.push({ question: q, answer: `${VERDICT_LABEL[ans.verdict] || ans.verdict} ${ans.reply}` });
+  const line = document.createElement("div");
+  line.innerHTML = `<div class="q">Q: ${escapeHtml(q)}</div><div class="a">${escapeHtml(VERDICT_LABEL[ans.verdict] || ans.verdict)} · ${escapeHtml(ans.reply || "")}</div>`;
+  $("#turtle-log").appendChild(line);
+  $("#turtle-log").scrollTop = $("#turtle-log").scrollHeight;
+  $("#turtle-question").value = "";
+}

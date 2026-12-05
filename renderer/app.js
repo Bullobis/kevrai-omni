@@ -31,6 +31,7 @@ import { initMultimodal } from "./modules/multimodal.js";
 import { initMusic } from "./modules/music.js";
 import { initImage } from "./modules/image.js";
 import { initThreeD } from "./modules/three-d.js";
+import { initOpenWorld, initStreet, initSoundLab, initPlayLab } from "./modules/openworld.js";
 import { initTranslate } from "./modules/translate.js";
 import { initPlugins } from "./modules/plugins.js";
 import { renderEngines, wireEngineUpdates } from "./modules/engines.js";
@@ -396,6 +397,29 @@ function switchView(name) {
     if (root && !root.dataset.rendered) {
       root.dataset.rendered = "1";
       initThreeD().catch((e) => toast(t("threed.failed", { err: e.message }), { kind: "err" }));
+    }
+  }
+  // v4.19.0 — Open World Lab: open street imagery, DA3 point cloud, audio, games.
+  if (name === "openworld") {
+    const root = document.getElementById("pane-openworld");
+    if (root && !root.dataset.rendered) {
+      root.dataset.rendered = "1";
+      initOpenWorld().catch((e) => toast(t("openworld.failed", { err: e.message }), { kind: "err" }));
+    }
+    initStreet();
+  }
+  if (name === "soundlab") {
+    const root = document.getElementById("pane-soundlab");
+    if (root && !root.dataset.rendered) {
+      root.dataset.rendered = "1";
+      initSoundLab().catch((e) => toast(t("soundlab.failed", { err: e.message }), { kind: "err" }));
+    }
+  }
+  if (name === "playlab") {
+    const root = document.getElementById("pane-playlab");
+    if (root && !root.dataset.rendered) {
+      root.dataset.rendered = "1";
+      initPlayLab();
     }
   }
   // v2.7.0 — Kevrai Agent page (init once).

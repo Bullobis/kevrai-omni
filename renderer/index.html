@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; connect-src 'self' http://127.0.0.1:17890 ws://127.0.0.1:17890; img-src 'self' data: https://img.alicdn.com; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+        content="default-src 'self'; connect-src 'self' http://127.0.0.1:17890 ws://127.0.0.1:17890; img-src 'self' data: blob: https://img.alicdn.com; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
   <!-- NOTE: frame-ancestors is NOT supported in a <meta> CSP (it is enforced
        via the response header injected in electron/main.js instead). -->
   <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="styles/large-screen.css" />
   <link rel="stylesheet" href="styles/ui-refresh.css" />
   <link rel="stylesheet" href="styles/agent-workspace.css" />
+  <link rel="stylesheet" href="styles/openworld.css" />
   <link rel="stylesheet" href="styles/ui-polish.css" />
 </head>
 <body>
@@ -114,6 +115,23 @@
         <button class="pane-tab" data-tab="separation">
           <span class="ico" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="4" y1="6" y2="18"/><line x1="20" x2="20" y1="6" y2="18"/><circle cx="4" cy="12" r="2"/><circle cx="20" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M6 12h6"/><path d="M18 8h-4"/><path d="M18 16h-4"/></svg></span> <span class="tab-label" data-i18n="nav.separation">音源分离</span>
         </button>
+          </div>
+        </div>
+        <div class="nav-group" data-group="openworld">
+          <button class="nav-group-head" type="button" data-group-toggle="openworld" aria-expanded="true" aria-controls="nav-group-body-openworld">
+            <span class="grp-label" data-i18n="nav.groupOpenWorld">开源平替</span>
+            <span class="grp-chevron" aria-hidden="true"></span>
+          </button>
+          <div class="nav-group-body" id="nav-group-body-openworld">
+            <button class="pane-tab" data-tab="openworld">
+              <span class="ico" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></span> <span class="tab-label" data-i18n="nav.openworld">世界实验室</span>
+            </button>
+            <button class="pane-tab" data-tab="soundlab">
+              <span class="ico" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4M7 7v10M11 4v16M15 8v8M19 6v12"/></svg></span> <span class="tab-label" data-i18n="nav.soundlab">声音工坊</span>
+            </button>
+            <button class="pane-tab" data-tab="playlab">
+              <span class="ico" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 10h.01M16 10h.01M8 14h8"/></svg></span> <span class="tab-label" data-i18n="nav.playlab">决策游戏</span>
+            </button>
           </div>
         </div>
         <div class="nav-group" data-group="sense">
@@ -1072,6 +1090,222 @@
       </section>
 
       <!-- On-device translation pane (dual-column) -->
+      <!-- Open World Lab: open-source world/street, audio, decision games -->
+      <section id="pane-openworld" class="pane" aria-label="世界实验室" data-i18n-aria-label="nav.openworld">
+        <div class="pane-head">
+          <h2 data-i18n="openworld.title">开源世界实验室</h2>
+          <p class="muted" data-i18n="openworld.subtitle">开放街景、1–6 图融合点云和可运行的世界模型雷达；不绑闭源 API，不假装模型已经装好。</p>
+        </div>
+
+        <div class="ow-subtabs" role="tablist">
+          <button class="ow-subtab active" type="button" data-ow-tab="world" data-i18n="openworld.tabWorld">点云世界</button>
+          <button class="ow-subtab" type="button" data-ow-tab="street" data-i18n="openworld.tabStreet">开放街景</button>
+        </div>
+
+        <div class="ow-view" data-ow-view="world">
+          <div class="ow-grid">
+            <div class="ow-card">
+              <h3 data-i18n="openworld.buildWorld">把照片变成可拖动、可导出的 3D 点云</h3>
+              <p class="muted" data-i18n="openworld.buildHint">Depth Anything 3 估计深度与相机位姿。1 张是 2.5D 视差；2–6 张会按位姿融合成可下载的二进制 PLY，不补全背面。</p>
+              <div class="ow-row">
+                <button class="primary" id="ow-pick-image" type="button" data-i18n="openworld.pickPhotos">选择照片（1–6 张）</button>
+                <button class="secondary" id="ow-run-depth" type="button" data-i18n="openworld.fuseWorld">生成点云世界</button>
+              </div>
+              <p class="ow-path" id="ow-image-path">—</p>
+              <div class="ow-depth-state" id="ow-depth-state">
+                <span data-i18n="app.detecting">正在检测…</span>
+              </div>
+              <button class="secondary" id="ow-download-depth" type="button" hidden data-i18n="openworld.downloadDepth">下载 29MB DA3 模型</button>
+              <div class="ow-preview-wrap">
+                <img id="ow-source-preview" alt="source" hidden />
+                <canvas id="ow-depth-preview" width="240" height="160" hidden></canvas>
+              </div>
+              <p class="ow-note" data-i18n="openworld.depthNote">DA3 Small 8-bit ONNX · Apache-2.0 · 社区导出；单图 CPU 约 0.3–1.5 秒，多图按张数累加。</p>
+              <p class="ow-note warn" id="ow-scene-note" hidden></p>
+            </div>
+
+            <div class="ow-card ow-viewer-card">
+              <div class="ow-viewer-head">
+                <h3 data-i18n="openworld.viewer">点云世界</h3>
+                <span class="ow-meta" id="ow-world-meta">—</span>
+              </div>
+              <div class="ow-canvas-wrap">
+                <canvas id="ow-world-canvas" width="900" height="560"></canvas>
+                <div class="ow-canvas-empty" id="ow-world-empty">
+                  <strong data-i18n="openworld.emptyTitle">还没有世界</strong>
+                  <span data-i18n="openworld.emptyHint">选一张街景、室内或风景照片，生成后拖动旋转、滚轮缩放。</span>
+                </div>
+              </div>
+              <div class="ow-viewer-tools">
+                <span class="muted" data-i18n="openworld.dragHint">拖动旋转 · 滚轮缩放 · 双击复位</span>
+                <button class="secondary" id="ow-world-reset" type="button" data-i18n="openworld.reset">复位</button>
+                <button class="secondary" id="ow-world-spin" type="button" data-i18n="openworld.autoRotate">自动旋转</button>
+                <button class="secondary" id="ow-download-ply" type="button" hidden data-i18n="openworld.downloadPly">下载 PLY</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="ow-card ow-why">
+            <h3 data-i18n="openworld.whyTitle">为什么不是再做一个 Google Genie</h3>
+            <div class="ow-why-grid">
+              <div><b data-i18n="openworld.whyPrice">价格</b><span data-i18n="openworld.whyPriceBody">Project Genie 绑在 Google AI Ultra（约 $200/月）；这里本地推理，29MB 模型，无按分钟计费。</span></div>
+              <div><b data-i18n="openworld.whyCoverage">覆盖</b><span data-i18n="openworld.whyCoverageBody">Google 的 Genie + Street View 首发只支持美国地点；这里用 Panoramax 开放数据，并允许你上传任何地方的照片，没覆盖也能重建。</span></div>
+              <div><b data-i18n="openworld.whyQuality">画质</b><span data-i18n="openworld.whyQualityBody">视频世界模型会漂移、文字糊、只有 720p/24fps 和 60 秒；这里输出静态点云，不生成不存在的街景，视角受原图限制。</span></div>
+              <div><b data-i18n="openworld.whyPrivate">隐私</b><span data-i18n="openworld.whyPrivateBody">照片和深度推理都在本机；街景图只经本地 sidecar 代理，不写回任何服务器。</span></div>
+            </div>
+            <p class="ow-note" data-i18n="openworld.whySource">依据：Google DeepMind Genie 3 限制说明（地理精度、60 秒、动作空间）与 Project Genie + Street View 发布说明（美国首发、AI Ultra）。</p>
+          </div>
+
+          <div class="ow-section-head">
+            <h3 data-i18n="openworld.radar">世界模型雷达</h3>
+            <span class="muted" data-i18n="openworld.radarHint">只列真实开源仓库；显存与许可是硬门槛，点击查看原文。</span>
+          </div>
+          <div class="ow-model-grid" id="ow-world-models"></div>
+        </div>
+
+        <div class="ow-view" data-ow-view="street" hidden>
+          <div class="ow-card">
+            <div class="ow-row ow-street-search">
+              <label class="ow-field"><span data-i18n="openworld.lat">纬度</span><input id="ow-street-lat" type="number" step="0.0001" value="48.8566" /></label>
+              <label class="ow-field"><span data-i18n="openworld.lon">经度</span><input id="ow-street-lon" type="number" step="0.0001" value="2.3522" /></label>
+              <label class="ow-field"><span data-i18n="openworld.radius">半径 (m)</span><input id="ow-street-radius" type="number" min="50" max="2000" step="50" value="350" /></label>
+              <button class="primary" id="ow-street-search" type="button" data-i18n="openworld.search">搜索街景</button>
+              <button class="secondary" id="ow-street-locate" type="button" data-i18n="openworld.locate">定位我</button>
+            </div>
+            <div class="ow-presets">
+              <button class="chip" type="button" data-lat="48.8566" data-lon="2.3522">Paris</button>
+              <button class="chip" type="button" data-i18n="openworld.presetBeijing" data-lat="39.9042" data-lon="116.4074">北京</button>
+              <button class="chip" type="button" data-i18n="openworld.presetShanghai" data-lat="31.2304" data-lon="121.4737">上海</button>
+              <button class="chip" type="button" data-i18n="openworld.presetTokyo" data-lat="35.6762" data-lon="139.6503">东京</button>
+              <button class="chip" type="button" data-lat="40.7128" data-lon="-74.0060">New York</button>
+            </div>
+            <p class="muted" id="ow-street-status" data-i18n="openworld.streetIdle">Panoramax 开放街景 · CC-BY-SA-4.0 · 无需密钥</p>
+          </div>
+
+          <div class="ow-street-layout">
+            <div class="ow-street-grid" id="ow-street-grid"></div>
+            <div class="ow-card ow-street-viewer">
+              <div class="ow-viewer-head">
+                <h3 data-i18n="openworld.streetViewer">街景查看器</h3>
+                <span class="ow-meta" id="ow-street-meta">—</span>
+              </div>
+              <div class="ow-canvas-wrap ow-street-canvas-wrap">
+                <canvas id="ow-street-canvas" width="900" height="520"></canvas>
+                <div class="ow-canvas-empty" id="ow-street-empty">
+                  <strong data-i18n="openworld.streetEmpty">选一张街景</strong>
+                  <span data-i18n="openworld.streetEmptyHint">左侧缩略图来自 Panoramax；全景图可拖动环视，平面图按原图显示。</span>
+                </div>
+              </div>
+              <p class="ow-caption" id="ow-street-caption">—</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="pane-soundlab" class="pane" aria-label="声音工坊" data-i18n-aria-label="nav.soundlab">
+        <div class="pane-head">
+          <h2 data-i18n="soundlab.title">声音工坊</h2>
+          <p class="muted" data-i18n="soundlab.subtitle">把文章变成听力材料或双人播客：本地大脑写脚本，本地 TTS 合成，音频不离开机器。</p>
+        </div>
+        <div class="ow-subtabs" role="tablist">
+          <button class="ow-subtab active" type="button" data-sound-mode="podcast" data-i18n="soundlab.podcast">双人播客</button>
+          <button class="ow-subtab" type="button" data-sound-mode="listening" data-i18n="soundlab.listening">听力材料</button>
+        </div>
+        <div class="ow-grid">
+          <div class="ow-card">
+            <label class="ow-field"><span data-i18n="soundlab.topic">主题 / 标题</span><input id="sound-topic" type="text" placeholder="例如：为什么城市需要更多树" data-i18n-placeholder="soundlab.topicPh" /></label>
+            <label class="ow-field"><span data-i18n="soundlab.source">原文 / 素材（可粘贴文章）</span><textarea id="sound-source" rows="7" placeholder="粘贴一篇文章，或只写主题让本地大脑展开" data-i18n-placeholder="soundlab.sourcePh"></textarea></label>
+            <div class="ow-row">
+              <label class="ow-field"><span data-i18n="soundlab.language">语言</span><select id="sound-language"><option value="zh">中文</option><option value="en">English</option></select></label>
+              <label class="ow-field"><span data-i18n="soundlab.duration">目标时长 (分钟)</span><input id="sound-duration" type="number" min="1" max="20" value="5" /></label>
+              <label class="ow-field"><span data-i18n="soundlab.level">难度</span><select id="sound-level"><option value="beginner">入门</option><option value="intermediate" selected>中级</option><option value="advanced">进阶</option></select></label>
+            </div>
+            <div class="ow-row">
+              <button class="primary" id="sound-generate" type="button" data-i18n="soundlab.generate">用本地大脑生成脚本</button>
+              <button class="secondary" id="sound-parse" type="button" data-i18n="soundlab.parse">解析手写脚本</button>
+            </div>
+            <p class="ow-note" id="sound-brain-state" data-i18n="soundlab.brainChecking">正在检测本地大脑…</p>
+            <div class="ow-question-list" id="sound-questions"></div>
+          </div>
+
+          <div class="ow-card">
+            <div class="ow-row">
+              <label class="ow-field"><span data-i18n="soundlab.voiceA">A / 旁白音色</span><select id="sound-voice-a"></select></label>
+              <label class="ow-field"><span data-i18n="soundlab.voiceB">B 音色</span><select id="sound-voice-b"></select></label>
+            </div>
+            <label class="ow-field"><span data-i18n="soundlab.script">脚本编辑（A: 内容 / B: 内容）</span><textarea id="sound-script" rows="12" placeholder="A: 欢迎回来。&#10;B: 今天我们聊一个很具体的问题。" data-i18n-placeholder="soundlab.scriptPh"></textarea></label>
+            <div class="ow-row">
+              <button class="primary" id="sound-synth" type="button" data-i18n="soundlab.synthesize">合成音频</button>
+              <span class="ow-meta" id="sound-status"></span>
+            </div>
+            <audio id="sound-player" controls hidden></audio>
+            <div class="ow-download-row" id="sound-download-row" hidden>
+              <a class="secondary" id="sound-download" download="kevrai-podcast.wav" data-i18n="soundlab.download">下载 WAV</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="pane-playlab" class="pane" aria-label="决策游戏" data-i18n-aria-label="nav.playlab">
+        <div class="pane-head">
+          <h2 data-i18n="playlab.title">决策游戏</h2>
+          <p class="muted" data-i18n="playlab.subtitle">让决策器真的做决定：贪吃蛇走 BFS，海龟汤由本地模型当主持人。</p>
+        </div>
+        <div class="ow-subtabs" role="tablist">
+          <button class="ow-subtab active" type="button" data-play-tab="snake" data-i18n="playlab.snake">贪吃蛇</button>
+          <button class="ow-subtab" type="button" data-play-tab="turtle" data-i18n="playlab.turtle">海龟汤</button>
+        </div>
+
+        <div class="ow-view" data-play-view="snake">
+          <div class="ow-grid ow-game-grid">
+            <div class="ow-card ow-game-card">
+              <div class="ow-canvas-wrap">
+                <canvas id="snake-canvas" width="520" height="520"></canvas>
+              </div>
+              <div class="ow-viewer-tools">
+                <span class="ow-score" data-i18n="playlab.score">得分</span>
+                <strong id="snake-score">0</strong>
+                <span class="ow-meta" id="snake-status">—</span>
+              </div>
+            </div>
+            <div class="ow-card">
+              <h3 data-i18n="playlab.snakeControls">控制</h3>
+              <div class="ow-row">
+                <button class="primary" id="snake-start" type="button" data-i18n="playlab.start">开始</button>
+                <button class="secondary" id="snake-pause" type="button" data-i18n="playlab.pause">暂停</button>
+                <button class="secondary" id="snake-reset" type="button" data-i18n="playlab.reset">重开</button>
+              </div>
+              <label class="ow-field"><span data-i18n="playlab.speed">速度 (ms/步)</span><input id="snake-speed" type="range" min="45" max="240" step="5" value="110" /></label>
+              <label class="ow-check"><input id="snake-ai" type="checkbox" checked /> <span data-i18n="playlab.aiMode">决策器自动玩（BFS + 安全回退）</span></label>
+              <label class="ow-check"><input id="snake-llm" type="checkbox" /> <span data-i18n="playlab.llmMode">让本地大脑逐步决策（慢，需要已加载模型）</span></label>
+              <p class="ow-note" data-i18n="playlab.snakeNote">手动模式用方向键；AI 模式先找食物，找不到就选气最多的安全格。不会穿墙。</p>
+              <div class="ow-log" id="snake-log"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ow-view" data-play-view="turtle" hidden>
+          <div class="ow-grid ow-game-grid">
+            <div class="ow-card">
+              <label class="ow-field"><span data-i18n="playlab.puzzle">选择汤面</span><select id="turtle-puzzle"></select></label>
+              <div class="ow-turtle-surface" id="turtle-surface"></div>
+              <label class="ow-field"><span data-i18n="playlab.question">问一个只能答“是 / 否 / 无关”的问题</span><input id="turtle-question" type="text" placeholder="例如：他是自杀吗？" data-i18n-placeholder="playlab.questionPh" /></label>
+              <div class="ow-row">
+                <button class="primary" id="turtle-ask" type="button" data-i18n="playlab.ask">提问</button>
+                <button class="secondary" id="turtle-reveal" type="button" data-i18n="playlab.reveal">看汤底</button>
+                <label class="ow-check"><input id="turtle-llm" type="checkbox" /> <span data-i18n="playlab.llmHost">本地大脑主持</span></label>
+              </div>
+              <p class="ow-note" id="turtle-host-state">—</p>
+            </div>
+            <div class="ow-card">
+              <h3 data-i18n="playlab.transcript">问答记录</h3>
+              <div class="ow-turtle-log" id="turtle-log"></div>
+              <div class="ow-turtle-secret" id="turtle-secret" hidden></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="pane-translate" class="pane" aria-label="翻译" data-i18n-aria-label="nav.translate">
         <div class="pane-head">
           <h2 data-i18n="translate.title">翻译</h2>

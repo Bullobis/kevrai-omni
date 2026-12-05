@@ -92,7 +92,9 @@ const RENDERER_CSP = [
   "connect-src 'self' http://127.0.0.1:17890 ws://127.0.0.1:17890",
   // `img-src` additionally allows the one external image the UI needs (the
   // 魔搭 badge). Deliberately host-pinned rather than a wildcard.
-  `img-src 'self' data: ${MS_LOGO_ORIGIN}`,
+  `img-src 'self' data: blob: ${MS_LOGO_ORIGIN}`,
+  // Local ONNX previews and WAV blobs never leave the renderer.
+  "media-src 'self' data: blob:",
   "style-src 'self' 'unsafe-inline'",
   "script-src 'self'",
   "object-src 'none'",
@@ -1550,6 +1552,114 @@ function registerIpc() {
     const r = await sidecarFetchBytes(`/api/tts-piper/stream?${q}`);
     return new Uint8Array(r.bytes);
   });
+
+  // ---- Open World Lab (v4.19.0) -----------------------------------------
+  ipcMain.handle("api:openworld:status", async () =>
+    sidecarFetch("/api/openworld/status"));
+  ipcMain.handle("api:openworld:street-search", async (_e, payload) => {
+    const p = (payload && typeof payload === "object") ? payload : {};
+    const lat = Number(p.lat), lon = Number(p.lon);
+    assert(Number.isFinite(lat) && Number.isFinite(lon), "lat/lon: invalid");
+    const qs = new URLSearchParams({
+      lat: String(lat), lon: String(lon),
+      radius: String(Math.trunc(Number(p.radius) || 350)),
+      limit: String(Math.trunc(Number(p.limit) || 12)),
+    });
+    return sidecarFetch(`/api/openworld/street/search?${qs.toString()}`);
+  });
+  ipcMain.handle("api:openworld:street-image", async (_e, url) => {
+    assert(isString(url, 4096), "url: invalid");
+    const r = await sidecarFetchBytes(
+      `/api/openworld/street/image?url=${encodeURIComponent(url)}`, 60_000);
+    const buf = r.bytes;
+    let type = "image/jpeg";
+    if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50) type = "image/png";
+    else if (buf.length >= 12 && buf.slice(8, 12).toString() === "WEBP") type = "image/webp";
+    return { bytes: new Uint8Array(buf), contentType: type };
+  });
+  ipcMain.handle("api:openworld:depth-model", async () =>
+    sidecarFetch("/api/openworld/depth/model", {
+      method: "POST", timeoutMs: 300_000,
+    }));
+  ipcMain.handle("api:openworld:depth", async (_e, payload) => {
+    assert(payload && isString(payload.image_path, 4096), "image_path: invalid");
+    const body = {
+      image_path: payload.image_path,
+      max_side: Math.trunc(Number(payload.max_side) || 1024),
+    };
+    return sidecarFetch("/api/openworld/depth", {
+      method: "POST", body, timeoutMs: 180_000,
+    });
+  });
+  ipcMain.handle("api:openworld:reconstruct", async (_e, payload) => {
+    assert(payload && Array.isArray(payload.image_paths), "image_paths: invalid");
+    const paths = payload.image_paths.filter((p) => isString(p, 4096)).slice(0, 6);
+    assert(paths.length >= 1, "image_paths: empty");
+    const body = {
+      image_paths: paths,
+      max_points: Math.max(10_000, Math.min(300_000,
+        Math.trunc(Number(payload.max_points) || 180_000))),
+      max_side: Math.max(256, Math.min(2048,
+        Math.trunc(Number(payload.max_side) || 640))),
+    };
+    return sidecarFetch("/api/openworld/reconstruct", {
+      method: "POST", body, timeoutMs: 300_000,
+    });
+  });
+  ipcMain.handle("api:openworld:scene-file", async (_e, sceneId) => {
+    assert(isString(sceneId, 80) && /^[A-Za-z0-9._-]+$/.test(sceneId), "scene_id: invalid");
+    const r = await sidecarFetchBytes(
+      `/api/openworld/scene/${encodeURIComponent(sceneId)}.ply`, 120_000);
+    return new Uint8Array(r.bytes);
+  });
+  ipcMain.handle("api:openworld:audio-script", async (_e, payload) => {
+    const p = (payload && typeof payload === "object") ? payload : {};
+    const body = {
+      mode: isString(p.mode, 20) ? p.mode : "podcast",
+      topic: isString(p.topic, 4000) ? p.topic : "",
+      source_text: isString(p.source_text, 12000) ? p.source_text : "",
+      language: isString(p.language, 10) ? p.language : "zh",
+      level: isString(p.level, 20) ? p.level : "intermediate",
+      duration_min: Math.max(1, Math.min(20, Math.trunc(Number(p.duration_min) || 5))),
+      tone: isString(p.tone, 200) ? p.tone : "",
+    };
+    if (!body.topic && !body.source_text) throw new Error("topic/source_text: empty");
+    return sidecarFetch("/api/openworld/audio/script", {
+      method: "POST", body, timeoutMs: 180_000,
+    });
+  });
+  ipcMain.handle("api:openworld:audio-synthesize", async (_e, payload) => {
+    assert(payload && Array.isArray(payload.segments) && payload.segments.length,
+      "segments: invalid");
+    const body = {
+      title: isString(payload.title, 200) ? payload.title : "",
+      voice_a: isString(payload.voice_a, 120) ? payload.voice_a : "",
+      voice_b: isString(payload.voice_b, 120) ? payload.voice_b : "",
+      gap_ms: Math.max(0, Math.min(3000, Math.trunc(Number(payload.gap_ms) || 300))),
+      segments: payload.segments.slice(0, 60).map((s) => ({
+        speaker: isString(s && s.speaker, 20) ? s.speaker : "A",
+        text: isString(s && s.text, 4000) ? s.text : "",
+        voice_id: isString(s && s.voice_id, 120) ? s.voice_id : "",
+      })),
+    };
+    return sidecarFetch("/api/openworld/audio/synthesize", {
+      method: "POST", body, timeoutMs: 600_000,
+    });
+  });
+  ipcMain.handle("api:openworld:audio-file", async (_e, jobId) => {
+    assert(isString(jobId, 80), "job_id: invalid");
+    const r = await sidecarFetchBytes(
+      `/api/openworld/audio/file/${encodeURIComponent(jobId)}.wav`, 120_000);
+    return new Uint8Array(r.bytes);
+  });
+  ipcMain.handle("api:openworld:decide", async (_e, payload) =>
+    sidecarFetch("/api/openworld/decide", {
+      method: "POST", body: payload || {}, timeoutMs: 120_000,
+    }));
+  ipcMain.handle("api:openworld:turtle", async (_e, payload) =>
+    sidecarFetch("/api/openworld/turtle/ask", {
+      method: "POST", body: payload || {}, timeoutMs: 120_000,
+    }));
   ipcMain.handle("api:multimodal:capabilities", async () =>
     sidecarFetch("/api/multimodal/capabilities"));
   ipcMain.handle("api:multimodal:chat", async (_e, payload) => {
@@ -1958,6 +2068,15 @@ function registerIpc() {
     ] });
     if (r.canceled || !r.filePaths.length) return null;
     return r.filePaths[0];
+  });
+  ipcMain.handle("dialog:pickImages", async () => {
+    assert(!!mainWindow, "no window");
+    const r = await dialog.showOpenDialog(mainWindow, {
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "bmp"] }],
+    });
+    if (r.canceled || !r.filePaths.length) return [];
+    return r.filePaths.slice(0, 6);
   });
   ipcMain.handle("shell:openExternal", async (_e, url) => {
     assert(isString(url, 2048), "url: invalid");
