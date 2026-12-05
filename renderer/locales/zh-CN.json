@@ -2013,7 +2013,8 @@
     "pickStreetFirst": "先在左侧选一张街景",
     "presetBeijing": "北京",
     "presetShanghai": "上海",
-    "presetTokyo": "东京"
+    "presetTokyo": "东京",
+    "plyOnly": "当前环境不支持 WebGL；PLY 已生成，可下载后用外部查看器打开。"
   },
   "soundlab": {
     "title": "声音工坊",

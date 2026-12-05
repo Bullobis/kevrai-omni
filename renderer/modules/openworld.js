@@ -370,8 +370,11 @@ class PointCloudViewer {
 
   loadPly(bytes) {
     const cloud = parseBinaryPly(bytes);
+    if (!this.gl) {
+      return { points: cloud.positions.length / 3, bbox: cloud.bbox, rendered: false };
+    }
     const stats = this.loadPoints(cloud.positions, cloud.colors);
-    return { ...stats, bbox: cloud.bbox };
+    return { ...stats, bbox: cloud.bbox, rendered: true };
   }
 
   render() {
@@ -654,12 +657,14 @@ async function buildWorld() {
       });
       const note = $("#ow-scene-note");
       note.hidden = false;
-      note.textContent = r.warning
-        ? t("openworld.fusionWarning", { msg: r.warning })
-        : t("openworld.plyReady", {
-          views: r.view_count, points: r.points.toLocaleString(),
-          mb: Math.max(0.1, (r.size_bytes || 0) / 1048576).toFixed(1),
-        });
+      note.textContent = stats.rendered === false
+        ? t("openworld.plyOnly")
+        : r.warning
+          ? t("openworld.fusionWarning", { msg: r.warning })
+          : t("openworld.plyReady", {
+            views: r.view_count, points: r.points.toLocaleString(),
+            mb: Math.max(0.1, (r.size_bytes || 0) / 1048576).toFixed(1),
+          });
       $("#ow-download-ply").hidden = !lastSceneId;
     } else {
       const r = await api.openworldDepth({ image_path: selectedImages[0], max_side: 1024 });
@@ -903,6 +908,13 @@ export async function initSoundLab() {
   }
 }
 
+function defaultVoiceIds(voices, lang) {
+  const pref = lang === "zh" ? "zh" : "en";
+  const match = voices.filter((v) => String(v.lang || "").toLowerCase().startsWith(pref));
+  const pool = match.length ? match : voices;
+  return [pool[0]?.id || "", pool[1]?.id || pool[0]?.id || ""];
+}
+
 function renderSoundStatus(s) {
   const brain = s.brain || {};
   const audio = s.audio || {};
@@ -921,7 +933,19 @@ function renderSoundStatus(s) {
       a.add(new Option(v.label || v.id, v.id));
       b.add(new Option(v.label || v.id, v.id));
     }
-    if (voices[1]) b.value = voices[1].id;
+  }
+  if (piperReady && a && b) {
+    const applyVoices = () => {
+      const [va, vb] = defaultVoiceIds(voices, $("#sound-language")?.value || "zh");
+      if (va) a.value = va;
+      if (vb) b.value = vb;
+    };
+    applyVoices();
+    const langSel = $("#sound-language");
+    if (langSel && langSel.dataset.voiceWired !== "1") {
+      langSel.dataset.voiceWired = "1";
+      langSel.addEventListener("change", applyVoices);
+    }
   }
   const synth = $("#sound-synth");
   if (synth) {

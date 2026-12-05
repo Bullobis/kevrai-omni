@@ -62,6 +62,7 @@
   align-items: center; justify-content: center; gap: 6px; text-align: center;
   color: #aab4c8; padding: 24px; pointer-events: none;
 }
+.ow-canvas-empty[hidden] { display: none; }
 .ow-canvas-empty strong { color: #e8edf7; font-size: 16px; }
 .ow-canvas-empty span { font-size: 12px; max-width: 360px; line-height: 1.6; }
 .ow-viewer-tools {
