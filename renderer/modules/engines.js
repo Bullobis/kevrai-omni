@@ -223,9 +223,13 @@ function mountExternalRuntimeCard() {
     statePill.textContent = ok ? t("engines.externalOnline") : t("engines.externalOffline");
     statePill.className = "pill " + (ok ? "ok" : "warn");
     const items = Array.isArray(status.models) ? status.models : [];
+    const raw = String(status.error || status.note || "");
+    const friendly = /ConnectError|Connection refused|Errno 111|timed out|Name or service not known/i.test(raw)
+      ? t("engines.externalUnreachable")
+      : raw;
     detail.textContent = items.length
       ? t("engines.externalModels", { n: items.length, list: items.slice(0, 4).join(" / ") })
-      : (status.error || status.note || "");
+      : friendly;
   }
 
   async function save() {

@@ -348,7 +348,8 @@
     "externalOffline": "未连接",
     "externalModels": "发现 {n} 个模型：{list}",
     "externalSaved": "外部服务配置已保存",
-    "externalSaveFailed": "保存外部服务配置失败"
+    "externalSaveFailed": "保存外部服务配置失败",
+    "externalUnreachable": "外部服务不可达，请确认地址或服务已启动"
   },
   "local": {
     "title": "本地模型",

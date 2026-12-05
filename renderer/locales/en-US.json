@@ -348,7 +348,8 @@
     "externalOffline": "Not connected",
     "externalModels": "Found {n} models: {list}",
     "externalSaved": "External service config saved",
-    "externalSaveFailed": "Could not save external service config"
+    "externalSaveFailed": "Could not save external service config",
+    "externalUnreachable": "External service unreachable — check the URL or start the service"
   },
   "local": {
     "title": "Local Models",

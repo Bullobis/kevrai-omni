@@ -10,8 +10,11 @@ const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 let asrInited = false;
 let pickedFile = null;
 
+// The first label is resolved at render time. At module-import time the i18n
+// dictionary may not be loaded yet, which used to leave a literal
+// "asr.autoDetect" option on a fresh install.
 const LANGUAGES = [
-  ["", t("asr.autoDetect")], ["en", "English"], ["zh", "中文"], ["ja", "日本語"],
+  ["", null], ["en", "English"], ["zh", "中文"], ["ja", "日本語"],
   ["ko", "한국어"], ["fr", "Français"], ["de", "Deutsch"], ["es", "Español"],
   ["ru", "Русский"], ["pt", "Português"], ["it", "Italiano"], ["ar", "العربية"],
   ["hi", "हिन्दी"], ["th", "ไทย"], ["vi", "Tiếng Việt"], ["id", "Indonesia"],
@@ -154,7 +157,7 @@ export async function initAsr() {
   $("#asr-install").addEventListener("click", installEngine);
   const lang = $("#asr-language");
   lang.innerHTML = LANGUAGES.map(
-    ([v, l]) => `<option value="${v}">${l}</option>`
+    ([v, l]) => `<option value="${v}">${l === null ? t("asr.autoDetect") : l}</option>`
   ).join("");
   await refresh();
   await populateModels();
