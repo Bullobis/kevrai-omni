@@ -1951,6 +1951,14 @@ function registerIpc() {
     if (r.canceled || !r.filePaths.length) return null;
     return r.filePaths[0];
   });
+  ipcMain.handle("dialog:pickImage", async () => {
+    assert(!!mainWindow, "no window");
+    const r = await dialog.showOpenDialog(mainWindow, { properties: ["openFile"], filters: [
+      { name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif"] },
+    ] });
+    if (r.canceled || !r.filePaths.length) return null;
+    return r.filePaths[0];
+  });
   ipcMain.handle("shell:openExternal", async (_e, url) => {
     assert(isString(url, 2048), "url: invalid");
     let u;
@@ -2076,10 +2084,16 @@ function registerIpc() {
       role: String((h && h.role) || "user").slice(0, 32),
       content: String((h && h.content) || "").slice(0, 8000),
     }));
-    return sidecarFetch("/api/mnn/chat", { method: "POST", body: {
+    const images = Array.isArray(opts.images)
+      ? opts.images.slice(0, 4).map((p) => String(p || "").slice(0, 4096)).filter(Boolean)
+      : [];
+    // CPU 上的 2B 视觉模型 + 图片编码通常 20–40s，默认 30s 会先断开；
+    // 后端在加载时已把 max_new_tokens 限制到 256，120s 足够覆盖冷启动抖动。
+    return sidecarFetch("/api/mnn/chat", { method: "POST", timeoutMs: 120_000, body: {
       prompt: opts.prompt,
       history: hist,
       max_new_tokens: Number.isInteger(opts.max_new_tokens) ? opts.max_new_tokens : 512,
+      images,
     } });
   });
   ipcMain.handle("kevrai:mnn-download", async (_e, opts) => {

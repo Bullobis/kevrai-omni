@@ -389,6 +389,12 @@ const api = {
     if (opts.history != null && !Array.isArray(opts.history)) {
       throw new Error("opts.history: must be an array");
     }
+    if (opts.images != null) {
+      if (!Array.isArray(opts.images) || opts.images.length > 4) {
+        throw new Error("opts.images: must be an array of at most 4 paths");
+      }
+      for (const p of opts.images) assertString(p, "opts.images[]", 4096);
+    }
     return invoke("kevrai:mnn-chat", opts);
   },
   mnnDownload: (opts) => {
@@ -750,6 +756,7 @@ const api = {
   // ----- Dialogs / paths / errors / shell -----
   pickFolder:   () => invoke("dialog:pickFolder"),
   pickFile:     () => invoke("dialog:pickFile"),
+  pickImage:    () => invoke("dialog:pickImage"),
   // Custom / frameless title bar controls (see main.js window:* handlers).
   platform: process.platform,
   winMinimize:       () => invoke("window:minimize"),

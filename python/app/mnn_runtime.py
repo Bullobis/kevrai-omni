@@ -57,6 +57,33 @@ _LLM: Any = None  # MNN.llm.Llm instance (opaque)
 _LEGACY_TEMPLATE: dict[str, Any] | None = None
 _JINJA_TEMPLATE: str = ""
 
+# Qwen3.5 ships config.json with max_new_tokens=8192. On a 4 GB CPU box that
+# turns a one-line visual question into minutes of reasoning, and the Electron
+# IPC gives up long before MNN finishes. MNN 3.6's set_config() is unreliable
+# for this key, so cap it at load time through a sidecar-owned config copy.
+_MNN_RUNTIME_MAX_NEW_TOKENS = 512
+_MNN_RUNTIME_CONFIG_NAME = ".kevrai-runtime.json"
+
+
+def _effective_config_path(d: Path) -> Path:
+    """Return a config path whose max_new_tokens is bounded for interactive use."""
+    cfg = d / "config.json"
+    try:
+        data = json.loads(cfg.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return cfg
+        current = int(data.get("max_new_tokens") or 0)
+        if 0 < current <= _MNN_RUNTIME_MAX_NEW_TOKENS:
+            return cfg
+        data["max_new_tokens"] = _MNN_RUNTIME_MAX_NEW_TOKENS
+        runtime_cfg = d / _MNN_RUNTIME_CONFIG_NAME
+        runtime_cfg.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        return runtime_cfg
+    except (OSError, ValueError, TypeError):
+        # A read-only/corrupt config must not stop the model from loading; the
+        # engine will report its own error if the file is truly unusable.
+        return cfg
+
 
 class MnnEngineMissing(RuntimeError):
     """Raised when the MNN pip package is not installed."""
@@ -366,7 +393,6 @@ def load_model(model_dir: str | Path, model_name: str = "") -> dict[str, Any]:
         return _get_client().load_model(model_dir, model_name)
     global _LLM, _LEGACY_TEMPLATE, _JINJA_TEMPLATE
     d = Path(model_dir)
-    cfg = d / "config.json"
 
     with _LOCK:
         unload_model_locked()
@@ -375,7 +401,7 @@ def load_model(model_dir: str | Path, model_name: str = "") -> dict[str, Any]:
         t0 = time.monotonic()
         try:
             create = _import_llm()
-            _LLM = create(str(cfg))
+            _LLM = create(str(_effective_config_path(d)))
             _LLM.load()
             _LEGACY_TEMPLATE = _read_legacy_template(d)
             _JINJA_TEMPLATE = _read_jinja_template(d)
@@ -515,41 +541,32 @@ def _require_llm() -> Any:
 
 
 def _build_multimodal_prompt(text: str, images: list[str] | None = None,
-                             audios: list[str] | None = None) -> str | dict[str, Any]:
-    """构建 pymnn 多模态 prompt；无媒体时返回纯文本 str。"""
+                             audios: list[str] | None = None) -> str:
+    """Build an MNN multimodal prompt.
+
+    MNN's tokenizer wires media into the sequence through the literal
+    ``<img>path</img>`` / ``<audio>path</audio>`` tags. Passing a dict with
+    ``images=[...]`` plus an ``image_N`` placeholder is supported by newer
+    bindings, but Qwen3-VL on MNN 3.6.1 segfaults on that path. The CLI form
+    with the actual file path is stable across exported vision models, so use
+    it consistently and let MNN load the files itself.
+    """
     images = images or []
     audios = audios or []
     if not images and not audios:
-        return text
-    prompt: dict[str, Any] = {"text": str(text or "")}
-    if images:
-        loaded: list[dict[str, Any]] = []
-        for p in images:
-            p = str(p or "").strip()
-            if not p or not os.path.exists(p):
-                raise ValueError(f"图片不存在: {p}")
-            try:
-                import numpy as np
-                from PIL import Image
-                im = Image.open(p).convert("RGB")
-                arr = np.asarray(im, dtype=np.uint8)  # HxWx3
-                loaded.append({"data": arr, "width": arr.shape[1], "height": arr.shape[0]})
-            except ImportError:
-                # 无 numpy/PIL 时交给 pymnn 按路径加载
-                loaded.append({"file_path": p})
-            except Exception as e:  # noqa: BLE001
-                raise ValueError(f"读取图片失败 {p}: {e}") from e
-        prompt["images"] = loaded
-    if audios:
-        paths = []
-        for a in audios:
-            a = str(a or "").strip()
-            if not a or not os.path.exists(a):
-                raise ValueError(f"音频不存在: {a}")
-            paths.append({"file_path": a})
-        prompt["audios"] = paths
-    return prompt
-
+        return str(text or "")
+    parts: list[str] = []
+    for p in images:
+        p = str(p or "").strip()
+        if not p or not os.path.exists(p):
+            raise ValueError(f"图片不存在: {p}")
+        parts.append(f"<img>{p}</img>")
+    for a in audios:
+        a = str(a or "").strip()
+        if not a or not os.path.exists(a):
+            raise ValueError(f"音频不存在: {a}")
+        parts.append(f"<audio>{a}</audio>")
+    return "".join(parts) + str(text or "")
 
 def chat_multimodal(prompt: str, history: list[dict[str, str]] | None = None,
                     max_new_tokens: int = 512,
@@ -606,7 +623,7 @@ def chat_multimodal(prompt: str, history: list[dict[str, str]] | None = None,
             "elapsed_s": round(elapsed, 2),
             "chars": len(text),
             "speed_cps": round(len(text) / elapsed, 1) if elapsed > 0 else 0.0,
-            "multimodal": isinstance(m_prompt, dict),
+            "multimodal": bool(images or audios),
         }
 
 

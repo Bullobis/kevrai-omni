@@ -256,6 +256,15 @@ def test_chat_multimodal_success_clears_stale_error(isolated_mnn):
     assert mnn_runtime._STATE["error"] == ""
 
 
+def test_build_multimodal_prompt_uses_path_placeholders(tmp_path):
+    from PIL import Image
+
+    img = tmp_path / "vision.png"
+    Image.new("RGB", (7, 5), "white").save(img)
+    out = mnn_runtime._build_multimodal_prompt("描述图片", [str(img)])
+    assert out == f"<img>{img}</img>描述图片"
+
+
 def test_stream_generate_error_is_recorded(isolated_mnn):
     fake = _FakeLlm(generate_raises=RuntimeError("c++ boom"))
     isolated_mnn.setattr(mnn_runtime, "_LLM", fake)
@@ -401,3 +410,21 @@ def test_jinja_template_renders_real_multi_turn(monkeypatch):
         {"role": "assistant", "content": "hello"},
     ])
     assert out == "user:hi\nassistant:hello\nuser:what?\nassistant:\n"
+
+
+def test_effective_config_caps_oversized_max_new_tokens(tmp_path):
+    import json as _json
+    (tmp_path / "config.json").write_text(_json.dumps({
+        "max_new_tokens": 8192, "llm_model": "llm.mnn", "backend_type": "cpu",
+    }), encoding="utf-8")
+    path = mnn_runtime._effective_config_path(tmp_path)
+    assert path.name == mnn_runtime._MNN_RUNTIME_CONFIG_NAME
+    assert _json.loads(path.read_text(encoding="utf-8"))["max_new_tokens"] == 512
+
+
+def test_effective_config_keeps_small_limit(tmp_path):
+    import json as _json
+    (tmp_path / "config.json").write_text(
+        _json.dumps({"max_new_tokens": 128}), encoding="utf-8")
+    path = mnn_runtime._effective_config_path(tmp_path)
+    assert path == tmp_path / "config.json"

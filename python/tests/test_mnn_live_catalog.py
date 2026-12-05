@@ -88,7 +88,7 @@ def test_modelscope_rows_includes_ms_only_chat_and_filters_specialists():
     }
     assert rows["Qwen3.5-0.8B-MNN"]["repo"] == "taobao-mnn/Qwen3.5-0.8B-MNN"
     assert rows["Qwen3.5-0.8B-MNN"]["size_gb"] == 0.55
-    assert rows["Qwen3.5-0.8B-MNN"]["category"] == "llm"
+    assert rows["Qwen3.5-0.8B-MNN"]["category"] == "vision"
     assert rows["Qwen3-VL-2B-Instruct-MNN"]["category"] == "vision"
     assert rows["Qwen3-VL-2B-Instruct-MNN"]["modality"]["understand"] == ["image"]
     assert rows["LFM3-Audio-2B-MNN"]["category"] == "multimodal"
@@ -185,3 +185,11 @@ def test_validate_model_dir_rejects_missing_declared_file_or_hf_repo(tmp_path):
     (hf / "model.safetensors").write_bytes(b"x")
     with pytest.raises(ValueError, match="缺少 llm_config.json"):
         mr.validate_model_dir(hf)
+
+
+def test_static_qwen35_entries_are_vision_models():
+    rows = {r["id"]: r for r in mc.MARKET}
+    for mid in ("qwen3.5-9b-mnn", "qwen3.5-4b-mnn"):
+        assert rows[mid]["category"] == "vision"
+        assert mc.MODALITY[mid]["multimodal"] is True
+        assert mc.MODALITY[mid]["understand"] == ["image"]

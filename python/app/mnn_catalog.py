@@ -110,8 +110,8 @@ MARKET: list[dict[str, Any]] = [
         "name": "Qwen3.5 9B (MNN int4)",
         "size_gb": 7.3,
         "quant": "int4",
-        "category": "llm",
-        "description": "Qwen3.5 9B 官方 MNN 预转换：小钢炮能力接近上代 27B。",
+        "category": "vision",
+        "description": "Qwen3.5 9B 官方 MNN 预转换：小钢炮能力接近上代 27B，自带 visual.mnn 可看图。",
         "hardware": {"vram_gb": 3, "min_vram_gb": 0, "ram_gb": 10, "disk_gb": 8,
                      "notes": "建议 10GB 内存"},
     },
@@ -121,8 +121,8 @@ MARKET: list[dict[str, Any]] = [
         "name": "Qwen3.5 4B (MNN int4)",
         "size_gb": 2.9,
         "quant": "int4",
-        "category": "llm",
-        "description": "Qwen3.5 4B 官方 MNN 预转换：轻薄本/迷你主机友好。",
+        "category": "vision",
+        "description": "Qwen3.5 4B 官方 MNN 预转换：轻薄本/迷你主机友好，自带 visual.mnn 可看图。",
         "hardware": {"vram_gb": 2, "min_vram_gb": 0, "ram_gb": 6, "disk_gb": 3,
                      "notes": "4GB 内存可跑"},
     },
@@ -234,8 +234,8 @@ MARKET: list[dict[str, Any]] = [
 MODALITY: dict[str, dict] = {
     'qwen3.6-27b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧文本模型'},
     'qwen3.6-35b-a3b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧文本模型'},
-    'qwen3.5-9b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧文本模型'},
-    'qwen3.5-4b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧文本模型'},
+    'qwen3.5-9b-mnn': {'multimodal': True, 'understand': ['image'], 'generate': ['text'], 'notes': '端侧视觉模型'},
+    'qwen3.5-4b-mnn': {'multimodal': True, 'understand': ['image'], 'generate': ['text'], 'notes': '端侧视觉模型'},
     'gemma-4-e4b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧文本模型'},
     'gemma-4-26b-a4b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧文本模型'},
     'gemma-4-31b-mnn': {'multimodal': False, 'understand': [], 'generate': ['text'], 'notes': '端侧文本模型'},
@@ -303,7 +303,10 @@ def _live_rows(data: Any) -> list[dict[str, Any]]:
         pipeline = m.get("pipeline_tag")
         if pipeline not in ("text-generation", "image-text-to-text", "any-to-any"):
             continue
-        if pipeline == "image-text-to-text":
+        # Qwen3.5 ships visual.mnn for every size even though ModelScope/HF
+        # reports the repo as text-generation; classify it as vision so the
+        # market filter matches what the downloaded files can actually do.
+        if short.startswith("qwen3.5-") or pipeline == "image-text-to-text":
             category, mods = "vision", ["image"]
         elif pipeline == "any-to-any":
             category, mods = "multimodal", ["image", "audio"]
@@ -346,7 +349,7 @@ def _modelscope_rows(models: Any) -> list[dict[str, Any]]:
             continue
         if any(marker in low for marker in _MS_NON_CHAT_MARKERS):
             continue
-        if "image-text-to-text" in tasks or any(
+        if low.startswith("qwen3.5-") or "image-text-to-text" in tasks or any(
                 x in low for x in ("-vl-", "vision", "-vlm-", "internvl", "deepseek-vl",
                                     "smolvlm", "fastvlm", "minicpm-v", "gui-owl", "glm-ocr")):
             category, mods = "vision", ["image"]

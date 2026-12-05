@@ -808,6 +808,57 @@ html[data-theme="light"] ::selection { color: #fff; }
 .mnn-state-card.ok { border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
 .mnn-state-card.warn { border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
 
+/* MNN 子页：市场 / 已下载 / 格式转换 */
+.mnn-subtabs {
+  display: flex; gap: 2px; align-items: stretch;
+  border-bottom: 1px solid var(--bord);
+  margin: 4px 0 10px; overflow-x: auto;
+}
+.mnn-subtab {
+  background: transparent; border: 0; border-bottom: 2px solid transparent;
+  border-radius: 0; padding: 8px 12px; color: var(--mut);
+  font-size: var(--fs-sm); white-space: nowrap;
+}
+.mnn-subtab:hover { background: var(--card); color: var(--fg); border-color: transparent; }
+.mnn-subtab.active { color: var(--fg); border-bottom-color: var(--acc); background: transparent; }
+.mnn-tab-count {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px; margin-left: 4px;
+  border-radius: 999px; background: var(--stack-3);
+  color: var(--mut); font-size: 10px; line-height: 1;
+}
+.mnn-view[hidden] { display: none; }
+
+/* MNN 市场：与主模型市场一致的响应式卡片网格 */
+.mnn-market-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px; align-items: stretch;
+}
+.mnn-market-grid .mnn-card {
+  display: flex; flex-direction: column; align-items: stretch;
+  gap: 0; padding: 14px 16px; min-height: 190px;
+}
+.mnn-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.mnn-card-head .pill { flex: 0 0 auto; }
+.mnn-card .name { font-size: var(--fs-sm); line-height: 1.4; min-width: 0; }
+.mnn-card-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.mnn-card-desc {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden; min-height: 3.6em; margin-top: 8px;
+}
+.mnn-card-foot {
+  margin-top: auto; padding-top: 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border-top: 1px solid var(--bord);
+}
+.mnn-card-repo {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 65%;
+}
+.mnn-card .mnn-row-dl { width: 100%; }
+@media (max-width: 640px) {
+  .mnn-market-grid { grid-template-columns: 1fr; }
+}
+
 /* MNN 对话窗 */
 .mnn-chat-card {
   background: var(--card); border: 1px solid var(--bord);
@@ -839,6 +890,18 @@ html[data-theme="light"] .mnn-msg.user { color: #fff; }
   border-bottom-left-radius: 4px;
 }
 .mnn-chat-input-row { display: flex; gap: 8px; margin-top: 8px; }
+.mnn-chat-input-row #mnn-chat-image { flex: 0 0 auto; white-space: nowrap; }
+.mnn-chat-input-row #mnn-chat-image.active { color: var(--acc); border-color: var(--acc); }
+.mnn-chat-attach {
+  display: flex; align-items: center; gap: 8px; margin-top: 8px;
+  padding: 4px 8px; border-radius: var(--radius-sm);
+  background: var(--stack-2); color: var(--mut); font-size: var(--fs-xs);
+}
+.mnn-chat-attach[hidden] { display: none; }
+.mnn-chat-attach-name {
+  min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mnn-chat-attach #mnn-chat-attach-clear { padding: 0 6px; line-height: 1.6; }
 .mnn-chat-input-row input {
   flex: 1; padding: 8px 12px; border-radius: var(--radius-sm);
   border: 1px solid var(--bord); background: var(--bg-1); color: var(--fg);

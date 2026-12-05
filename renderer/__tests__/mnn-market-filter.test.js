@@ -28,14 +28,20 @@ const models = [
   { id: "m5", repo: "taobao-mnn/Qwen3.6-35B-A3B-MNN", name: "Qwen3.6 35B A3B", description: "large chat", category: "llm", size_gb: 20.5, live: true },
 ];
 
+let chatPayload = null;
 globalThis.window.kevrai = {
-  mnnStatus: async () => ({}),
+  mnnStatus: async () => ({ loaded: true, model_name: "Qwen3.5-2B-MNN" }),
   mnnLocal: async () => ({ models: [] }),
   mnnModels: async () => ({ models }),
   mnnDownloadStatus: async () => ({ active: false, status: "idle" }),
   convertCapabilities: async () => ({}),
   convertTasks: async () => ({ tasks: [], active: null }),
   mnnDownloadCancel: async () => ({}),
+  pickImage: async () => "/tmp/vision-42.png",
+  mnnChat: async (opts) => {
+    chatPayload = opts;
+    return { body: { text: "ok", elapsed_s: 1, speed_cps: 1 } };
+  },
 };
 
 const { renderMnnPage } = await import("../modules/mnn.js");
@@ -101,4 +107,46 @@ test("MNN market sorts by size and keeps filters across re-render", async () => 
   await renderMnnPage(root); // 模拟下载刷新 / 切页重渲染
   assert.equal(document.getElementById("mnn-market-category").value, "llm");
   assert.equal(rows().length, 3);
+});
+
+test("MNN page opens on market grid and switches to local/convert without scrolling", async () => {
+  const root = document.getElementById("mnn-root");
+  await renderMnnPage(root);
+  assert.ok(document.getElementById("mnn-market").classList.contains("mnn-market-grid"));
+  assert.equal(document.getElementById("mnn-tab-market").getAttribute("aria-selected"), "true");
+  assert.equal(document.getElementById("mnn-view-market").hidden, false);
+  assert.equal(document.getElementById("mnn-view-local").hidden, true);
+  assert.equal(document.getElementById("mnn-view-convert").hidden, true);
+
+  document.getElementById("mnn-tab-local").click();
+  assert.equal(document.getElementById("mnn-view-market").hidden, true);
+  assert.equal(document.getElementById("mnn-view-local").hidden, false);
+
+  document.getElementById("mnn-tab-convert").click();
+  assert.equal(document.getElementById("mnn-view-local").hidden, true);
+  assert.equal(document.getElementById("mnn-view-convert").hidden, false);
+  assert.equal(document.getElementById("mnn-tab-convert").getAttribute("aria-selected"), "true");
+
+  document.getElementById("mnn-tab-market").click();
+  assert.equal(document.getElementById("mnn-view-market").hidden, false);
+});
+
+
+test("MNN chat attaches a picked image and sends its path", async () => {
+  const root = document.getElementById("mnn-root");
+  await renderMnnPage(root);
+  const btn = document.getElementById("mnn-chat-image");
+  assert.ok(btn, "image button must exist when a model is loaded");
+  btn.click();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(document.getElementById("mnn-chat-attach").hidden, false);
+  assert.equal(document.getElementById("mnn-chat-attach-name").textContent, "vision-42.png");
+
+  const input = document.getElementById("mnn-chat-input");
+  input.value = "图里是什么？";
+  document.getElementById("mnn-chat-send").click();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(chatPayload.images, ["/tmp/vision-42.png"]);
+  assert.equal(chatPayload.prompt, "图里是什么？");
+  assert.equal(document.getElementById("mnn-chat-attach").hidden, true);
 });

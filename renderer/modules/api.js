@@ -157,6 +157,7 @@ export const api = {
   showErrorDialog: wrap("showErrorDialog", (opts) => k().showErrorDialog(opts)),
   pickFolder:    wrap("pickFolder",    () => k().pickFolder()),
   pickFile:      wrap("pickFile",      () => k().pickFile()),
+  pickImage:     wrap("pickImage",     () => k().pickImage()),
   openExternal:  wrap("openExternal",  (url) => k().openExternal(url)),
   checkUpdates:  wrap("checkUpdates",  () => k().checkUpdates()),
   downloadUpdate: wrap("downloadUpdate", () => k().downloadUpdate()),

@@ -2351,6 +2351,7 @@ class MnnChatReq(BaseModel):
     prompt: str = Field(min_length=1, max_length=32_000)
     history: list[dict[str, str]] = Field(default_factory=list)
     max_new_tokens: int = 512
+    images: list[str] = Field(default_factory=list, max_length=4)
 
 
 @app.get("/api/mnn/models")
@@ -2503,9 +2504,15 @@ async def mnn_chat(req: MnnChatReq) -> dict[str, Any]:
     if not (1 <= req.max_new_tokens <= 4096):
         raise HTTPException(status_code=400, detail="max_new_tokens must be 1..4096")
     try:
-        res = await asyncio.to_thread(
-            mnn_runtime.chat, req.prompt, req.history, req.max_new_tokens
-        )
+        if req.images:
+            res = await asyncio.to_thread(
+                mnn_runtime.chat_multimodal, req.prompt, req.history,
+                req.max_new_tokens, req.images,
+            )
+        else:
+            res = await asyncio.to_thread(
+                mnn_runtime.chat, req.prompt, req.history, req.max_new_tokens
+            )
         return {"ok": True, **res}
     except mnn_runtime.MnnEngineMissing as e:
         raise HTTPException(status_code=409, detail=str(e)) from e

@@ -16,6 +16,7 @@ function esc(s) {
 let _pollTimer = null;
 let _lastDoneKey = "";
 let _chatHistory = [];
+let _chatImage = "";
 let _lastCvtSrc = "";
 let _lastCvtArch = "";
 // R4 — 记住最近一次 renderMnnPage 的 root，视图切回时无需重新 render 即可
@@ -25,6 +26,39 @@ let _lastRoot = null;
 // 市场筛选状态跨刷新/切页保留；184 条目录靠搜索 + 类型/体积筛选才可用。
 const _marketFilter = { q: "", category: "all", size: "all", sort: "recommended" };
 let _marketModels = [];
+let _mnnTab = "market";
+
+const MNN_TABS = ["market", "local", "convert"];
+
+function _setMnnTab(root, tab) {
+  const next = MNN_TABS.includes(tab) ? tab : "market";
+  _mnnTab = next;
+  root.querySelectorAll("[data-mnn-tab]").forEach((b) => {
+    const on = b.dataset.mnnTab === next;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+    b.tabIndex = on ? 0 : -1;
+  });
+  root.querySelectorAll(".mnn-view").forEach((v) => {
+    v.hidden = v.id !== `mnn-view-${next}`;
+  });
+}
+
+function _wireMnnTabs(root) {
+  const tabs = [...root.querySelectorAll("[data-mnn-tab]")];
+  tabs.forEach((b, i) => {
+    b.addEventListener("click", () => _setMnnTab(root, b.dataset.mnnTab));
+    b.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const delta = e.key === "ArrowRight" ? 1 : -1;
+      const target = tabs[(i + delta + tabs.length) % tabs.length];
+      _setMnnTab(root, target.dataset.mnnTab);
+      target.focus();
+    });
+  });
+  _setMnnTab(root, _mnnTab);
+}
 
 export async function renderMnnPage(root) {
   _lastRoot = root;
@@ -50,37 +84,50 @@ export async function renderMnnPage(root) {
       <div id="mnn-dl-info" class="mut tiny"></div>
     </div>
     <div id="mnn-chat-card" class="mnn-chat-card" hidden></div>
-    <h3 class="section">${t("mnn.downloadedTitle")}</h3>
-    <div id="mnn-local" class="list"></div>
-    <h3 class="section">${t("mnn.convertTitle")}</h3>
-    <div id="mnn-convert" class="mnn-convert-card"></div>
-    <h3 class="section">${t("mnn.marketTitle")}</h3>
-    <div class="mnn-market-toolbar">
-      <input id="mnn-market-search" type="search" autocomplete="off"
-             placeholder="${t("mnn.searchPlaceholder")}" aria-label="${t("mnn.searchPlaceholder")}">
-      <select id="mnn-market-category" aria-label="${t("mnn.filterCategory")}">
-        <option value="all">${t("mnn.filterAll")}</option>
-        <option value="llm">${t("mnn.catLlm")}</option>
-        <option value="vision">${t("mnn.catVision")}</option>
-        <option value="multimodal">${t("mnn.catMultimodal")}</option>
-      </select>
-      <select id="mnn-market-size" aria-label="${t("mnn.filterSize")}">
-        <option value="all">${t("mnn.filterAll")}</option>
-        <option value="small">${t("mnn.sizeSmall")}</option>
-        <option value="medium">${t("mnn.sizeMedium")}</option>
-        <option value="large">${t("mnn.sizeLarge")}</option>
-      </select>
-      <select id="mnn-market-sort" aria-label="${t("mnn.sort")}">
-        <option value="recommended">${t("mnn.sortRecommended")}</option>
-        <option value="size-asc">${t("mnn.sortSizeAsc")}</option>
-        <option value="size-desc">${t("mnn.sortSizeDesc")}</option>
-        <option value="name">${t("mnn.sortName")}</option>
-      </select>
-      <span id="mnn-market-count" class="mut tiny mnn-market-count" role="status" aria-live="polite"></span>
-      <button class="ghost small" id="mnn-market-clear" disabled>${t("mnn.clearFilters")}</button>
+    <div class="mnn-subtabs" role="tablist" aria-label="${t("mnn.title")}">
+      <button class="mnn-subtab" id="mnn-tab-market" data-mnn-tab="market"
+              role="tab" aria-controls="mnn-view-market" aria-selected="true">${t("mnn.tabMarket")}</button>
+      <button class="mnn-subtab" id="mnn-tab-local" data-mnn-tab="local"
+              role="tab" aria-controls="mnn-view-local" aria-selected="false">${t("mnn.tabLocal")}
+        <span id="mnn-tab-local-count" class="mnn-tab-count" hidden></span></button>
+      <button class="mnn-subtab" id="mnn-tab-convert" data-mnn-tab="convert"
+              role="tab" aria-controls="mnn-view-convert" aria-selected="false">${t("mnn.tabConvert")}</button>
     </div>
-    <div id="mnn-market" class="list"></div>
+    <section id="mnn-view-market" class="mnn-view" role="tabpanel" aria-labelledby="mnn-tab-market">
+      <div class="mnn-market-toolbar">
+        <input id="mnn-market-search" type="search" autocomplete="off"
+               placeholder="${t("mnn.searchPlaceholder")}" aria-label="${t("mnn.searchPlaceholder")}">
+        <select id="mnn-market-category" aria-label="${t("mnn.filterCategory")}">
+          <option value="all">${t("mnn.filterAll")}</option>
+          <option value="llm">${t("mnn.catLlm")}</option>
+          <option value="vision">${t("mnn.catVision")}</option>
+          <option value="multimodal">${t("mnn.catMultimodal")}</option>
+        </select>
+        <select id="mnn-market-size" aria-label="${t("mnn.filterSize")}">
+          <option value="all">${t("mnn.filterAll")}</option>
+          <option value="small">${t("mnn.sizeSmall")}</option>
+          <option value="medium">${t("mnn.sizeMedium")}</option>
+          <option value="large">${t("mnn.sizeLarge")}</option>
+        </select>
+        <select id="mnn-market-sort" aria-label="${t("mnn.sort")}">
+          <option value="recommended">${t("mnn.sortRecommended")}</option>
+          <option value="size-asc">${t("mnn.sortSizeAsc")}</option>
+          <option value="size-desc">${t("mnn.sortSizeDesc")}</option>
+          <option value="name">${t("mnn.sortName")}</option>
+        </select>
+        <span id="mnn-market-count" class="mut tiny mnn-market-count" role="status" aria-live="polite"></span>
+        <button class="ghost small" id="mnn-market-clear" disabled>${t("mnn.clearFilters")}</button>
+      </div>
+      <div id="mnn-market" class="mnn-market-grid"></div>
+    </section>
+    <section id="mnn-view-local" class="mnn-view" role="tabpanel" aria-labelledby="mnn-tab-local" hidden>
+      <div id="mnn-local" class="list"></div>
+    </section>
+    <section id="mnn-view-convert" class="mnn-view" role="tabpanel" aria-labelledby="mnn-tab-convert" hidden>
+      <div id="mnn-convert" class="mnn-convert-card"></div>
+    </section>
   `;
+  _wireMnnTabs(root);
 
   $("#mnn-refresh", root).addEventListener("click", () => refreshAll(root));
   const searchEl = $("#mnn-market-search", root);
@@ -224,6 +271,7 @@ function _renderEngineStateInner(root, el, st) {
     try {
       await api.mnnUnload();
       _chatHistory = [];
+      _chatImage = "";
       toast(t("mnn.unloadedModel"), { kind: "ok" });
       await refreshAll(root);
     } catch (_) {}
@@ -253,6 +301,7 @@ function renderChatCard(root, st) {
   if (card.dataset.mnnBuilt === "1" && card.dataset.mnnModel === modelKey) {
     return;
   }
+  if (card.dataset.mnnModel !== modelKey) _chatImage = "";
   card.dataset.mnnBuilt = "1";
   card.dataset.mnnModel = modelKey;
   card.innerHTML = `
@@ -261,7 +310,13 @@ function renderChatCard(root, st) {
       <span class="mut tiny" id="mnn-chat-stat"></span>
     </div>
     <div class="mnn-chat-log" id="mnn-chat-log"></div>
+    <div class="mnn-chat-attach" id="mnn-chat-attach" hidden>
+      <span class="mnn-chat-attach-name" id="mnn-chat-attach-name"></span>
+      <button class="ghost small" id="mnn-chat-attach-clear" type="button"
+              aria-label="${t("mnn.removeImage")}">×</button>
+    </div>
     <div class="mnn-chat-input-row">
+      <button class="ghost small" id="mnn-chat-image" type="button">${t("mnn.addImage")}</button>
       <input id="mnn-chat-input" type="text" maxlength="4000"
              placeholder="${t("mnn.chatPlaceholder")}" autocomplete="off" />
       <button class="primary" id="mnn-chat-send">${t("mnn.send")}</button>
@@ -273,21 +328,46 @@ function renderChatCard(root, st) {
     log.innerHTML = `<div class="mut tiny" style="padding:8px 2px">${t("mnn.tryHint")}</div>`;
   }
   const input = $("#mnn-chat-input", card);
+  const attach = $("#mnn-chat-attach", card);
+  const attachName = $("#mnn-chat-attach-name", card);
+  const imageBtn = $("#mnn-chat-image", card);
+  const imageLabel = () => String(_chatImage || "").split(/[\\/]/).pop() || _chatImage;
+  const setImage = (p) => {
+    _chatImage = p || "";
+    if (attach) attach.hidden = !_chatImage;
+    if (attachName) attachName.textContent = _chatImage ? imageLabel() : "";
+    if (imageBtn) imageBtn.classList.toggle("active", !!_chatImage);
+  };
+  imageBtn?.addEventListener("click", async () => {
+    try {
+      const p = await api.pickImage();
+      if (p) setImage(p);
+    } catch (_) { /* toast shown by api wrapper */ }
+  });
+  $("#mnn-chat-attach-clear", card)?.addEventListener("click", () => setImage(""));
   const send = async () => {
     const text = (input.value || "").trim();
-    if (!text) return;
+    if (!text && !_chatImage) return;
+    const hasImage = !!_chatImage;
+    const prompt = text || t("mnn.imagePrompt");
     input.value = "";
     input.disabled = true;
-    appendChatMsg(log, "user", text);
+    appendChatMsg(log, "user", hasImage ? `${prompt}\n🖼 ${imageLabel()}` : prompt);
     const thinking = appendChatMsg(log, "assistant", t("mnn.thinking"));
     try {
-      const r = await api.mnnChat({ prompt: text, history: _chatHistory.slice(-20), max_new_tokens: 512 });
+      const r = await api.mnnChat({
+        prompt,
+        history: _chatHistory.slice(-20),
+        max_new_tokens: 512,
+        ...(hasImage ? { images: [_chatImage] } : {}),
+      });
       const b = r?.body || r || {};
       thinking.textContent = b.text || t("mnn.emptyReply");
       const stat = $("#mnn-chat-stat", card);
       if (stat) stat.textContent = t("mnn.rate", { s: b.elapsed_s || "?", cps: b.speed_cps || "?" });
-      _chatHistory.push({ role: "user", content: text });
+      _chatHistory.push({ role: "user", content: hasImage ? `${prompt} [图片：${imageLabel()}]` : prompt });
       _chatHistory.push({ role: "assistant", content: b.text || "" });
+      setImage("");
       // 下载轮询只刷新下载状态，不会刷新引擎卡片里的对话计数。这里主动
       // 重渲染一次；renderChatCard 对同一模型已做“只建一次”保护，不会
       // 抹掉刚显示的对话。失败也不能把已经成功的回复改成报错。
@@ -326,10 +406,17 @@ async function renderLocal(root) {
     const r = await api.mnnLocal();
     data = r?.body || r || {};
   } catch (e) {
+    const countEl = $("#mnn-tab-local-count", root);
+    if (countEl) countEl.hidden = true;
     el.innerHTML = `<p class="hint">${t("mnn.readFailed", { err: esc(e?.message || e) })}</p>`;
     return;
   }
   const models = data.models || [];
+  const countEl = $("#mnn-tab-local-count", root);
+  if (countEl) {
+    countEl.textContent = String(models.length);
+    countEl.hidden = !models.length;
+  }
   if (!models.length) {
     el.innerHTML = `<p class="hint">${t("mnn.noDownloaded")}</p>`;
     return;
@@ -653,24 +740,27 @@ function _marketRowHtml(m) {
   const sizeGb = Number(m.size_gb) || 0;
   const ram = Number((m.hardware || {}).ram_gb) || 0;
   const sizeText = sizeGb > 0 ? t("mnn.approxGb", { gb: esc(m.size_gb) }) : t("mnn.sizeAtDownload");
-  const ramText = ram > 0 ? t("mnn.suggestRam", { ram }) : t("mnn.ramAtDownload");
+  const ramText = ram > 0 ? t("mnn.suggestRam", { ram }) : "";
   return `
-    <div class="row">
-      <div class="grow">
-        <div class="name">${esc(m.name)}
-          ${m.trending ? '<span class="pill warn">🔥</span>' : ""}
-          <span class="pill">${esc(m.quant || "MNN")}</span>
-          ${m.live ? `<span class="pill">${t("mnn.liveBadge")}</span>` : ""}
-        </div>
-        <div class="sub">${esc(m.description || "")}</div>
-        <div class="sub mut">${esc(m.repo)} · ${sizeText} · ${ramText}</div>
-        <div class="mnn-row-dl" data-mnn-row="${esc(m.dest_id || m.id)}" hidden>
-          <div class="hw-score-bar"><div class="hw-score-fill" data-mnn-row-fill style="width:0%"></div></div>
-          <div class="mut tiny" data-mnn-row-info></div>
-        </div>
-      </div>
-      <div class="hw-rec-side">
+    <div class="row mnn-card">
+      <div class="mnn-card-head">
+        <div class="name">${esc(m.name)}</div>
         <span class="pill">${esc(_categoryLabel(m.category))}</span>
+      </div>
+      <div class="mnn-card-badges">
+        ${m.trending ? '<span class="pill warn">🔥</span>' : ""}
+        <span class="pill">${esc(m.quant || "MNN")}</span>
+        ${m.live ? `<span class="pill">${t("mnn.liveBadge")}</span>` : ""}
+        <span class="pill">${sizeText}</span>
+        ${ramText ? `<span class="pill">${ramText}</span>` : ""}
+      </div>
+      <div class="sub mnn-card-desc">${esc(m.description || "")}</div>
+      <div class="mnn-row-dl" data-mnn-row="${esc(m.dest_id || m.id)}" hidden>
+        <div class="hw-score-bar"><div class="hw-score-fill" data-mnn-row-fill style="width:0%"></div></div>
+        <div class="mut tiny" data-mnn-row-info></div>
+      </div>
+      <div class="mnn-card-foot">
+        <span class="mnn-card-repo mut tiny" title="${esc(m.repo)}">${esc(m.repo)}</span>
         <button class="primary small" data-action="mnn-download" data-id="${esc(m.id)}">${t("mnn.download")}</button>
       </div>
     </div>`;
