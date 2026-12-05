@@ -789,6 +789,7 @@ const api = {
   pickFile:     () => invoke("dialog:pickFile"),
   pickImage:    () => invoke("dialog:pickImage"),
   pickImages:   () => invoke("dialog:pickImages"),
+  saveBytes:    (opts) => invoke("dialog:saveBytes", opts),
   // Custom / frameless title bar controls (see main.js window:* handlers).
   platform: process.platform,
   winMinimize:       () => invoke("window:minimize"),

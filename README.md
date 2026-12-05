@@ -22,7 +22,7 @@ Kevrai Omni 是一个 **Electron + 原生 HTML/CSS/JS** 的桌面应用，搭配
 - **LTX-2.5 视频生成**：文生视频 / 图生视频，质量预设、宽高 / 帧数 / FPS / 步数 / CFG / 种子可调，MP4 / GIF 输出，任务进度与结果画廊。
 - **ComfyUI 图像生成**：接入本地 ComfyUI，支持文生图 / 图生图，含流式 WebSocket（逐帧采样进度）、模板预设与历史画廊。
 - **3D 生成**：Hunyuan3D / TRELLIS / TripoSR / Direct3D-S2 / TripoSG / PartCrafter 等引擎，支持图像 / 文本生成 3D 模型，导出 PLY / GLB。
-- **开源平替实验室**：Panoramax 开放街景、DA3 单图/1–6 图融合点云与 PLY 导出、播客/听力音频工坊、BFS 贪吃蛇与海龟汤主持；世界模型雷达只列真实仓库、许可证与显存门槛。
+- **开源平替实验室**：Panoramax 开放街景（实时拉取、不预置图片、选中后可下载）、DA3 单图/1–6 图融合点云与 PLY 导出、播客/听力音频工坊、BFS 贪吃蛇与海龟汤主持；世界模型雷达只列真实仓库、许可证与显存门槛。
 - **音乐生成**：ComfyUI-FL-MiniMaxMusic3，支持文本生成音乐，多模板与参数预设。
 - **TTS 语音合成**：Piper / Kokoro / Fish-Speech / F5-TTS / CosyVoice / Spark-TTS / Chatterbox / IndexTTS / GPT-SoVITS / Ming-3.0（MNN），以及 MOSS-TTS / dots.tts / VoxCPM2 / Qwen3-TTS / Orpheus 专用适配器；支持声音克隆、语气控制。
 - **音源分离**：Demucs 人声 / 伴奏分离。

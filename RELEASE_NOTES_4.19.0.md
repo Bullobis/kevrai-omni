@@ -44,7 +44,7 @@ Kevrai 的选择不是复刻一个更差的闭源视频模型，而是做**免�
 - `GET /api/openworld/street/search` 调 Panoramax 联邦搜索；
 - `GET /api/openworld/street/image` 只代理本次搜索结果里出现过的精确 URL，HTTPS、图片类型、12MB 上限，防止任意 URL 代理/SSRF；
 - 360° 图走等距柱状全景查看器，平面图按原图显示；
-- 巴黎、北京、上海、东京、New York 预设，支持浏览器定位。
+- 不内置任何街景图片：输入经纬度或定位后实时搜索 Panoramax，选中哪张才可下载原图，默认不缓存。
 
 ### 4. 声音工坊
 

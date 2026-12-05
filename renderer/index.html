@@ -1166,20 +1166,13 @@
         <div class="ow-view" data-ow-view="street" hidden>
           <div class="ow-card">
             <div class="ow-row ow-street-search">
-              <label class="ow-field"><span data-i18n="openworld.lat">纬度</span><input id="ow-street-lat" type="number" step="0.0001" value="48.8566" /></label>
-              <label class="ow-field"><span data-i18n="openworld.lon">经度</span><input id="ow-street-lon" type="number" step="0.0001" value="2.3522" /></label>
+              <label class="ow-field"><span data-i18n="openworld.lat">纬度</span><input id="ow-street-lat" type="number" step="0.0001" placeholder="48.8566" /></label>
+              <label class="ow-field"><span data-i18n="openworld.lon">经度</span><input id="ow-street-lon" type="number" step="0.0001" placeholder="2.3522" /></label>
               <label class="ow-field"><span data-i18n="openworld.radius">半径 (m)</span><input id="ow-street-radius" type="number" min="50" max="2000" step="50" value="350" /></label>
               <button class="primary" id="ow-street-search" type="button" data-i18n="openworld.search">搜索街景</button>
               <button class="secondary" id="ow-street-locate" type="button" data-i18n="openworld.locate">定位我</button>
             </div>
-            <div class="ow-presets">
-              <button class="chip" type="button" data-lat="48.8566" data-lon="2.3522">Paris</button>
-              <button class="chip" type="button" data-i18n="openworld.presetBeijing" data-lat="39.9042" data-lon="116.4074">北京</button>
-              <button class="chip" type="button" data-i18n="openworld.presetShanghai" data-lat="31.2304" data-lon="121.4737">上海</button>
-              <button class="chip" type="button" data-i18n="openworld.presetTokyo" data-lat="35.6762" data-lon="139.6503">东京</button>
-              <button class="chip" type="button" data-lat="40.7128" data-lon="-74.0060">New York</button>
-            </div>
-            <p class="muted" id="ow-street-status" data-i18n="openworld.streetIdle">Panoramax 开放街景 · CC-BY-SA-4.0 · 无需密钥</p>
+            <p class="muted" id="ow-street-status" data-i18n="openworld.streetIdle">Panoramax 开放街景 · CC-BY-SA-4.0 · 无需密钥 · 不预置图片</p>
           </div>
 
           <div class="ow-street-layout">
@@ -1188,6 +1181,7 @@
               <div class="ow-viewer-head">
                 <h3 data-i18n="openworld.streetViewer">街景查看器</h3>
                 <span class="ow-meta" id="ow-street-meta">—</span>
+                <button class="secondary" id="ow-street-download" type="button" data-i18n="openworld.streetDownload" hidden>下载原图</button>
               </div>
               <div class="ow-canvas-wrap ow-street-canvas-wrap">
                 <canvas id="ow-street-canvas" width="900" height="520"></canvas>

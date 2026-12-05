@@ -2078,6 +2078,25 @@ function registerIpc() {
     if (r.canceled || !r.filePaths.length) return [];
     return r.filePaths.slice(0, 6);
   });
+  ipcMain.handle("dialog:saveBytes", async (_e, opts) => {
+    assert(!!mainWindow, "no window");
+    const o = opts || {};
+    assert(isString(o.defaultName, 160), "saveBytes.defaultName: invalid");
+    const raw = o.bytes;
+    let buf;
+    if (Buffer.isBuffer(raw)) buf = raw;
+    else if (raw instanceof Uint8Array) buf = Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+    else if (raw instanceof ArrayBuffer) buf = Buffer.from(raw);
+    else throw err("saveBytes.bytes: invalid");
+    assert(buf.byteLength > 0 && buf.byteLength <= 40 * 1024 * 1024, "saveBytes.bytes: size out of range");
+    const name = path.basename(String(o.defaultName));
+    const ext = path.extname(name).slice(1).toLowerCase();
+    const filters = ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : [];
+    const r = await dialog.showSaveDialog(mainWindow, { defaultPath: name, filters });
+    if (r.canceled || !r.filePath) return null;
+    await fsp.writeFile(r.filePath, buf);
+    return r.filePath;
+  });
   ipcMain.handle("shell:openExternal", async (_e, url) => {
     assert(isString(url, 2048), "url: invalid");
     let u;

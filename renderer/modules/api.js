@@ -176,6 +176,7 @@ export const api = {
   pickFile:      wrap("pickFile",      () => k().pickFile()),
   pickImage:     wrap("pickImage",     () => k().pickImage()),
   pickImages:    wrap("pickImages",    () => k().pickImages()),
+  saveBytes:     wrap("saveBytes",     (opts) => k().saveBytes(opts)),
   openExternal:  wrap("openExternal",  (url) => k().openExternal(url)),
   checkUpdates:  wrap("checkUpdates",  () => k().checkUpdates()),
   downloadUpdate: wrap("downloadUpdate", () => k().downloadUpdate()),

@@ -718,11 +718,7 @@ export function initStreet() {
   if (canvas) streetViewer = new PanoViewer(canvas);
   $("#ow-street-search")?.addEventListener("click", searchStreet);
   $("#ow-street-locate")?.addEventListener("click", locateMe);
-  $$(".ow-presets .chip").forEach((b) => b.addEventListener("click", () => {
-    $("#ow-street-lat").value = b.dataset.lat;
-    $("#ow-street-lon").value = b.dataset.lon;
-    searchStreet();
-  }));
+  $("#ow-street-download")?.addEventListener("click", downloadStreet);
   // OpenWorld init may not have run yet (user opened street via deep link).
   if (!worldInited) initOpenWorld();
 }
@@ -744,8 +740,18 @@ async function locateMe() {
 
 async function searchStreet() {
   const btn = $("#ow-street-search");
-  const lat = Number($("#ow-street-lat").value);
-  const lon = Number($("#ow-street-lon").value);
+  const latRaw = $("#ow-street-lat").value.trim();
+  const lonRaw = $("#ow-street-lon").value.trim();
+  if (!latRaw || !lonRaw) {
+    toast(t("openworld.needCoords"), { kind: "err" });
+    return;
+  }
+  const lat = Number(latRaw);
+  const lon = Number(lonRaw);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    toast(t("openworld.needCoords"), { kind: "err" });
+    return;
+  }
   const radius = Number($("#ow-street-radius").value) || 350;
   setBusy(btn, true, t("openworld.searching"));
   $("#ow-street-status").textContent = t("openworld.searching");
@@ -753,6 +759,7 @@ async function searchStreet() {
     const r = await api.openworldStreetSearch({ lat, lon, radius, limit: 12 });
     streetItems = r.features || [];
     streetCurrent = -1;
+    $("#ow-street-download").hidden = true;
     renderStreetGrid();
     $("#ow-street-status").textContent = streetItems.length
       ? t("openworld.streetCount", { count: streetItems.length, license: r.license })
@@ -804,6 +811,7 @@ async function openStreet(index) {
   const item = streetItems[index];
   if (!item) return;
   streetCurrent = index;
+  $("#ow-street-download").hidden = false;
   $$("#ow-street-grid .ow-street-item").forEach((el, i) => el.classList.toggle("active", i === index));
   $("#ow-street-empty").hidden = true;
   $("#ow-street-meta").textContent = `${item.is_360 ? "360°" : "PHOTO"} · ${Math.round(item.distance_m)}m`;
@@ -824,6 +832,27 @@ async function openStreet(index) {
   } catch (e) {
     toast(errText(e), { kind: "err" });
   }
+}
+
+async function downloadStreet() {
+  const item = streetItems[streetCurrent];
+  if (!item) { toast(t("openworld.pickStreetFirst")); return; }
+  const btn = $("#ow-street-download");
+  setBusy(btn, true, t("openworld.downloading"));
+  try {
+    const res = await api.openworldStreetImage(item.image_url);
+    const type = String(res.contentType || "image/jpeg").toLowerCase();
+    const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg";
+    const base = String(item.id || "panoramax").replace(/[^\w-]+/g, "").slice(0, 24) || "panoramax";
+    const saved = await api.saveBytes({
+      defaultName: `panoramax-${base}.${ext}`,
+      bytes: res.bytes,
+      contentType: type,
+    });
+    if (saved) toast(t("openworld.streetSaved"), { kind: "ok" });
+  } catch (e) {
+    toast(errText(e), { kind: "err" });
+  } finally { setBusy(btn, false); }
 }
 
 async function drawFlatStreet(url) {
