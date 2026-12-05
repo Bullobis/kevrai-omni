@@ -456,6 +456,7 @@ def test_low_vram_presets_enable_fp8_and_tiling():
 
 
 def test_enable_fp8_uses_layerwise_casting():
+    pytest.importorskip("torch", reason="FP8 path requires torch in the test environment")
     from app import ltx_runtime
 
     class FakeTransformer:

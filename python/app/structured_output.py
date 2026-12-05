@@ -73,7 +73,7 @@ def _basic_validate(value: Any, schema: Any, path: str = "$") -> list[str]:
     if not isinstance(schema, dict):
         return errors
     expected = schema.get("type")
-    type_map = {
+    type_map: dict[str, Any] = {
         "object": dict,
         "array": list,
         "string": str,
