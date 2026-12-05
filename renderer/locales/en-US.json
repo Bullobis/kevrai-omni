@@ -861,7 +861,7 @@
     "executionDialogTitle": "Choose how the Agent may execute",
     "executionDialogHint": "This controls what the Agent can do in the coding workspace. None of the three modes is an OS sandbox: path boundaries and approval reduce mistakes, but they do not isolate network, processes, or the filesystem.",
     "executionNone": "Do not run commands",
-    "executionNoneDesc": "Read and write files in the fixed workspace only; no tests or commands. The most conservative option.",
+    "executionNoneDesc": "Read and write files in your selected coding workspace only; no tests or commands. The most conservative option.",
     "executionTest": "Test runner",
     "executionTestDesc": "Run only allowlisted commands such as pytest, npm test, and cargo test. It executes project code and is not a sandbox; use it only in a workspace you trust.",
     "executionShell": "Full shell (no isolation)",
@@ -992,7 +992,16 @@
     "deepThink": "Deep thinking",
     "deepThinkMeta": "{n} steps",
     "deepThinkLive": "Thinking…",
-    "brainNeedsEngine": "MNN engine not installed"
+    "brainNeedsEngine": "MNN engine not installed",
+    "workspaceLabel": "Coding workspace",
+    "workspaceHint": "The agent can only read and write files inside this folder; relative and absolute paths are supported.",
+    "workspaceLoading": "Loading workspace…",
+    "workspacePick": "Choose folder",
+    "workspaceReset": "Reset to default",
+    "workspaceSaved": "Coding workspace changed to: {root}",
+    "workspaceResetDone": "Default workspace restored: {root}",
+    "workspaceSaveFailed": "Could not change workspace: {err}",
+    "workspaceLoadFailed": "Could not load workspace: {err}"
   },
   "mnn": {
     "title": "MNN inference engine (Alibaba open-source)",

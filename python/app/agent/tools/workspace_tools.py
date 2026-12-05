@@ -25,6 +25,8 @@ def read_file(params: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
     return _workspace(ctx).read_file(
         str(params.get("path", "")),
         with_line_numbers=bool(params.get("with_line_numbers", False)),
+        offset=params.get("offset"),
+        limit=params.get("limit"),
     )
 
 
@@ -84,16 +86,24 @@ CODING_WORKSPACE_TOOLS = [
     Tool(
         name="read_file",
         description=(
-            "读取工作区内一个文本文件。只能使用相对路径；拒绝绝对路径、"
-            "`..` 和 symlink 逃逸。"
+            "读取工作区内一个文本文件。path 可用相对路径或绝对路径，"
+            "但必须位于当前代码工作区内；可用 offset/limit 按行读取大文件。"
         ),
         parameters={
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "相对工作区的文件路径"},
+                "path": {"type": "string", "description": "相对工作区或工作区内的绝对路径"},
                 "with_line_numbers": {
                     "type": "boolean",
                     "description": "是否带行号返回；准备 edit_lines 时建议开启",
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "可选，1-based 起始行；默认从第 1 行开始",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "可选，最多返回多少行；默认读到文件末尾",
                 },
             },
             "required": ["path"],
@@ -143,12 +153,12 @@ CODING_WORKSPACE_TOOLS = [
         name="write_file",
         description=(
             "在工作区内创建或覆盖一个文本文件。执行前必须经过用户确认；"
-            "不能写工作区外路径。"
+            "path 可用相对或绝对路径，但不能写工作区外路径。"
         ),
         parameters={
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "相对工作区的文件路径"},
+                "path": {"type": "string", "description": "相对工作区或工作区内的绝对路径"},
                 "content": {"type": "string", "description": "完整文件内容"},
             },
             "required": ["path", "content"],
@@ -167,7 +177,7 @@ CODING_WORKSPACE_TOOLS = [
         parameters={
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "相对工作区的文件路径"},
+                "path": {"type": "string", "description": "相对工作区或工作区内的绝对路径"},
                 "old_string": {"type": "string", "description": "要替换的原文"},
                 "new_string": {"type": "string", "description": "替换后的文本"},
                 "replace_all": {
@@ -193,7 +203,7 @@ CODING_WORKSPACE_TOOLS = [
         parameters={
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "相对工作区的文件路径"},
+                "path": {"type": "string", "description": "相对工作区或工作区内的绝对路径"},
                 "start_line": {"type": "integer", "description": "1-based 起始行"},
                 "end_line": {
                     "type": "integer",

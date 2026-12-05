@@ -1241,3 +1241,41 @@ html[data-theme="light"] .agent-msg-user .agent-msg-content { color: var(--fg); 
 
 
 .agent-trace.deep-think > summary::before { display: none; }
+
+/* User-selected coding workspace (native folder picker). */
+.agent-workspace-picker {
+  display: grid;
+  gap: 7px;
+  padding: 11px;
+  margin: 0 0 12px;
+  background: var(--stack-1);
+  border: 1px solid var(--bord);
+  border-radius: var(--r-3);
+}
+.agent-workspace-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.agent-workspace-head .hint { margin: 0; flex: 1 1 220px; font-weight: 400; }
+.agent-workspace-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.agent-workspace-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--mut);
+  background: var(--card);
+  border: 1px solid var(--bord);
+  border-radius: var(--r-2);
+  font: 11px/1.4 var(--mono, monospace);
+}
+.agent-workspace-row .btn { flex: 0 0 auto; white-space: nowrap; }

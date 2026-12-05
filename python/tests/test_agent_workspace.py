@@ -271,3 +271,91 @@ def test_edit_lines_guards_and_bounds(ws):
         ws.edit_lines("main.py", 0, None, "x", operation="insert_before")
     with pytest.raises(WorkspaceError):
         ws.edit_lines("main.py", 3, None, "", operation="insert_after")
+
+
+def test_absolute_paths_inside_root_are_allowed(ws):
+    target = ws.root / "src" / "abs.py"
+    written = ws.write_file(str(target), "a\nb\nc\n")
+    assert written["path"].endswith("abs.py")
+    assert ws.read_file(str(target))["content"] == "a\nb\nc\n"
+    assert ws.edit_file(str(target), "b", "B")["replacements"] == 1
+    assert "B" in ws.read_file(str(target))["content"]
+
+
+def test_absolute_path_outside_root_is_rejected(ws, tmp_path):
+    outside = tmp_path / "outside" / "secret.txt"
+    outside.parent.mkdir(parents=True)
+    outside.write_text("secret", encoding="utf-8")
+    with pytest.raises(WorkspaceError):
+        ws.read_file(str(outside))
+    with pytest.raises(WorkspaceError):
+        ws.write_file(str(outside), "overwrite")
+
+
+def test_read_file_offset_and_limit(ws):
+    ws.write_file("lines.txt", "one\ntwo\nthree\nfour\nfive\n")
+    out = ws.read_file("lines.txt", offset=2, limit=2, with_line_numbers=True)
+    assert out["start_line"] == 2 and out["end_line"] == 3
+    assert out["line_count"] == 5
+    assert "    2 | two" in out["content"]
+    assert "three" in out["content"] and "four" not in out["content"]
+    assert out["truncated"] is True
+    tail = ws.read_file("lines.txt", offset=4)
+    assert tail["end_line"] == 5 and tail["content"] == "four\nfive\n"
+
+
+def test_set_root_persists_and_resets(ws, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "hello.txt").write_text("hi", encoding="utf-8")
+
+    assert ws.set_root(str(project)) == str(project.resolve())
+    assert ws.read_file("hello.txt")["content"] == "hi"
+    again = WorkspaceRuntime(ws.default_root, state_dir=ws.state_dir)
+    assert again.root == project.resolve()
+    assert again.read_file(str(project / "hello.txt"))["content"] == "hi"
+
+    assert again.set_root("") == str(again.default_root)
+    assert WorkspaceRuntime(again.default_root, state_dir=again.state_dir).root == again.default_root
+
+
+def test_set_root_rejects_relative_and_missing(ws, tmp_path):
+    with pytest.raises(WorkspaceError):
+        ws.set_root("relative/path")
+    with pytest.raises(WorkspaceError):
+        ws.set_root(str(tmp_path / "does-not-exist"))
+
+
+@pytest.fixture()
+def workspace_api_client(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main as M
+
+    monkeypatch.setattr(M, "APP_ROOT", tmp_path)
+    M._AGENT_SINGLETON.clear()
+    with TestClient(M.app) as c:
+        yield c
+    M._AGENT_SINGLETON.clear()
+
+
+def test_workspace_api_returns_and_sets_root(workspace_api_client, tmp_path):
+    client = workspace_api_client
+    project = tmp_path / "api-project"
+    project.mkdir()
+    got = client.get("/api/agent/workspace")
+    assert got.status_code == 200
+    assert got.json()["root"]
+    assert got.json()["default_root"]
+
+    bad = client.put("/api/agent/workspace", json={"root": str(tmp_path / "nope")})
+    assert bad.status_code == 400
+
+    saved = client.put("/api/agent/workspace", json={"root": str(project)})
+    assert saved.status_code == 200
+    assert saved.json()["root"] == str(project.resolve())
+    assert client.get("/api/agent/workspace").json()["root"] == str(project.resolve())
+
+    reset = client.put("/api/agent/workspace", json={"root": ""})
+    assert reset.status_code == 200
+    assert reset.json()["root"] == saved.json()["default_root"]

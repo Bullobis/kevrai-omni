@@ -576,6 +576,15 @@ const api = {
     assertString(sessionId, "sessionId", 128);
     return invoke("kevrai:agent-approval-policy-set", sessionId || "default", policy);
   },
+  // Coding workspace folder. Picked by the user via the native dialog; the
+  // model cannot change it through a tool call.
+  agentWorkspace: () => invoke("kevrai:agent-workspace"),
+  agentSetWorkspace: (root) => {
+    if (typeof root !== "string" || root.length > 4096) {
+      throw new TypeError("root: must be a string of at most 4096 chars");
+    }
+    return invoke("kevrai:agent-workspace-set", root);
+  },
   // Coding workspace execution mode. The mode is a user choice, not a model
   // tool; the renderer reads and writes it through these IPC calls.
   agentExecutionMode: () => invoke("kevrai:agent-execution-mode"),

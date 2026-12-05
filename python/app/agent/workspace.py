@@ -104,13 +104,31 @@ class CommandResult:
 
 
 class WorkspaceRuntime:
-    """A fixed workspace plus the user's explicit execution-mode choice."""
+    """A user-selectable workspace plus the explicit execution-mode choice.
 
-    def __init__(self, root: Path | str) -> None:
-        self.root = Path(root).expanduser().resolve()
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.settings_path = self.root.parent / "workspace.json"
-        self.audit_path = self.root.parent / "workspace-executions.jsonl"
+    File tools may use relative paths or absolute paths inside ``root``; the
+    workspace folder itself is chosen by the user through the native dialog,
+    never by a model tool call.
+    """
+
+    def __init__(
+        self,
+        root: Path | str,
+        *,
+        state_dir: Path | str | None = None,
+    ) -> None:
+        self.default_root = Path(root).expanduser().resolve()
+        self.default_root.mkdir(parents=True, exist_ok=True)
+        self.root = self.default_root
+        # State (execution mode / selected root / audit) must stay outside the
+        # project folder: a user-selected workspace may be read-only or deleted.
+        self.state_dir = (
+            Path(state_dir).expanduser().resolve()
+            if state_dir is not None
+            else self.default_root.parent
+        )
+        self.settings_path = self.state_dir / "workspace.json"
+        self.audit_path = self.state_dir / "workspace-executions.jsonl"
         self._mode = MODE_NONE
         self._explicit = False
         self._sandbox = SANDBOX_AUTO
@@ -126,6 +144,16 @@ class WorkspaceRuntime:
             return
         if not isinstance(raw, dict):
             return
+        saved_root = raw.get("root")
+        if isinstance(saved_root, str) and saved_root.strip():
+            try:
+                candidate = Path(saved_root).expanduser().resolve(strict=True)
+                if candidate.is_dir():
+                    self.root = candidate
+            except (OSError, RuntimeError):
+                # The folder was moved or deleted: fall back to the bundled
+                # default rather than trapping every file tool on a dead path.
+                self.root = self.default_root
         mode = raw.get("mode")
         if mode in VALID_MODES:
             self._mode = mode
@@ -141,6 +169,8 @@ class WorkspaceRuntime:
             "mode": self._mode,
             "explicit": self._explicit,
             "sandbox": self._sandbox,
+            "root": str(self.root),
+            "default_root": str(self.default_root),
         }
         tmp = self.settings_path.with_suffix(".tmp")
         tmp.write_text(
@@ -170,6 +200,33 @@ class WorkspaceRuntime:
         self._save_settings()
         return self._sandbox
 
+    def set_root(self, root: str | Path | None = None) -> str:
+        """Select the folder the coding tools may read and write.
+
+        ``None``/empty resets to the bundled default. The guard still rejects
+        anything outside this folder; choosing a folder is an explicit user
+        action, not a model tool.
+        """
+        if root is None or (isinstance(root, str) and not root.strip()):
+            self.root = self.default_root
+            self._save_settings()
+            return str(self.root)
+        raw = str(root).strip()
+        if len(raw) > 4096:
+            raise WorkspaceError("workspace path too long")
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            raise WorkspaceError("workspace path must be absolute")
+        try:
+            resolved = candidate.resolve(strict=True)
+        except (OSError, RuntimeError) as exc:
+            raise WorkspaceError(f"workspace not found: {raw}") from exc
+        if not resolved.is_dir():
+            raise WorkspaceError(f"workspace is not a directory: {raw}")
+        self.root = resolved
+        self._save_settings()
+        return str(self.root)
+
     def set_mode(self, mode: str, *, acknowledge_risk: bool = False) -> str:
         if mode not in VALID_MODES:
             raise WorkspaceError(f"invalid execution mode: {mode!r}")
@@ -188,6 +245,7 @@ class WorkspaceRuntime:
             "mode": self._mode,
             "explicit": self._explicit,
             "root": str(self.root),
+            "default_root": str(self.default_root),
             "sandbox": {
                 "mode": self._sandbox,
                 "available": available_backends(),
@@ -223,25 +281,28 @@ class WorkspaceRuntime:
     # Path boundary
     # ------------------------------------------------------------------
     def resolve(self, path: str, *, allow_missing: bool = False) -> Path:
-        """Resolve a workspace-relative path and reject escapes.
+        """Resolve a relative or absolute path and reject escapes.
 
-        This is a path guard, not an OS sandbox. It rejects absolute paths,
-        ``..`` components, and symlinks that resolve outside the workspace.
+        This is a path guard, not an OS sandbox. Absolute paths are accepted
+        only when they resolve inside the selected workspace; ``..`` components
+        in relative paths and symlinks that escape the workspace are rejected.
         """
         if not isinstance(path, str):
             raise WorkspaceError("path must be a string")
-        path = path.strip()
-        if not path:
+        raw = path.strip()
+        if not raw:
             raise WorkspaceError("path must not be empty")
-        if len(path) > 512:
+        if len(raw) > 4096:
             raise WorkspaceError("path too long")
-        if _WINDOWS_ABS_RE.match(path) or path.startswith(("/", "\\", "~")):
-            raise WorkspaceError("path must be relative to the workspace")
-        rel = Path(path)
-        if any(part in ("..", "") for part in rel.parts):
-            raise WorkspaceError("path must not contain '..'")
-
-        candidate = self.root / rel
+        if _WINDOWS_ABS_RE.match(raw) and os.name != "nt":
+            raise WorkspaceError("Windows absolute paths are not valid on this platform")
+        rel = Path(raw).expanduser()
+        if rel.is_absolute():
+            candidate = rel
+        else:
+            if any(part in ("..", "") for part in rel.parts):
+                raise WorkspaceError("path must not contain '..'")
+            candidate = self.root / rel
         if not allow_missing:
             try:
                 resolved = candidate.resolve(strict=True)
@@ -284,7 +345,13 @@ class WorkspaceRuntime:
     # File operations
     # ------------------------------------------------------------------
     def read_file(
-        self, path: str, *, max_chars: int = 120_000, with_line_numbers: bool = False,
+        self,
+        path: str,
+        *,
+        max_chars: int = 120_000,
+        with_line_numbers: bool = False,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> dict[str, Any]:
         target = self.resolve(path)
         if not target.is_file():
@@ -298,20 +365,45 @@ class WorkspaceRuntime:
         if b"\x00" in head:
             raise WorkspaceError("binary file is not supported")
         text = target.read_text(encoding="utf-8", errors="replace")
-        line_count = len(text.splitlines())
-        truncated = len(text) > max_chars
-        if truncated:
+        had_trailing_newline = text.endswith("\n")
+        lines = text.splitlines()
+        line_count = len(lines)
+        start_line = 1
+        end_line = line_count
+        if offset is not None or limit is not None:
+            start_line = 1 if offset is None else int(offset)
+            if start_line < 1:
+                raise WorkspaceError("offset must be >= 1")
+            if limit is not None and int(limit) < 0:
+                raise WorkspaceError("limit must be >= 0")
+            end_line = line_count if limit is None else min(
+                line_count, start_line + int(limit) - 1
+            )
+            selected = lines[start_line - 1:end_line] if start_line <= line_count else []
+            text = "\n".join(selected)
+            if selected and end_line == line_count and had_trailing_newline:
+                # Preserve the user's trailing newline when the slice reaches EOF.
+                text += "\n"
+        truncated = (
+            len(text) > max_chars
+            or start_line > 1
+            or end_line < line_count
+            or start_line > line_count
+        )
+        if len(text) > max_chars:
             text = text[:max_chars] + "\n… [truncated]"
         if with_line_numbers:
             text = "\n".join(
                 f"{line_no:>5} | {line}"
-                for line_no, line in enumerate(text.splitlines(), 1)
+                for line_no, line in enumerate(text.splitlines(), start_line)
             )
         return {
             "path": self.relative(target),
             "content": text,
             "bytes": target.stat().st_size,
             "line_count": line_count,
+            "start_line": start_line,
+            "end_line": end_line,
             "truncated": truncated,
         }
 

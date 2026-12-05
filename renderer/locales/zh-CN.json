@@ -861,7 +861,7 @@
     "executionDialogTitle": "选择 Agent 的执行方式",
     "executionDialogHint": "这决定 Agent 在代码工作区里能做什么。三种方式都不提供操作系统级沙箱：路径边界和审批只能降低误操作，不能隔离网络、进程或文件系统。",
     "executionNone": "不执行命令",
-    "executionNoneDesc": "只能读写固定工作区内的文件，不能运行测试或命令。最保守，适合只看不改。",
+    "executionNoneDesc": "只能读写你选定的代码工作区内的文件，不能运行测试或命令。最保守，适合只看不改。",
     "executionTest": "测试运行器",
     "executionTestDesc": "只运行 pytest、npm test、cargo test 等白名单命令。它会执行项目代码，不是沙箱；只适合你信任的工作区。",
     "executionShell": "完整 Shell（无隔离）",
@@ -992,7 +992,16 @@
     "deepThink": "深度思考",
     "deepThinkMeta": "{n} 步",
     "deepThinkLive": "正在思考",
-    "brainNeedsEngine": "MNN 引擎未安装"
+    "brainNeedsEngine": "MNN 引擎未安装",
+    "workspaceLabel": "代码工作区",
+    "workspaceHint": "Agent 只能读写这个文件夹内的文件；支持相对与绝对路径。",
+    "workspaceLoading": "读取工作区…",
+    "workspacePick": "选择文件夹",
+    "workspaceReset": "恢复默认",
+    "workspaceSaved": "代码工作区已切换：{root}",
+    "workspaceResetDone": "已恢复默认工作区：{root}",
+    "workspaceSaveFailed": "切换工作区失败：{err}",
+    "workspaceLoadFailed": "读取工作区失败：{err}"
   },
   "mnn": {
     "title": "MNN 推理引擎（阿里巴巴开源）",

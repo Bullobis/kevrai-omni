@@ -158,6 +158,18 @@ function _renderShell() {
               aria-label="${t("agent.executionClose")}">×</button>
           </div>
           <p class="hint">${t("agent.executionDialogHint")}</p>
+          <div class="agent-workspace-picker">
+            <div class="agent-workspace-head">
+              <span>${t("agent.workspaceLabel")}</span>
+              <span class="hint">${t("agent.workspaceHint")}</span>
+            </div>
+            <div class="agent-workspace-row">
+              <input id="agent-workspace-path" type="text" readonly
+                placeholder="${t("agent.workspaceLoading")}">
+              <button type="button" id="agent-workspace-pick" class="btn btn-sm">${t("agent.workspacePick")}</button>
+              <button type="button" id="agent-workspace-reset" class="btn btn-sm">${t("agent.workspaceReset")}</button>
+            </div>
+          </div>
           <div id="agent-execution-options" class="agent-execution-options"></div>
           <label class="agent-risk-ack" id="agent-execution-risk" hidden>
             <input type="checkbox" id="agent-execution-risk-ack">
@@ -444,6 +456,24 @@ function _wireExecution(root) {
   if (btn) btn.addEventListener("click", () => _openExecutionDialog(false));
   root.querySelectorAll("[data-execution-close]").forEach((el) => {
     el.addEventListener("click", _closeExecutionDialog);
+  });
+  const pickWorkspace = $("#agent-workspace-pick", root);
+  if (pickWorkspace) pickWorkspace.addEventListener("click", async () => {
+    try {
+      const dir = await api.pickFolder();
+      if (!dir) return;
+      await _setAgentWorkspace(dir);
+    } catch (e) {
+      toast(t("agent.workspaceSaveFailed", { err: e.message || e }), { kind: "err" });
+    }
+  });
+  const resetWorkspace = $("#agent-workspace-reset", root);
+  if (resetWorkspace) resetWorkspace.addEventListener("click", async () => {
+    try {
+      await _setAgentWorkspace("");
+    } catch (e) {
+      toast(t("agent.workspaceSaveFailed", { err: e.message || e }), { kind: "err" });
+    }
   });
   const options = $("#agent-execution-options", root);
   if (options) {
@@ -1052,6 +1082,33 @@ function _renderLiveTrace(steps, open, force = false) {
 // 执行方式（用户显式选择：不执行 / 测试运行器 / 完整 Shell）
 // 这不是高级设置里的隐藏开关：状态条常驻，选择面板列出三种方式的真实代价。
 // ---------------------------------------------------------------------------
+async function _loadAgentWorkspace() {
+  const input = document.getElementById("agent-workspace-path");
+  try {
+    const res = unwrap(await api.agentWorkspace());
+    if (input) input.value = res.root || "";
+    if (_execution) {
+      _execution.root = res.root;
+      _execution.default_root = res.default_root;
+    }
+    return res;
+  } catch (e) {
+    if (input) input.value = t("agent.workspaceLoadFailed", { err: e.message || e });
+    throw e;
+  }
+}
+
+async function _setAgentWorkspace(root) {
+  const input = document.getElementById("agent-workspace-path");
+  const res = unwrap(await api.agentSetWorkspace(root));
+  if (input) input.value = res.root || "";
+  if (_execution) {
+    _execution.root = res.root;
+    _execution.default_root = res.default_root;
+  }
+  toast(t(root ? "agent.workspaceSaved" : "agent.workspaceResetDone", { root: res.root || "" }), { kind: "ok" });
+}
+
 async function _loadExecutionMode() {
   try {
     const res = unwrap(await api.agentExecutionMode());
@@ -1127,6 +1184,9 @@ async function _openExecutionDialog(fromSkill) {
   if (!dialog || !options) return;
   const selected = _execution?.mode || "none";
   options.innerHTML = _executionOptionsHtml(selected);
+  const workspaceInput = document.getElementById("agent-workspace-path");
+  if (workspaceInput) workspaceInput.value = _execution?.root || "";
+  _loadAgentWorkspace().catch(() => {});
   if (risk) risk.hidden = selected !== "approval_shell";
   if (ack) ack.checked = false;
   dialog.dataset.fromSkill = fromSkill ? "1" : "";

@@ -2485,6 +2485,16 @@ function registerIpc() {
     return sidecarFetch("/api/agent/approval-policy",
       { method: "PUT", body: { session_id: sid, policy } });
   });
+  ipcMain.handle("kevrai:agent-workspace", async () =>
+    sidecarFetch("/api/agent/workspace"));
+  ipcMain.handle("kevrai:agent-workspace-set", async (_e, root) => {
+    assert(typeof root === "string" && root.length <= 4096,
+           "root: must be a string of at most 4096 chars");
+    return sidecarFetch("/api/agent/workspace", {
+      method: "PUT",
+      body: { root },
+    });
+  });
   ipcMain.handle("kevrai:agent-execution-mode", async () =>
     sidecarFetch("/api/agent/execution-mode"));
   ipcMain.handle("kevrai:agent-execution-mode-set", async (_e, mode, acknowledgeRisk) => {

@@ -6164,7 +6164,10 @@ def _get_agent(request: Request):
             settings=getattr(request.app.state, "settings", None),
             models_dir=MODELS_DIR,
             app_root=APP_ROOT,
-            workspace=WorkspaceRuntime(APP_ROOT / "agent" / "workspace"),
+            workspace=WorkspaceRuntime(
+                APP_ROOT / "agent" / "workspace",
+                state_dir=APP_ROOT / "agent",
+            ),
         )
         agent = Agent(memory=memory, router=router, ctx=ctx, skill_manager=skill_manager)
         _AGENT_SINGLETON["agent"] = agent
@@ -6927,6 +6930,50 @@ class ExecutionModeReq(BaseModel):
     acknowledge_risk: bool = False
     # "auto" | "require" | "off". Empty keeps the current setting.
     sandbox: str = Field(default="", max_length=16)
+
+
+class AgentWorkspaceReq(BaseModel):
+    # Empty string resets to the bundled default workspace.
+    root: str = Field(default="", max_length=4096)
+
+
+@app.get("/api/agent/workspace")
+def agent_get_workspace(request: Request) -> dict[str, Any]:
+    """Return the folder the coding tools may access."""
+    from .agent.workspace import WorkspaceError
+
+    agent = _get_agent(request)
+    workspace = getattr(agent.ctx, "workspace", None)
+    if workspace is None:
+        raise HTTPException(status_code=503, detail="workspace runtime unavailable")
+    try:
+        return {
+            "root": str(workspace.root),
+            "default_root": str(workspace.default_root),
+            **workspace.describe(),
+        }
+    except WorkspaceError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+
+
+@app.put("/api/agent/workspace")
+def agent_set_workspace(req: AgentWorkspaceReq, request: Request) -> dict[str, Any]:
+    """Select the coding workspace root (absolute existing directory).
+
+    This is a user-facing setting, not a model tool: the renderer picks the
+    folder through the native dialog and then calls this endpoint.
+    """
+    from .agent.workspace import WorkspaceError
+
+    agent = _get_agent(request)
+    workspace = getattr(agent.ctx, "workspace", None)
+    if workspace is None:
+        raise HTTPException(status_code=503, detail="workspace runtime unavailable")
+    try:
+        root = workspace.set_root(req.root)
+    except WorkspaceError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    return {"ok": True, "root": root, **workspace.describe()}
 
 
 @app.get("/api/agent/execution-mode")

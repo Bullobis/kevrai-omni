@@ -248,7 +248,9 @@ export const api = {
   agentRejectTool:      wrap("agentRejectTool",      (id) => k().agentRejectTool(id)),
   agentApprovalPolicy:  wrap("agentApprovalPolicy",  (sid) => k().agentApprovalPolicy(sid)),
   agentSetApprovalPolicy: wrap("agentSetApprovalPolicy", (sid, policy) => k().agentSetApprovalPolicy(sid, policy)),
-  // Coding workspace execution mode (none / test_runner / approval_shell)
+  // Coding workspace folder + execution mode
+  agentWorkspace:        wrap("agentWorkspace",        () => k().agentWorkspace()),
+  agentSetWorkspace:     wrap("agentSetWorkspace",     (root) => k().agentSetWorkspace(root)),
   agentExecutionMode:    wrap("agentExecutionMode",    () => k().agentExecutionMode()),
   agentSetExecutionMode: wrap("agentSetExecutionMode", (mode, ack) => k().agentSetExecutionMode(mode, ack)),
   // v2.9.0 — skill hub（导入外部 Anthropic SKILL.md 技能）
