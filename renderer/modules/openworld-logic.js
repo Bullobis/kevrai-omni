@@ -281,3 +281,301 @@ export const VERDICT_LABEL = {
   close: "接近",
   irrelevant: "无关",
 };
+
+// ---------------------------------------------------------------------------
+// Playable avatar: text -> deterministic low-poly point person
+// ---------------------------------------------------------------------------
+
+export const AVATAR_COLORS = {
+  black: [0.10, 0.10, 0.13],
+  brown: [0.34, 0.22, 0.14],
+  blonde: [0.86, 0.69, 0.35],
+  red: [0.66, 0.19, 0.16],
+  silver: [0.80, 0.82, 0.86],
+  blue: [0.20, 0.40, 0.76],
+  green: [0.18, 0.52, 0.32],
+  pink: [0.86, 0.45, 0.63],
+  purple: [0.48, 0.31, 0.66],
+  white: [0.94, 0.94, 0.94],
+  grey: [0.45, 0.47, 0.50],
+  yellow: [0.92, 0.76, 0.22],
+  orange: [0.90, 0.46, 0.16],
+  navy: [0.12, 0.18, 0.34],
+  skinLight: [0.93, 0.76, 0.62],
+  skinTan: [0.78, 0.56, 0.39],
+  skinDeep: [0.52, 0.34, 0.24],
+  shoe: [0.13, 0.14, 0.17],
+  glass: [0.10, 0.13, 0.16],
+};
+
+const COLOR_WORDS = [
+  ["银白", "silver"], ["银色", "silver"], ["白发", "silver"], ["银", "silver"],
+  ["金", "blonde"], ["黄发", "blonde"],
+  ["红", "red"], ["棕", "brown"], ["咖啡", "brown"],
+  ["黑", "black"], ["蓝", "blue"], ["绿", "green"], ["粉", "pink"],
+  ["紫", "purple"], ["白", "white"], ["灰", "grey"], ["橙", "orange"],
+];
+
+function colorFrom(text, fallback) {
+  for (const [word, key] of COLOR_WORDS) {
+    if (text.includes(word)) return key;
+  }
+  return fallback;
+}
+
+/** Turn a natural-language appearance sentence into a stable, renderable spec. */
+export function parseCharacterSpec(input) {
+  const text = String(input || "").trim().toLowerCase();
+  const hairMatch = text.match(/(银白|银色|白发|银|金|黄|红|棕|咖啡|黑|蓝|绿|粉|紫|白|灰|橙)?\s*(长发|短发|卷发|直发|寸头|披肩|马尾|头发|发)/);
+  const hairColor = hairMatch && hairMatch[1] ? colorFrom(hairMatch[1], "black") : "black";
+  let hairStyle = "medium";
+  if (/光头|秃|无发/.test(text)) hairStyle = "bald";
+  else if (/长发|披肩|马尾|及腰/.test(text)) hairStyle = "long";
+  else if (/短发|寸头|齐耳/.test(text)) hairStyle = "short";
+  else if (/卷发|波浪/.test(text)) hairStyle = "curly";
+
+  const outfitMatch = text.match(/(银白|银|金|红|棕|黑|蓝|绿|粉|紫|白|灰|橙|黄)?\s*(衬衫|t恤|tee|裙子|连衣裙|西装|夹克|卫衣|外套|背心|长裤|短裤|牛仔裤|衣服)/);
+  let outfitColor = "blue";
+  let outfitStyle = "shirt";
+  if (outfitMatch) {
+    outfitColor = outfitMatch[1] ? colorFrom(outfitMatch[1], "blue") : "blue";
+    const cloth = outfitMatch[2];
+    if (/裙/.test(cloth)) outfitStyle = "dress";
+    else if (/西装/.test(cloth)) outfitStyle = "suit";
+    else if (/夹克|外套|卫衣/.test(cloth)) outfitStyle = "jacket";
+    else if (/背心/.test(cloth)) outfitStyle = "vest";
+    else if (/长裤|短裤|牛仔/.test(cloth)) outfitStyle = "pants";
+    else outfitStyle = "shirt";
+  }
+  // “黑长裤/白裙子”这类没有颜色紧邻布料时，再单独找一次颜色。
+  if (!outfitMatch) outfitColor = colorFrom(text, "blue");
+
+  let skin = "light";
+  if (/深色皮肤|黑皮肤|古铜|黝黑/.test(text)) skin = "deep";
+  else if (/小麦|晒黑|健康肤色/.test(text)) skin = "tan";
+  else if (/白皙|白皮肤|冷白/.test(text)) skin = "light";
+
+  let height = "normal";
+  if (/很高|高个|个子高|高挑/.test(text)) height = "tall";
+  else if (/很矮|矮个|娇小|个子矮/.test(text)) height = "short";
+  else if (/小孩|儿童|孩子/.test(text)) height = "child";
+
+  let build = "normal";
+  if (/肌肉|壮|魁梧|健壮/.test(text)) build = "strong";
+  else if (/很瘦|瘦|纤细|苗条/.test(text)) build = "slim";
+  else if (/胖|圆润|微胖/.test(text)) build = "round";
+
+  const accessories = [];
+  if (/眼镜|墨镜/.test(text)) accessories.push("glasses");
+  if (/帽子|鸭舌帽|礼帽|棒球帽/.test(text)) accessories.push("hat");
+  if (/耳机/.test(text)) accessories.push("headphones");
+  if (/口罩/.test(text)) accessories.push("mask");
+
+  return {
+    prompt: String(input || "").trim(),
+    hairColor, hairStyle, outfitColor, outfitStyle, skin, height, build, accessories,
+  };
+}
+
+const HEIGHTS = { tall: 1.78, normal: 1.58, short: 1.38, child: 1.08 };
+const SKIN = { light: "skinLight", tan: "skinTan", deep: "skinDeep" };
+
+function mulberry(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function sceneColor(name) {
+  return AVATAR_COLORS[name] || AVATAR_COLORS.grey;
+}
+
+function push(out, x, y, z, rgb) {
+  out.push(x, y, z, rgb[0], rgb[1], rgb[2]);
+}
+
+function sphere(out, cx, cy, cz, r, count, rgb, rand, hemi = 0) {
+  for (let i = 0; i < count; i++) {
+    const u = rand() * 2 - 1;
+    const phi = rand() * Math.PI * 2;
+    const rr = Math.sqrt(Math.max(0, 1 - u * u));
+    const x = cx + Math.cos(phi) * rr * r;
+    const y = cy + u * r;
+    const z = cz + Math.sin(phi) * rr * r;
+    if (hemi > 0 && y < cy + r * (1 - hemi)) continue;
+    if (hemi < 0 && y > cy + r * (1 + hemi)) continue;
+    push(out, x, y, z, rgb);
+  }
+}
+
+function box(out, cx, cy, cz, sx, sy, sz, count, rgb, rand) {
+  for (let i = 0; i < count; i++) {
+    push(out,
+      cx + (rand() - 0.5) * sx,
+      cy + (rand() - 0.5) * sy,
+      cz + (rand() - 0.5) * sz, rgb);
+  }
+}
+
+function cylinder(out, x0, y0, z0, x1, y1, z1, r, count, rgb, rand) {
+  for (let i = 0; i < count; i++) {
+    const t = rand();
+    const a = rand() * Math.PI * 2;
+    const rr = Math.sqrt(rand()) * r;
+    push(out,
+      x0 + (x1 - x0) * t + Math.cos(a) * rr,
+      y0 + (y1 - y0) * t,
+      z0 + (z1 - z0) * t + Math.sin(a) * rr, rgb);
+  }
+}
+
+/** Build a point-cloud person. Feet sit at y=0; the figure faces +z. */
+export function buildAvatarPoints(spec) {
+  const s = spec || parseCharacterSpec("");
+  const rand = mulberry(0x9e3779b9 ^ (s.prompt || "").length * 2654435761);
+  const H = HEIGHTS[s.height] || HEIGHTS.normal;
+  const skin = sceneColor(SKIN[s.skin] || "skinLight");
+  const hair = sceneColor(s.hairColor);
+  const outfit = sceneColor(s.outfitColor);
+  const pants = s.outfitStyle === "pants" ? outfit : sceneColor("navy");
+  const shoe = sceneColor("shoe");
+  const buildW = s.build === "strong" ? 1.24 : s.build === "slim" ? 0.82 : s.build === "round" ? 1.16 : 1;
+  const headR = H * 0.082;
+  const headY = H - headR * 1.35;
+  const shoulderY = H * 0.78;
+  const hipY = H * 0.47;
+  const waistW = H * 0.135 * buildW;
+  const chestW = H * 0.175 * buildW;
+  const depth = H * 0.095 * (s.build === "round" ? 1.35 : 1);
+  const out = [];
+
+  // head + neck
+  sphere(out, 0, headY, 0, headR, 230, skin, rand);
+  box(out, 0, headY - headR * 1.35, 0, headR * 0.55, headR * 0.55, headR * 0.5, 40, skin, rand);
+
+  // hair
+  if (s.hairStyle !== "bald") {
+    sphere(out, 0, headY + headR * 0.10, -headR * 0.03, headR * 1.06, 190, hair, rand, 0.45);
+    if (s.hairStyle === "long") {
+      box(out, 0, headY - headR * 1.5, -headR * 0.92, headR * 1.55, headR * 3.4, headR * 0.45, 150, hair, rand);
+      box(out, -headR * 0.92, headY - headR * 1.0, 0, headR * 0.35, headR * 2.6, headR * 1.1, 60, hair, rand);
+      box(out, headR * 0.92, headY - headR * 1.0, 0, headR * 0.35, headR * 2.6, headR * 1.1, 60, hair, rand);
+    } else if (s.hairStyle === "short") {
+      box(out, 0, headY + headR * 0.92, -headR * 0.15, headR * 1.35, headR * 0.32, headR * 1.3, 45, hair, rand);
+    } else if (s.hairStyle === "curly") {
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2;
+        sphere(out, Math.cos(a) * headR * 0.85, headY + headR * 0.35 + (i % 3) * headR * 0.22,
+          Math.sin(a) * headR * 0.85, headR * 0.40, 24, hair, rand);
+      }
+    }
+  }
+
+  // torso: shirt / jacket / dress
+  const torsoTop = shoulderY;
+  const torsoBottom = s.outfitStyle === "dress" ? hipY * 0.62 : hipY;
+  box(out, 0, (torsoTop + torsoBottom) / 2, 0,
+    chestW * 2, torsoTop - torsoBottom, depth * 2, 300, outfit, rand);
+  if (s.outfitStyle === "jacket" || s.outfitStyle === "suit") {
+    box(out, 0, (torsoTop + torsoBottom) / 2, depth * 0.42,
+      chestW * 0.45, torsoTop - torsoBottom, depth * 0.82, 80, sceneColor("white"), rand);
+  }
+  if (s.outfitStyle === "dress") {
+    box(out, 0, torsoBottom * 0.78, 0,
+      chestW * 2.9, torsoBottom * 0.6, depth * 2.2, 180, outfit, rand);
+  }
+
+  // arms
+  const armDrop = H * 0.30;
+  for (const side of [-1, 1]) {
+    const sx = side * chestW * 0.98;
+    cylinder(out, sx, shoulderY - H * 0.01, 0, side * (chestW * 1.20), shoulderY - armDrop, 0,
+      H * 0.026 * buildW, 90, outfit, rand);
+    cylinder(out, side * (chestW * 1.20), shoulderY - armDrop, 0,
+      side * (chestW * 1.28), shoulderY - armDrop - H * 0.10, H * 0.008,
+      H * 0.022, 55, skin, rand);
+    sphere(out, side * (chestW * 1.28), shoulderY - armDrop - H * 0.115, 0,
+      H * 0.028, 40, skin, rand);
+  }
+
+  // legs
+  for (const side of [-1, 1]) {
+    const lx = side * waistW * 0.55;
+    cylinder(out, lx, hipY, 0, lx, H * 0.07, 0, H * 0.040 * buildW, 120, pants, rand);
+    box(out, lx, H * 0.032, H * 0.025, H * 0.085, H * 0.055, H * 0.15, 55, shoe, rand);
+  }
+
+  // accessories
+  if (s.accessories.includes("glasses")) {
+    const gy = headY + headR * 0.12;
+    const gz = headR * 0.96;
+    for (const side of [-1, 1]) {
+      box(out, side * headR * 0.38, gy, gz, headR * 0.48, headR * 0.32, headR * 0.08, 35, sceneColor("glass"), rand);
+    }
+    box(out, 0, gy, gz, headR * 0.28, headR * 0.08, headR * 0.06, 12, sceneColor("glass"), rand);
+  }
+  if (s.accessories.includes("hat")) {
+    const brimY = headY + headR * 0.82;
+    cylinder(out, 0, brimY, 0, 0, brimY + H * 0.006, 0, headR * 1.55, 90, sceneColor("black"), rand);
+    cylinder(out, 0, brimY, 0, 0, brimY + headR * 0.9, 0, headR * 0.88, 100, sceneColor("black"), rand);
+  }
+  if (s.accessories.includes("headphones")) {
+    const bandY = headY + headR * 0.95;
+    box(out, 0, bandY, 0, headR * 2.2, headR * 0.18, headR * 0.22, 40, sceneColor("black"), rand);
+    for (const side of [-1, 1]) {
+      box(out, side * headR * 1.05, headY, 0, headR * 0.28, headR * 0.62, headR * 0.62, 35, sceneColor("black"), rand);
+    }
+  }
+  if (s.accessories.includes("mask")) {
+    box(out, 0, headY - headR * 0.25, headR * 0.86, headR * 1.25, headR * 0.55, headR * 0.10, 45, sceneColor("white"), rand);
+  }
+
+  const count = out.length / 6;
+  const pos = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    pos[i * 3] = out[i * 6];
+    pos[i * 3 + 1] = out[i * 6 + 1];
+    pos[i * 3 + 2] = out[i * 6 + 2];
+    col[i * 3] = out[i * 6 + 3];
+    col[i * 3 + 1] = out[i * 6 + 4];
+    col[i * 3 + 2] = out[i * 6 + 5];
+  }
+  return { positions: pos, colors: col, count, height: H };
+}
+
+/** Move a player on the XZ plane; yaw 0 looks toward -Z. */
+export function stepPlayer(player, keys = {}, dt = 0, bounds = 1.25) {
+  const p = { x: 0, z: 0, yaw: 0, ...(player || {}) };
+  const k = keys || {};
+  const forward = (k.w ? 1 : 0) - (k.s ? 1 : 0);
+  const right = (k.d ? 1 : 0) - (k.a ? 1 : 0);
+  if (!forward && !right) return { ...p, moving: false };
+  const len = Math.hypot(forward, right) || 1;
+  const speed = (k.shift ? 3.6 : 1.7) * Math.max(0, Math.min(0.1, dt));
+  const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+  const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+  const dx = ((fx * forward + rx * right) / len) * speed;
+  const dz = ((fz * forward + rz * right) / len) * speed;
+  return {
+    ...p,
+    x: Math.max(-bounds, Math.min(bounds, p.x + dx)),
+    z: Math.max(-bounds, Math.min(bounds, p.z + dz)),
+    moving: true,
+  };
+}
+
+export function characterSummary(spec) {
+  const s = spec || parseCharacterSpec("");
+  const hair = { black: "黑发", brown: "棕发", blonde: "金发", red: "红发", silver: "银发",
+    blue: "蓝发", green: "绿发", pink: "粉发", purple: "紫发", white: "白发", grey: "灰发" }[s.hairColor] || "黑发";
+  const style = { long: "长发", short: "短发", medium: "中发", curly: "卷发", bald: "光头" }[s.hairStyle] || "中发";
+  const cloth = { shirt: "衬衫", dress: "裙子", suit: "西装", jacket: "夹克", vest: "背心", pants: "长裤" }[s.outfitStyle] || "衬衫";
+  const acc = s.accessories.length ? ` · ${s.accessories.map((a) => ({ glasses: "眼镜", hat: "帽子", headphones: "耳机", mask: "口罩" }[a] || a)).join("、")}` : "";
+  return `${hair}${style} · ${cloth}${acc}`;
+}

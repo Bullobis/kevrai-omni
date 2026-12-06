@@ -1122,6 +1122,17 @@
               </div>
               <p class="ow-note" data-i18n="openworld.depthNote">DA3 Small 8-bit ONNX · Apache-2.0 · 社区导出；单图 CPU 约 0.3–1.5 秒，多图按张数累加。</p>
               <p class="ow-note warn" id="ow-scene-note" hidden></p>
+              <div class="ow-avatar-box">
+                <div class="ow-avatar-head">
+                  <b data-i18n="openworld.avatarTitle">文字捏人</b>
+                  <span data-i18n="openworld.avatarOffline">离线解析，不下载模型</span>
+                </div>
+                <textarea id="ow-avatar-prompt" rows="2" placeholder="银白长发、白衬衫、黑长裤、戴眼镜、个子很高" data-i18n-placeholder="openworld.avatarPlaceholder"></textarea>
+                <div class="ow-row">
+                  <button class="secondary" id="ow-avatar-apply" type="button" data-i18n="openworld.avatarApply">生成角色</button>
+                  <span class="ow-meta" id="ow-avatar-state" data-i18n="openworld.avatarIdle">输入长相描述</span>
+                </div>
+              </div>
             </div>
 
             <div class="ow-card ow-viewer-card">
@@ -1137,7 +1148,10 @@
                 </div>
               </div>
               <div class="ow-viewer-tools">
-                <span class="muted" data-i18n="openworld.dragHint">拖动旋转 · 滚轮缩放 · 双击复位</span>
+                <span class="muted" id="ow-orbit-hint" data-i18n="openworld.dragHint">拖动旋转 · 滚轮缩放 · 双击复位</span>
+                <span class="muted" id="ow-play-hint" hidden data-i18n="openworld.playHint">WASD 移动 · Shift 快跑 · 鼠标拖动看向 · 滚轮拉近</span>
+                <button class="secondary" id="ow-enter-play" type="button" data-i18n="openworld.enterPlay">进入世界</button>
+                <button class="secondary" id="ow-exit-play" type="button" hidden data-i18n="openworld.exitPlay">退出漫游</button>
                 <button class="secondary" id="ow-world-reset" type="button" data-i18n="openworld.reset">复位</button>
                 <button class="secondary" id="ow-world-spin" type="button" data-i18n="openworld.autoRotate">自动旋转</button>
                 <button class="secondary" id="ow-download-ply" type="button" hidden data-i18n="openworld.downloadPly">下载 PLY</button>

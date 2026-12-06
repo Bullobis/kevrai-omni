@@ -1944,7 +1944,7 @@
     "tabWorld": "点云世界",
     "tabStreet": "开放街景",
     "buildWorld": "把照片变成可拖动、可导出的 3D 点云",
-    "buildHint": "Depth Anything 3 估计深度与相机位姿。1 张是 2.5D 视差；2–6 张会按位姿融合成可下载的二进制 PLY，不补全背面。",
+    "buildHint": "Depth Anything 3 估计深度与相机位姿。1 张是 2.5D 视差；2–6 张会按位姿融合成可下载的二进制 PLY。生成后可进入世界，用 WASD 漫游。",
     "pickPhoto": "选择照片",
     "generateWorld": "生成 2.5D 世界",
     "downloadDepth": "下载 29MB DA3 模型",
@@ -2014,7 +2014,18 @@
     "presetBeijing": "北京",
     "presetShanghai": "上海",
     "presetTokyo": "东京",
-    "plyOnly": "当前环境不支持 WebGL；PLY 已生成，可下载后用外部查看器打开。"
+    "plyOnly": "当前环境不支持 WebGL；PLY 已生成，可下载后用外部查看器打开。",
+    "avatarTitle": "文字捏人",
+    "avatarOffline": "离线程序化角色，不调用生成模型",
+    "avatarPlaceholder": "银白长发、白衬衫、黑长裤、戴眼镜、个子很高",
+    "avatarApply": "生成角色",
+    "avatarIdle": "输入长相描述",
+    "avatarReady": "{summary} · {count} 点",
+    "avatarNoWebgl": "角色已生成，但当前环境没有 WebGL，无法显示。",
+    "enterPlay": "进入世界",
+    "exitPlay": "退出漫游",
+    "playHint": "WASD 移动 · Shift 快跑 · 鼠标拖动看向 · 滚轮拉近",
+    "playStarted": "已进入世界：WASD 移动 · Shift 快跑"
   },
   "soundlab": {
     "title": "声音工坊",

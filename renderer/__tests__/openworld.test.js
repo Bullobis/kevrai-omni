@@ -92,3 +92,60 @@ test("binary PLY parser reads XYZ/RGB and normalizes the cloud", () => {
   // Centered + scaled, so the two points are symmetric around zero.
   assert.ok(Math.abs(cloud.positions[0] + cloud.positions[3]) < 1e-6);
 });
+
+import {
+  buildAvatarPoints, characterSummary, parseCharacterSpec, stepPlayer,
+} from "../modules/openworld-logic.js";
+
+test("character parser reads hair, clothes, height and accessories", () => {
+  const s = parseCharacterSpec("银白长发，白衬衫，黑长裤，戴眼镜，个子很高");
+  assert.equal(s.hairColor, "silver");
+  assert.equal(s.hairStyle, "long");
+  assert.equal(s.outfitColor, "white");
+  assert.equal(s.outfitStyle, "shirt");
+  assert.equal(s.height, "tall");
+  assert.deepEqual(s.accessories, ["glasses"]);
+  assert.match(characterSummary(s), /银发长发/);
+  assert.match(characterSummary(s), /眼镜/);
+});
+
+test("character parser handles defaults and bald/hat/skin", () => {
+  const s = parseCharacterSpec("光头，深色皮肤，戴帽子，很壮");
+  assert.equal(s.hairStyle, "bald");
+  assert.equal(s.skin, "deep");
+  assert.equal(s.build, "strong");
+  assert.ok(s.accessories.includes("hat"));
+  const d = parseCharacterSpec("");
+  assert.equal(d.hairColor, "black");
+  assert.equal(d.outfitStyle, "shirt");
+});
+
+test("avatar point cloud has feet at zero and a plausible height", () => {
+  const spec = parseCharacterSpec("红发短发，蓝夹克，牛仔裤，瘦");
+  assert.equal(spec.hairColor, "red");
+  assert.equal(spec.hairStyle, "short");
+  const a = buildAvatarPoints(spec);
+  assert.ok(a.count > 800, `too few points: ${a.count}`);
+  let minY = Infinity, maxY = -Infinity;
+  for (let i = 1; i < a.positions.length; i += 3) {
+    minY = Math.min(minY, a.positions[i]);
+    maxY = Math.max(maxY, a.positions[i]);
+  }
+  assert.ok(minY > -0.01, `feet below ground: ${minY}`);
+  assert.ok(maxY > 1.2, `too short: ${maxY}`);
+  assert.ok(maxY < 2.0, `too tall: ${maxY}`);
+  assert.equal(a.colors.length, a.positions.length);
+});
+
+test("stepPlayer moves forward along -Z and clamps to bounds", () => {
+  const p = stepPlayer({ x: 0, z: 0, yaw: 0 }, { w: true }, 0.1, 1.25);
+  assert.ok(p.z < 0);
+  assert.equal(p.x, 0);
+  const clamped = stepPlayer({ x: 1.24, z: 0, yaw: -Math.PI / 2 }, { w: true }, 1, 1.25);
+  assert.equal(clamped.x, 1.25);
+  const diag = stepPlayer({ x: 0, z: 0, yaw: 0 }, { w: true, d: true }, 0.1, 1.25);
+  const len = Math.hypot(diag.x, diag.z);
+  assert.ok(Math.abs(len - 0.17) < 0.02, `diagonal speed not normalized: ${len}`);
+  const still = stepPlayer({ x: 0, z: 0, yaw: 0 }, {}, 0.1, 1.25);
+  assert.equal(still.moving, false);
+});

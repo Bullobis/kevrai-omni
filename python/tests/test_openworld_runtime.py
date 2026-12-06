@@ -185,3 +185,35 @@ def test_scene_ply_path_rejects_traversal(tmp_path: Path):
         ow.scene_ply_path(tmp_path, "../secret")
     with pytest.raises(ow.OpenWorldNotFound):
         ow.scene_ply_path(tmp_path, "missing")
+
+
+def test_estimate_depth_runs_without_undefined_max_points(monkeypatch, tmp_path):
+    """Regression: the single-image path must not reference a local max_points."""
+    import sys
+    import types
+
+    import numpy as np
+    from PIL import Image
+
+    img = tmp_path / "room.jpg"
+    Image.new("RGB", (64, 48), (120, 90, 60)).save(img)
+
+    monkeypatch.setattr(ow, "depth_capabilities", lambda root: {"ready": True})
+
+    class FakeSession:
+        def get_inputs(self):
+            return [types.SimpleNamespace(name="image")]
+
+        def run(self, _names, _feed):
+            depth = np.linspace(0.5, 2.5, 322 * 322, dtype=np.float32).reshape(1, 1, 322, 322)
+            conf = np.ones((1, 1, 322, 322), dtype=np.float32)
+            return [depth, conf]
+
+    monkeypatch.setitem(sys.modules, "onnxruntime",
+                        types.SimpleNamespace(InferenceSession=lambda *a, **k: FakeSession()))
+    out = ow.estimate_depth(str(img), tmp_path)
+    assert out["width"] == 64
+    assert out["height"] == 48
+    assert out["source_data_url"].startswith("data:image/jpeg;base64,")
+    assert out["depth_data_url"].startswith("data:image/png;base64,")
+    assert out["near"] < out["far"]

@@ -159,3 +159,25 @@
 .ow-why-grid b { font-size: 12px; color: var(--acc); }
 .ow-why-grid span { font-size: 11.5px; line-height: 1.6; color: var(--mut); }
 @media (max-width: 720px) { .ow-why-grid { grid-template-columns: 1fr; } }
+
+/* Playable world + text-defined avatar */
+.ow-avatar-box {
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--bord);
+}
+.ow-avatar-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  margin-bottom: 8px;
+}
+.ow-avatar-head b { font-size: 13px; }
+.ow-avatar-head span { font-size: 10.5px; color: var(--mut); }
+.ow-avatar-box textarea {
+  width: 100%; box-sizing: border-box; resize: vertical;
+  border: 1px solid var(--bord); background: var(--bg); color: var(--fg);
+  border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 12.5px;
+  line-height: 1.55; margin-bottom: 8px;
+}
+.ow-avatar-box textarea:focus { outline: 2px solid var(--acc); outline-offset: -2px; }
+#ow-world-canvas:focus { outline: 2px solid var(--acc); outline-offset: 2px; }
+#ow-world-canvas[tabindex] { cursor: grab; }
+#ow-enter-play { border-color: var(--acc); color: var(--acc); }
+#ow-exit-play { border-color: var(--acc); background: var(--acc); color: #fff; }

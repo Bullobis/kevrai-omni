@@ -6,8 +6,9 @@ import { toast } from "./toast.js";
 import { t } from "./i18n.js";
 import { escapeHtml } from "./net.js";
 import {
-  TURTLE_PUZZLES, VERDICT_LABEL, chooseSnakeAction, createSnakeGame,
-  parseScriptLines, ruleTurtleAnswer, scriptToText, stepSnake,
+  TURTLE_PUZZLES, VERDICT_LABEL, buildAvatarPoints, characterSummary,
+  chooseSnakeAction, createSnakeGame, parseCharacterSpec, parseScriptLines,
+  ruleTurtleAnswer, scriptToText, stepPlayer, stepSnake,
 } from "./openworld-logic.js";
 
 const $ = (s, root = document) => root.querySelector(s);
@@ -103,6 +104,31 @@ function perspective(fovy, aspect, near, far) {
     0, 0, (far + near) * nf, -1,
     0, 0, 2 * far * near * nf, 0,
   ]);
+}
+
+function lookAt(eye, target, up = [0, 1, 0]) {
+  const zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+  let zl = Math.hypot(zx, zy, zz) || 1;
+  const z = [zx / zl, zy / zl, zz / zl];
+  let x = [up[1] * z[2] - up[2] * z[1], up[2] * z[0] - up[0] * z[2], up[0] * z[1] - up[1] * z[0]];
+  const xl = Math.hypot(x[0], x[1], x[2]) || 1;
+  x = [x[0] / xl, x[1] / xl, x[2] / xl];
+  const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+  const m = new Float32Array(16);
+  m[0] = x[0]; m[1] = y[0]; m[2] = z[0];
+  m[4] = x[1]; m[5] = y[1]; m[6] = z[1];
+  m[8] = x[2]; m[9] = y[2]; m[10] = z[2];
+  m[12] = -(x[0] * eye[0] + x[1] * eye[1] + x[2] * eye[2]);
+  m[13] = -(y[0] * eye[0] + y[1] * eye[1] + y[2] * eye[2]);
+  m[14] = -(z[0] * eye[0] + z[1] * eye[1] + z[2] * eye[2]);
+  m[15] = 1;
+  return m;
+}
+
+function identity() {
+  const m = new Float32Array(16);
+  m[0] = m[5] = m[10] = m[15] = 1;
+  return m;
 }
 
 function mul(a, b) {
@@ -236,44 +262,66 @@ class PointCloudViewer {
     this.auto = false; this.drag = null;
     this.points = 0;
     this.ready = false;
+    this.play = false;
+    this.player = { x: 0, z: 0, yaw: 0 };
+    this.keys = {};
+    this.keysBound = false;
+    this.avatar = null;
+    this.groundY = -1.15;
+    this._lastTs = 0;
+    this._keyDown = (e) => this.onKey(e, true);
+    this._keyUp = (e) => this.onKey(e, false);
     if (!this.gl) return;
     const gl = this.gl;
     this.prog = program(gl, `
       attribute vec3 aPos; attribute vec3 aColor;
-      uniform mat4 uMatrix; uniform float uSize;
+      uniform mat4 uMatrix; uniform mat4 uModel; uniform float uSize;
+      uniform vec3 uTint; uniform float uTintMix;
       varying vec3 vColor;
       void main() {
-        gl_Position = uMatrix * vec4(aPos, 1.0);
+        gl_Position = uMatrix * uModel * vec4(aPos, 1.0);
         gl_PointSize = clamp(uSize / max(0.6, gl_Position.w), 1.0, 5.0);
         vColor = aColor;
       }`, `
       precision mediump float;
       varying vec3 vColor;
+      uniform vec3 uTint; uniform float uTintMix;
       void main() {
         vec2 d = gl_PointCoord - vec2(0.5);
         if (dot(d, d) > 0.25) discard;
-        gl_FragColor = vec4(vColor, 0.94);
+        gl_FragColor = vec4(mix(vColor, uTint, uTintMix), 0.94);
       }`);
     this.aPos = gl.getAttribLocation(this.prog, "aPos");
     this.aColor = gl.getAttribLocation(this.prog, "aColor");
     this.uMatrix = gl.getUniformLocation(this.prog, "uMatrix");
+    this.uModel = gl.getUniformLocation(this.prog, "uModel");
     this.uSize = gl.getUniformLocation(this.prog, "uSize");
+    this.uTint = gl.getUniformLocation(this.prog, "uTint");
+    this.uTintMix = gl.getUniformLocation(this.prog, "uTintMix");
     this.bufPos = gl.createBuffer();
     this.bufColor = gl.createBuffer();
+    this.avatarPosBuf = gl.createBuffer();
+    this.avatarColBuf = gl.createBuffer();
+    this.gridPosBuf = gl.createBuffer();
+    this.gridColBuf = gl.createBuffer();
+    this.gridCount = 0;
+    this.setGrid(-1.15, 2.6);
     this.wireInteraction();
     this.resize();
   }
 
   wireInteraction() {
     const c = this.canvas;
+    c.tabIndex = 0;
     c.addEventListener("pointerdown", (e) => {
+      c.focus();
       this.drag = { x: e.clientX, y: e.clientY, yaw: this.yaw, pitch: this.pitch };
       c.setPointerCapture(e.pointerId);
     });
     c.addEventListener("pointermove", (e) => {
       if (!this.drag) return;
       this.yaw = this.drag.yaw + (e.clientX - this.drag.x) * 0.006;
-      this.pitch = Math.max(-1.1, Math.min(1.1,
+      this.pitch = Math.max(this.play ? -0.15 : -1.1, Math.min(this.play ? 0.95 : 1.1,
         this.drag.pitch + (e.clientY - this.drag.y) * 0.006));
       this.render();
     });
@@ -281,15 +329,124 @@ class PointCloudViewer {
     c.addEventListener("pointercancel", () => { this.drag = null; });
     c.addEventListener("wheel", (e) => {
       e.preventDefault();
-      this.dist = Math.max(1.5, Math.min(6.5, this.dist + Math.sign(e.deltaY) * 0.28));
+      const min = this.play ? 1.8 : 1.5;
+      const max = this.play ? 6.5 : 6.5;
+      this.dist = Math.max(min, Math.min(max, this.dist + Math.sign(e.deltaY) * 0.28));
       this.render();
     }, { passive: false });
     c.addEventListener("dblclick", () => this.reset());
     window.addEventListener("resize", () => { this.resize(); this.render(); });
   }
 
-  reset() {
+  onKey(e, down) {
+    if (!this.play) return;
+    const tag = (e.target && e.target.tagName) || "";
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    const k = String(e.key || "").toLowerCase();
+    const map = { w: "w", a: "a", s: "s", d: "d", arrowup: "w", arrowleft: "a",
+      arrowdown: "s", arrowright: "d" };
+    if (k === "shift") { this.keys.shift = down; return; }
+    const slot = map[k];
+    if (!slot) return;
+    e.preventDefault();
+    this.keys[slot] = down;
+    if (down) this.render();
+  }
+
+  enterPlay() {
+    if (!this.gl) return false;
+    this.play = true;
+    this.auto = false;
+    this.drag = null;
+    this.player = { x: 0, z: 0, yaw: 0 };
+    this.yaw = 0;
+    this.pitch = 0.16;
+    this.dist = 2.45;
+    this.keys = {};
+    if (!this.keysBound) {
+      window.addEventListener("keydown", this._keyDown);
+      window.addEventListener("keyup", this._keyUp);
+      this.keysBound = true;
+    }
+    this._lastTs = 0;
+    requestAnimationFrame((ts) => this.tick(ts));
+    this.render();
+    return true;
+  }
+
+  exitPlay() {
+    this.play = false;
+    this.keys = {};
     this.yaw = 0; this.pitch = 0; this.dist = 3.2;
+    if (this.keysBound) {
+      window.removeEventListener("keydown", this._keyDown);
+      window.removeEventListener("keyup", this._keyUp);
+      this.keysBound = false;
+    }
+    this.render();
+  }
+
+  tick(ts) {
+    if (!this.play) return;
+    const dt = this._lastTs ? Math.min(0.08, (ts - this._lastTs) / 1000) : 0;
+    this._lastTs = ts;
+    if (dt > 0) {
+      this.player.yaw = this.yaw;
+      const next = stepPlayer(this.player, this.keys,
+        dt, Math.max(1.3, this.boundsSpan ? this.boundsSpan * 0.47 : 1.25));
+      if (next.moving) {
+        this.player = { x: next.x, z: next.z, yaw: this.player.yaw };
+        this.render();
+      }
+    }
+    requestAnimationFrame((t) => this.tick(t));
+  }
+
+  setGrid(y, span) {
+    if (!this.gl) return;
+    const n = 21;
+    const half = Math.max(1.2, span * 0.62);
+    const pos = [];
+    const col = [];
+    const c = [0.12, 0.31, 0.40];
+    const step = (half * 2) / (n - 1);
+    for (let i = 0; i < n; i++) {
+      const v = -half + i * step;
+      for (let j = 0; j < 40; j++) {
+        const t = -half + (j / 39) * half * 2;
+        pos.push(t, y, v); col.push(c[0], c[1], c[2]);
+        pos.push(v, y, t); col.push(c[0], c[1], c[2]);
+      }
+    }
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.gridPosBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.gridColBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(col), gl.STATIC_DRAW);
+    this.gridCount = pos.length / 3;
+  }
+
+  setAvatar(points) {
+    if (!this.gl) return false;
+    this.avatar = points;
+    if (!points || !points.count) return false;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.avatarPosBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, points.positions, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.avatarColBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, points.colors, gl.STATIC_DRAW);
+    if (!this.play) { this.pitch = 0.18; this.dist = 3.4; }
+    this.render();
+    return true;
+  }
+
+  reset() {
+    if (this.play) {
+      this.player = { x: 0, z: 0, yaw: 0 };
+      this.yaw = 0; this.pitch = 0.16; this.dist = 2.45;
+    } else {
+      this.yaw = 0; this.pitch = 0; this.dist = 3.2;
+    }
     this.render();
   }
 
@@ -362,6 +519,16 @@ class PointCloudViewer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.bufColor);
     gl.bufferData(gl.ARRAY_BUFFER, col, gl.STATIC_DRAW);
     this.points = Math.floor(pos.length / 3);
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < pos.length; i += 3) {
+      if (pos[i] < minX) minX = pos[i]; if (pos[i] > maxX) maxX = pos[i];
+      if (pos[i + 1] < minY) minY = pos[i + 1]; if (pos[i + 1] > maxY) maxY = pos[i + 1];
+      if (pos[i + 2] < minZ) minZ = pos[i + 2]; if (pos[i + 2] > maxZ) maxZ = pos[i + 2];
+    }
+    this.boundsSpan = Math.max(maxX - minX, maxY - minY, maxZ - minZ) || 2.6;
+    this.groundY = minY + (maxY - minY) * 0.02;
+    this.setGrid(this.groundY, this.boundsSpan);
     this.ready = true;
     this.resize();
     this.render();
@@ -378,7 +545,7 @@ class PointCloudViewer {
   }
 
   render() {
-    if (!this.gl || !this.ready) return;
+    if (!this.gl || (!this.ready && !this.avatar)) return;
     const gl = this.gl;
     const w = this.canvas.width, h = this.canvas.height;
     gl.viewport(0, 0, w, h);
@@ -386,17 +553,69 @@ class PointCloudViewer {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(this.prog);
-    const proj = perspective(1.0, w / h, 0.1, 20);
-    const view = mul(translate(0, 0, -this.dist), mul(rotX(this.pitch), rotY(this.yaw)));
+    const proj = perspective(1.0, w / h, 0.1, 30);
+    let view;
+    if (this.play) {
+      const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+      const eye = [
+        this.player.x + Math.sin(this.yaw) * cp * this.dist,
+        this.groundY + 0.95 + sp * this.dist,
+        this.player.z + Math.cos(this.yaw) * cp * this.dist,
+      ];
+      view = lookAt(eye, [this.player.x, this.groundY + 0.9, this.player.z]);
+    } else {
+      view = mul(translate(0, 0, -this.dist), mul(rotX(this.pitch), rotY(this.yaw)));
+    }
     gl.uniformMatrix4fv(this.uMatrix, false, mul(proj, view));
+    gl.uniformMatrix4fv(this.uModel, false, identity());
     gl.uniform1f(this.uSize, 2.0 * Math.min(2, window.devicePixelRatio || 1));
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufPos);
-    gl.enableVertexAttribArray(this.aPos);
-    gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufColor);
-    gl.enableVertexAttribArray(this.aColor);
-    gl.vertexAttribPointer(this.aColor, 3, gl.FLOAT, false, 0, 0);
-    gl.drawArrays(gl.POINTS, 0, this.points);
+    gl.uniform3f(this.uTint, 0.02, 0.02, 0.03);
+    gl.uniform1f(this.uTintMix, 0);
+    if (this.gridCount) {
+      gl.uniform1f(this.uSize, 1.3 * Math.min(2, window.devicePixelRatio || 1));
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.gridPosBuf);
+      gl.enableVertexAttribArray(this.aPos);
+      gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.gridColBuf);
+      gl.enableVertexAttribArray(this.aColor);
+      gl.vertexAttribPointer(this.aColor, 3, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.POINTS, 0, this.gridCount);
+      gl.uniform1f(this.uSize, 2.0 * Math.min(2, window.devicePixelRatio || 1));
+    }
+    if (this.ready) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.bufPos);
+      gl.enableVertexAttribArray(this.aPos);
+      gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.bufColor);
+      gl.enableVertexAttribArray(this.aColor);
+      gl.vertexAttribPointer(this.aColor, 3, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.POINTS, 0, this.points);
+    }
+    if (this.avatar && this.avatar.count) {
+      const px = this.play ? this.player.x : 0;
+      const pz = this.play ? this.player.z : 0;
+      const model = this.play
+        ? mul(translate(px, this.groundY, pz), rotY(this.yaw + Math.PI))
+        : translate(px, this.groundY, pz);
+      // The avatar is a UI-level guide: keep it readable even when the raw
+      // reconstruction shell is between the camera and the figure.
+      gl.disable(gl.DEPTH_TEST);
+      gl.uniformMatrix4fv(this.uModel, false, model);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.avatarPosBuf);
+      gl.enableVertexAttribArray(this.aPos);
+      gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.avatarColBuf);
+      gl.enableVertexAttribArray(this.aColor);
+      gl.vertexAttribPointer(this.aColor, 3, gl.FLOAT, false, 0, 0);
+      // dark halo pass: keeps the guide readable against bright point clouds
+      gl.uniform1f(this.uSize, 9.0 * Math.min(2, window.devicePixelRatio || 1));
+      gl.uniform1f(this.uTintMix, 1);
+      gl.drawArrays(gl.POINTS, 0, this.avatar.count);
+      gl.uniform1f(this.uSize, 4.6 * Math.min(2, window.devicePixelRatio || 1));
+      gl.uniform1f(this.uTintMix, 0);
+      gl.drawArrays(gl.POINTS, 0, this.avatar.count);
+      gl.enable(gl.DEPTH_TEST);
+    }
   }
 }
 
@@ -521,12 +740,22 @@ export async function initOpenWorld() {
   worldInited = true;
   wireSubtabs("#pane-openworld", "ow-tab", "ow-view");
   const canvas = $("#ow-world-canvas");
-  if (canvas) worldViewer = new PointCloudViewer(canvas);
+  if (canvas) {
+    worldViewer = new PointCloudViewer(canvas);
+    try {
+      if (localStorage.getItem("kevrai:openworld-debug") === "1") {
+        window.__owViewer = worldViewer;
+      }
+    } catch (_) { /* private mode */ }
+  }
   $("#ow-world-reset")?.addEventListener("click", () => worldViewer?.reset());
   $("#ow-world-spin")?.addEventListener("click", (e) => {
     const on = e.currentTarget.classList.toggle("active");
     worldViewer?.setAuto(on);
   });
+  $("#ow-avatar-apply")?.addEventListener("click", applyAvatarFromText);
+  $("#ow-enter-play")?.addEventListener("click", enterPlay);
+  $("#ow-exit-play")?.addEventListener("click", exitPlay);
   $("#ow-pick-image")?.addEventListener("click", async () => {
     try {
       const paths = await api.pickImages();
@@ -575,11 +804,64 @@ function wireSubtabs(rootSel, dataKey, viewKey) {
   $$(`[data-${dataKey}]`, root).forEach((btn) => {
     btn.addEventListener("click", () => {
       $$(`[data-${dataKey}]`, root).forEach((b) => b.classList.toggle("active", b === btn));
+      const target = btn.dataset[dataKey.replace(/-([a-z])/g, (_, c) => c.toUpperCase())];
       $$(`[data-${viewKey}]`, root).forEach((v) => {
-        v.hidden = v.dataset[viewKey.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] !== btn.dataset[dataKey.replace(/-([a-z])/g, (_, c) => c.toUpperCase())];
+        v.hidden = v.dataset[viewKey.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] !== target;
       });
+      if (rootSel === "#pane-openworld" && target !== "world") exitPlay();
     });
   });
+}
+
+function setPlayUI(on) {
+  const enter = $("#ow-enter-play");
+  const exit = $("#ow-exit-play");
+  const orbit = $("#ow-orbit-hint");
+  const play = $("#ow-play-hint");
+  if (enter) enter.hidden = on;
+  if (exit) exit.hidden = !on;
+  if (orbit) orbit.hidden = on;
+  if (play) play.hidden = !on;
+  const spin = $("#ow-world-spin");
+  if (spin) { spin.disabled = on; if (on) spin.classList.remove("active"); }
+}
+
+function applyAvatarFromText() {
+  const input = $("#ow-avatar-prompt");
+  const state = $("#ow-avatar-state");
+  const spec = parseCharacterSpec(input ? input.value : "");
+  const points = buildAvatarPoints(spec);
+  if (state) {
+    state.textContent = t("openworld.avatarReady", {
+      summary: characterSummary(spec), count: points.count,
+    }) || `${characterSummary(spec)} · ${points.count} 点`;
+  }
+  if (!worldViewer) return;
+  if (!worldViewer.gl) {
+    if (state) state.textContent = t("openworld.avatarNoWebgl") || "角色已生成，但当前环境没有 WebGL，无法显示。";
+    return;
+  }
+  worldViewer.setAvatar(points);
+  $("#ow-world-empty").hidden = true;
+}
+
+function enterPlay() {
+  if (!worldViewer) return;
+  if (!worldViewer.gl) {
+    toast(t("openworld.noWebgl") || "当前环境不支持 WebGL", { kind: "err" });
+    return;
+  }
+  const ok = worldViewer.enterPlay();
+  if (!ok) return;
+  setPlayUI(true);
+  $("#ow-world-empty").hidden = true;
+  $("#ow-world-canvas")?.focus();
+  toast(t("openworld.playStarted") || "已进入世界：WASD 移动", { kind: "ok" });
+}
+
+function exitPlay() {
+  worldViewer?.exitPlay();
+  setPlayUI(false);
 }
 
 function renderDepthState(d) {

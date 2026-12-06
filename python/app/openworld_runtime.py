@@ -317,7 +317,6 @@ def estimate_depth(
     caps = depth_capabilities(data_root)
     if not caps["ready"]:
         raise OpenWorldUnavailable("深度模型未安装，请先下载 29MB 的 Depth Anything 3 Small 模型")
-    max_points = max(10_000, min(SCENE_MAX_POINTS, int(max_points)))
 
     try:
         import numpy as np

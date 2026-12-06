@@ -1944,7 +1944,7 @@
     "tabWorld": "Point cloud",
     "tabStreet": "Open streets",
     "buildWorld": "Turn photos into a draggable, exportable 3D point cloud",
-    "buildHint": "Depth Anything 3 estimates depth and camera poses. One photo is 2.5D parallax; 2–6 photos are fused by pose into a downloadable binary PLY. Hidden surfaces are not invented.",
+    "buildHint": "Depth Anything 3 estimates depth and camera pose. One photo gives 2.5D parallax; 2–6 photos fuse into a downloadable binary PLY. Enter the world and walk with WASD.",
     "pickPhoto": "Choose photo",
     "generateWorld": "Build 2.5D world",
     "downloadDepth": "Download 29MB DA3 model",
@@ -2014,7 +2014,18 @@
     "presetBeijing": "Beijing",
     "presetShanghai": "Shanghai",
     "presetTokyo": "Tokyo",
-    "plyOnly": "WebGL is unavailable in this environment. The PLY was generated; download it and open it in an external viewer."
+    "plyOnly": "WebGL is unavailable in this environment. The PLY was generated; download it and open it in an external viewer.",
+    "avatarTitle": "Text avatar",
+    "avatarOffline": "Procedural avatar · no generative model",
+    "avatarPlaceholder": "silver long hair, white shirt, black trousers, glasses, tall",
+    "avatarApply": "Build avatar",
+    "avatarIdle": "Describe the look",
+    "avatarReady": "{summary} · {count} pts",
+    "avatarNoWebgl": "Avatar built, but WebGL is unavailable here, so it cannot be shown.",
+    "enterPlay": "Enter world",
+    "exitPlay": "Exit walk",
+    "playHint": "WASD move · Shift run · drag to look · wheel zoom",
+    "playStarted": "Entered the world: WASD to move, Shift to run"
   },
   "soundlab": {
     "title": "Audio lab",

@@ -894,8 +894,8 @@ function createWindow(bootstrapMode = false) {
       nodeIntegration: false,
       sandbox: true,
       webviewTag: false,
-      // Disable things we don't use:
-      webgl: false,
+      // WebGL powers the local point-cloud world viewer; keep it on.
+      webgl: true,
       plugins: false,
       experimentalFeatures: false,
       allowRunningInsecureContent: false,
