@@ -23,6 +23,8 @@ export class WorldStage extends RigStage {
   constructor(canvas, opts = {}) {
     super(canvas, { ...opts, bounds: Number.isFinite(opts.bounds) ? opts.bounds : 26 });
     this.worldSeed = Number.isFinite(opts.seed) ? opts.seed : 11;
+    // 默认朝向湖面与木栈道，而不是对着一片空草地。
+    this.player = { x: 0, z: 0, yaw: 0.9, facing: 0.9 };
     this.worldGroup = null;
     this.cloud = null;
     this.cloudInfo = null;
@@ -97,15 +99,15 @@ export class WorldStage extends RigStage {
     const cloudMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.62,
       depthWrite: false,
       fog: false,
     });
     for (let i = 0; i < 9; i++) {
       const cloud = new THREE.Group();
       const a = (i / 9) * Math.PI * 2 + 0.4;
-      const r = 85 + ((i * 23) % 55);
-      cloud.position.set(Math.cos(a) * r, 42 + ((i * 13) % 24), Math.sin(a) * r);
+      const r = 72 + ((i * 23) % 58);
+      cloud.position.set(Math.cos(a) * r, 30 + ((i * 13) % 22), Math.sin(a) * r);
       cloud.scale.setScalar(0.8 + ((i * 7) % 5) * 0.16);
       const puffs = [
         [0, 0, 0, 7.5, 2.6, 4.2],
@@ -149,11 +151,18 @@ export class WorldStage extends RigStage {
     group.add(this._makeTerrain());
     group.add(this._makeWater());
     group.add(this._makeMountains(seed));
+    group.add(this._makePath());
     group.add(this._makeMeadow(seed));
+    group.add(this._makeDock());
+    group.add(this._makeCabin());
 
-    const props = scatterProps(seed, 58, { bounds: 30, minRadius: 5.5 });
+    // 给木屋留一块空地，否则它会被树完全挡住。
+    const props = scatterProps(seed, 58, { bounds: 30, minRadius: 5.5 }).filter(
+      (p) => Math.hypot(p.x - 9, p.z - 7) > 4.3,
+    );
     group.add(this._makeProps(props));
     this.colliders = props.map((p) => ({ x: p.x, z: p.z, r: 0.34 + p.scale * 0.36 }));
+    this.colliders.push({ x: 9, z: 7, r: 2.8 });
     this.propCount = props.length;
     this.treeCount = props.filter((p) => p.type === "tree").length;
     this.rockCount = this.propCount - this.treeCount;
@@ -211,16 +220,26 @@ export class WorldStage extends RigStage {
 
   _makeMountains(seed) {
     const g = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({ color: 0x7d93a4, roughness: 1, flatShading: true });
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2 + (seed % 7) * 0.11;
-      const r = 78 + ((i * 37 + seed * 13) % 30);
-      const h = 18 + ((i * 17 + seed * 5) % 15);
-      const base = 15 + ((i * 11 + seed) % 11);
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(base, h, 5), mat);
-      cone.position.set(Math.cos(a) * r, h / 2 - 2.6, Math.sin(a) * r);
-      cone.rotation.y = a;
-      g.add(cone);
+    const layers = [
+      { r: 138, n: 40, h: [20, 38], base: [16, 26], colors: [0x9db3c4, 0xa9bccb, 0x91a9bb] },
+      { r: 110, n: 36, h: [15, 29], base: [14, 22], colors: [0x8199ac, 0x8da4b6, 0x768fa3] },
+      { r: 86, n: 28, h: [10, 21], base: [11, 18], colors: [0x6d879a, 0x7a92a3, 0x647f93] },
+    ];
+    for (const layer of layers) {
+      const mats = layer.colors.map(
+        (color) => new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true }),
+      );
+      for (let i = 0; i < layer.n; i++) {
+        const a = (i / layer.n) * Math.PI * 2 + (seed % 11) * 0.07 + layer.r * 0.01;
+        const jitter = ((i * 37 + seed * 13) % 11) / 11;
+        const r = layer.r + jitter * 18;
+        const h = layer.h[0] + ((i * 17 + seed * 5) % 100) / 100 * (layer.h[1] - layer.h[0]);
+        const base = layer.base[0] + ((i * 11 + seed) % 100) / 100 * (layer.base[1] - layer.base[0]);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(base, h, 5), mats[i % mats.length]);
+        cone.position.set(Math.cos(a) * r, h / 2 - 3.2, Math.sin(a) * r);
+        cone.rotation.y = a + jitter;
+        g.add(cone);
+      }
     }
     return g;
   }
@@ -246,6 +265,7 @@ export class WorldStage extends RigStage {
       const z = Math.sin(ang) * r;
       const y = terrainHeight(x, z);
       if (y < -0.72) continue;
+      if ((this._pathPoints || []).some((q) => (x - q.x) ** 2 + (z - q.z) ** 2 < 0.72 ** 2)) continue;
       dummy.position.set(x, y, z);
       dummy.rotation.set(0, rand() * Math.PI * 2, 0);
       const sc = 0.7 + rand() * 0.9;
@@ -268,24 +288,137 @@ export class WorldStage extends RigStage {
     const flowerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
     const flowers = new THREE.InstancedMesh(head, flowerMat, flowerCount);
     const petals = [0xf4d35e, 0xf7f2df, 0xb98bc9, 0xe98b7a];
-    for (let i = 0; i < flowerCount; i++) {
+    let nf = 0;
+    for (let i = 0; i < flowerCount * 2 && nf < flowerCount; i++) {
       const ang = rand() * Math.PI * 2;
       const r = 2 + Math.sqrt(rand()) * 32;
       const x = Math.cos(ang) * r;
       const z = Math.sin(ang) * r;
       const y = terrainHeight(x, z);
+      if ((this._pathPoints || []).some((q) => (x - q.x) ** 2 + (z - q.z) ** 2 < 0.8 ** 2)) continue;
       dummy.position.set(x, Math.max(y, -0.7) + 0.26, z);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.setScalar(0.8 + rand() * 0.7);
       dummy.updateMatrix();
-      flowers.setMatrixAt(i, dummy.matrix);
-      flowers.setColorAt(i, tint.setHex(petals[(i * 7) % petals.length]));
+      flowers.setMatrixAt(nf, dummy.matrix);
+      flowers.setColorAt(nf, tint.setHex(petals[(nf * 7) % petals.length]));
+      nf++;
     }
+    flowers.count = nf;
     flowers.instanceMatrix.needsUpdate = true;
     if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
     group.add(flowers);
 
     return group;
+  }
+
+  _makePath() {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 2.2),
+      new THREE.Vector3(-2.2, 0, 1.6),
+      new THREE.Vector3(-4.8, 0, 1.1),
+      new THREE.Vector3(-7.0, 0, 0.55),
+      new THREE.Vector3(-8.5, 0, 0),
+    ]);
+    const N = 72;
+    const half = 0.62;
+    const pos = [];
+    const idx = [];
+    this._pathPoints = [];
+    for (let i = 0; i <= N; i++) {
+      const p = curve.getPoint(i / N);
+      this._pathPoints.push({ x: p.x, z: p.z });
+      const t = curve.getTangent(i / N).normalize();
+      const sx = -t.z * half;
+      const sz = t.x * half;
+      const y = terrainHeight(p.x, p.z) + 0.028;
+      pos.push(p.x + sx, y, p.z + sz, p.x - sx, y, p.z - sz);
+      if (i < N) {
+        const a = i * 2;
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({
+        color: 0x9a8260,
+        roughness: 1,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+    );
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  _makeDock() {
+    const g = new THREE.Group();
+    const wood = new THREE.MeshStandardMaterial({ color: 0x6e5741, roughness: 0.92 });
+    const woodDark = new THREE.MeshStandardMaterial({ color: 0x57432f, roughness: 0.95 });
+    const plankGeo = new THREE.BoxGeometry(0.62, 0.12, 2.5);
+    for (let i = 0; i < 11; i++) {
+      const plank = new THREE.Mesh(plankGeo, i % 2 ? wood : woodDark);
+      plank.position.set(-8.75 - i * 0.68, -0.2, 0);
+      plank.castShadow = true;
+      plank.receiveShadow = true;
+      g.add(plank);
+    }
+    const postGeo = new THREE.CylinderGeometry(0.12, 0.14, 1.5, 7);
+    for (const x of [-9.1, -12.1, -15.1]) {
+      for (const z of [-1.05, 1.05]) {
+        const post = new THREE.Mesh(postGeo, woodDark);
+        post.position.set(x, -0.78, z);
+        post.castShadow = true;
+        g.add(post);
+      }
+    }
+    return g;
+  }
+
+  _makeCabin() {
+    const g = new THREE.Group();
+    const y = terrainHeight(9, 7);
+    g.position.set(9, y, 7);
+    g.rotation.y = Math.atan2(-9, -7);
+    const wall = new THREE.MeshStandardMaterial({ color: 0x8a6c4e, roughness: 0.94 });
+    const roof = new THREE.MeshStandardMaterial({ color: 0x5a3f35, roughness: 0.96, flatShading: true });
+    const trim = new THREE.MeshStandardMaterial({ color: 0x4f3a2a, roughness: 0.9 });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(3.9, 2.5, 3.3), wall);
+    body.position.y = 1.25;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    g.add(body);
+
+    const top = new THREE.Mesh(new THREE.ConeGeometry(3.15, 1.55, 4), roof);
+    top.position.y = 3.25;
+    top.rotation.y = Math.PI / 4;
+    top.castShadow = true;
+    g.add(top);
+
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.65, 0.08), trim);
+    door.position.set(0, 0.83, 1.68);
+    g.add(door);
+
+    const windowMat = new THREE.MeshStandardMaterial({
+      color: 0xffd27a,
+      emissive: 0xffb347,
+      emissiveIntensity: 0.55,
+      roughness: 0.4,
+    });
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.06), windowMat);
+    win.position.set(1.1, 1.45, 1.68);
+    g.add(win);
+
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.3, 0.5), trim);
+    chimney.position.set(-1.0, 3.6, -0.8);
+    chimney.castShadow = true;
+    g.add(chimney);
+    return g;
   }
 
   _makeProps(props) {
@@ -346,11 +479,13 @@ export class WorldStage extends RigStage {
   }
 
   groundHeightAt(x, z) {
+    // 木栈道是可走的地面，否则角色会在岸边被深水挡住。
+    if (x <= -8.45 && x >= -15.55 && Math.abs(z) <= 1.2) return -0.14;
     return terrainHeight(x, z);
   }
 
   reset() {
-    this.player = { x: 0, z: 0, yaw: 0, facing: Math.PI };
+    this.player = { x: 0, z: 0, yaw: 0.9, facing: 0.9 };
     this.camera = { distance: 4.8, pitch: 0.28, height: 1.55 };
     this._prevPlayer = { x: 0, z: 0 };
     if (this.model) {
