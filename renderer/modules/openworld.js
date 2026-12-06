@@ -756,6 +756,7 @@ export async function initOpenWorld() {
   $("#ow-avatar-apply")?.addEventListener("click", applyAvatarFromText);
   $("#ow-enter-play")?.addEventListener("click", enterPlay);
   $("#ow-exit-play")?.addEventListener("click", exitPlay);
+  wireRigTab();
   $("#ow-pick-image")?.addEventListener("click", async () => {
     try {
       const paths = await api.pickImages();
@@ -809,8 +810,161 @@ function wireSubtabs(rootSel, dataKey, viewKey) {
         v.hidden = v.dataset[viewKey.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] !== target;
       });
       if (rootSel === "#pane-openworld" && target !== "world") exitPlay();
+      if (rootSel === "#pane-openworld" && target !== "rig") exitRigPlay();
+      if (rootSel === "#pane-openworld" && target === "rig") rigStage?.resize();
     });
   });
+}
+
+// ---------------------------------------------------------------------------
+// 骨骼角色子页（GLB / FBX + AnimationMixer + 第三人称 WASD）
+// ---------------------------------------------------------------------------
+let rigStage = null;
+let rigMod = null;
+
+function toArrayBuffer(bytes) {
+  if (bytes instanceof ArrayBuffer) return bytes;
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+}
+
+async function ensureRigStage() {
+  if (rigStage) return rigStage;
+  const canvas = $("#ow-rig-canvas");
+  if (!canvas) return null;
+  rigMod = rigMod || await import("./openworld-rig.js");
+  rigStage = new rigMod.RigStage(canvas);
+  if (!rigStage.webgl) {
+    toast(t("openworld.noWebgl") || "当前环境不支持 WebGL", { kind: "err" });
+  }
+  try {
+    if (localStorage.getItem("kevrai:openworld-debug") === "1") {
+      window.__rigStage = rigStage;
+    }
+  } catch (_) { /* private mode */ }
+  return rigStage;
+}
+
+function setRigPlayUI(on) {
+  const enter = $("#ow-rig-enter");
+  const exit = $("#ow-rig-exit");
+  if (enter) enter.hidden = on;
+  if (exit) exit.hidden = !on;
+}
+
+async function loadRigModel(kind, source) {
+  const info = $("#ow-rig-info");
+  const meta = $("#ow-rig-meta");
+  const pathEl = $("#ow-rig-path");
+  const stage = await ensureRigStage();
+  if (!stage) return;
+  if (!stage.webgl) {
+    if (info) info.textContent = t("openworld.noWebgl") || "当前环境不支持 WebGL";
+    return;
+  }
+  try {
+    const bytes = kind === "sample" ? await api.rigSample() : await api.rigReadModel(source);
+    const buf = toArrayBuffer(bytes);
+    const useGlb = kind === "sample" || /\.glb$/i.test(source || "");
+    const stats = useGlb ? await stage.loadGlb(buf) : await stage.loadFbx(buf);
+    if (pathEl) pathEl.textContent = kind === "sample" ? t("openworld.rigSamplePath") : source;
+    if (info) {
+      info.textContent = t("openworld.rigLoaded", {
+        bones: stats.bones, verts: stats.vertices,
+        clips: stats.clips.length ? stats.clips.join(" / ") : "—",
+      });
+    }
+    if (meta) {
+      meta.textContent = `${stats.bones} ${t("openworld.rigBones")} · ${stats.clips.length} ${t("openworld.rigClips")}`;
+    }
+    $("#ow-rig-empty").hidden = true;
+    if (stats.skinned === 0 && info) info.textContent += ` · ${t("openworld.rigNoSkin")}`;
+  } catch (e) {
+    if (info) info.textContent = errText(e);
+    toast(errText(e), { kind: "err" });
+  }
+}
+
+function applyRigLook() {
+  const input = $("#ow-rig-prompt");
+  const state = $("#ow-rig-look-state");
+  if (!rigStage) {
+    if (state) state.textContent = t("openworld.rigLoadFirst") || "先载入角色";
+    return;
+  }
+  const spec = rigStage.applyPrompt(input ? input.value : "");
+  if (state) state.textContent = characterSummary(spec);
+}
+
+function enterRigPlay() {
+  if (!rigStage) {
+    toast(t("openworld.rigLoadFirst") || "先载入角色", { kind: "err" });
+    return;
+  }
+  if (!rigStage.enterPlay()) {
+    toast(t("openworld.noWebgl") || "当前环境不支持 WebGL", { kind: "err" });
+    return;
+  }
+  setRigPlayUI(true);
+  $("#ow-rig-canvas")?.focus();
+  toast(t("openworld.rigStarted") || "开始游玩：WASD 移动", { kind: "ok" });
+}
+
+function exitRigPlay() {
+  rigStage?.exitPlay();
+  setRigPlayUI(false);
+}
+
+function wireRigTab() {
+  $("#ow-rig-sample")?.addEventListener("click", () => loadRigModel("sample"));
+  $("#ow-rig-pick")?.addEventListener("click", async () => {
+    try {
+      const p = await api.pickModel();
+      if (!p) return;
+      await loadRigModel("file", p);
+    } catch (e) {
+      toast(errText(e), { kind: "err" });
+    }
+  });
+  $("#ow-rig-apply")?.addEventListener("click", applyRigLook);
+  $("#ow-rig-enter")?.addEventListener("click", enterRigPlay);
+  $("#ow-rig-exit")?.addEventListener("click", exitRigPlay);
+  $("#ow-rig-reset")?.addEventListener("click", () => rigStage?.reset());
+  loadPipelineStatus();
+}
+
+async function loadPipelineStatus() {
+  const box = $("#ow-rig-pipeline-status");
+  if (!box) return;
+  try {
+    const p = await api.openworldPipelineStatus();
+    const gpu = p.gpu || {};
+    const head = gpu.available
+      ? `${gpu.name || "NVIDIA"} · ${Math.round((gpu.memory_mb || 0) / 1024)}GB`
+      : (t("openworld.rigNoGpu") || "未检测到 NVIDIA 显卡");
+    const rows = (p.stages || []).map((s) => {
+      const state = s.ready
+        ? (t("openworld.rigStageReady") || "可用")
+        : s.installed
+          ? (t("openworld.rigStagePartial") || "已装代码，缺权重或显存")
+          : (t("openworld.rigStageMissing") || "未安装");
+      const cls = s.ready ? "ok" : s.installed ? "warn" : "";
+      const need = `${s.min_vram_gb}GB+`;
+      const title = s.ready
+        ? `${s.name} · ${state}`
+        : `${s.name} · ${state} · ${need}`;
+      const hint = s.ready ? "" : `<code>${escapeHtml(s.install_hint)}</code>`;
+      return `<div class="ow-rig-status-row">
+        <span class="ow-rig-dot ${cls}"></span>
+        <span class="ow-rig-status-name" title="${escapeHtml(title)}">${escapeHtml(s.name)}</span>
+        <span class="ow-rig-status-state ${cls}">${escapeHtml(state)}</span>
+        ${hint}
+      </div>`;
+    }).join("");
+    box.innerHTML = `<p class="ow-note">GPU：${escapeHtml(head)} · ${p.ready_count}/${p.total}</p>${rows}`;
+  } catch (e) {
+    box.innerHTML = `<p class="ow-note warn">${escapeHtml(errText(e))}</p>`;
+  }
 }
 
 function setPlayUI(on) {

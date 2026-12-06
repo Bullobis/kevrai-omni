@@ -86,6 +86,7 @@ from . import (
     rerank_runtime,
     special_runtime,
     vllm_runtime,
+    world_pipeline,
 )
 from . import clawdchat as clawdchat_mod
 from . import converter as converter_service
@@ -7329,6 +7330,12 @@ def openworld_status(request: Request) -> dict[str, Any]:
         },
         "world_models": openworld_runtime.world_model_status(APP_ROOT),
     }
+
+
+@app.get("/api/openworld/pipeline/status")
+def openworld_pipeline_status() -> dict[str, Any]:
+    """Optional 3D world / character pipeline: what is actually runnable here."""
+    return world_pipeline.pipeline_status(APP_ROOT)
 
 
 @app.get("/api/openworld/street/search")

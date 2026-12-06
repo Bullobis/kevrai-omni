@@ -181,3 +181,30 @@
 #ow-world-canvas[tabindex] { cursor: grab; }
 #ow-enter-play { border-color: var(--acc); color: var(--acc); }
 #ow-exit-play { border-color: var(--acc); background: var(--acc); color: #fff; }
+
+/* ---- 骨骼角色子页 ---- */
+#ow-rig-canvas { width: 100%; display: block; border-radius: 10px; background: #0b0e14; }
+#ow-rig-canvas:focus { outline: 2px solid var(--acc); outline-offset: 2px; }
+.ow-rig-pipeline {
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--bord);
+}
+.ow-rig-pipeline b { font-size: 13px; }
+.ow-rig-pipeline ol {
+  margin: 8px 0 8px 18px; padding: 0; font-size: 12px; line-height: 1.7; color: var(--mut);
+}
+.ow-rig-status { margin-top: 8px; }
+.ow-rig-status-row {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  font-size: 11.5px; padding: 4px 0; border-top: 1px dashed var(--bord);
+}
+.ow-rig-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mut); flex: none; }
+.ow-rig-dot.ok { background: #3fb950; }
+.ow-rig-dot.warn { background: #d29922; }
+.ow-rig-status-name { min-width: 96px; font-weight: 600; }
+.ow-rig-status-state { color: var(--mut); }
+.ow-rig-status-state.ok { color: #3fb950; }
+.ow-rig-status-state.warn { color: #d29922; }
+.ow-rig-status-row code {
+  width: 100%; font-size: 10.5px; color: var(--mut);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}

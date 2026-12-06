@@ -180,6 +180,7 @@ const api = {
   piperStream:            (params) => invoke("api:tts-piper:stream", params),
   // Open World Lab: Panoramax street search, depth point cloud, audio workshop.
   openworldStatus:        () => invoke("api:openworld:status"),
+  openworldPipelineStatus:() => invoke("api:openworld:pipeline-status"),
   openworldStreetSearch:  (payload) => invoke("api:openworld:street-search", payload),
   openworldStreetImage:   (url) => {
     assertString(url, "url", 4096);
@@ -191,6 +192,12 @@ const api = {
   openworldSceneFile:     (sceneId) => {
     assertString(sceneId, "scene_id", 80);
     return invoke("api:openworld:scene-file", sceneId);
+  },
+  // 骨骼角色：内置示例资产 + 读取本地 GLB / FBX
+  rigSample:             () => invoke("api:rig:sample"),
+  rigReadModel:          (filePath) => {
+    assertString(filePath, "path", 4096);
+    return invoke("api:rig:read-model", filePath);
   },
   openworldAudioScript:   (payload) => invoke("api:openworld:audio-script", payload),
   openworldAudioSynth:    (payload) => invoke("api:openworld:audio-synthesize", payload),
@@ -789,6 +796,7 @@ const api = {
   pickFile:     () => invoke("dialog:pickFile"),
   pickImage:    () => invoke("dialog:pickImage"),
   pickImages:   () => invoke("dialog:pickImages"),
+  pickModel:    () => invoke("dialog:pickModel"),
   saveBytes:    (opts) => invoke("dialog:saveBytes", opts),
   // Custom / frameless title bar controls (see main.js window:* handlers).
   platform: process.platform,

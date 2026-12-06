@@ -1556,6 +1556,8 @@ function registerIpc() {
   // ---- Open World Lab (v4.19.0) -----------------------------------------
   ipcMain.handle("api:openworld:status", async () =>
     sidecarFetch("/api/openworld/status"));
+  ipcMain.handle("api:openworld:pipeline-status", async () =>
+    sidecarFetch("/api/openworld/pipeline/status"));
   ipcMain.handle("api:openworld:street-search", async (_e, payload) => {
     const p = (payload && typeof payload === "object") ? payload : {};
     const lat = Number(p.lat), lon = Number(p.lon);
@@ -1611,6 +1613,23 @@ function registerIpc() {
     const r = await sidecarFetchBytes(
       `/api/openworld/scene/${encodeURIComponent(sceneId)}.ply`, 120_000);
     return new Uint8Array(r.bytes);
+  });
+  // ---- 骨骼角色（GLB / FBX）----------------------------------------------
+  // 内置示例资产：随包发布，用于在没有显卡和生成模型的机器上验证渲染链路。
+  ipcMain.handle("api:rig:sample", async () => {
+    const p = path.join(__dirname, "..", "assets", "models", "sample-rigged-mannequin.glb");
+    const buf = await fsp.readFile(p);
+    return new Uint8Array(buf);
+  });
+  ipcMain.handle("api:rig:read-model", async (_e, filePath) => {
+    assert(isString(filePath, 4096), "path: invalid");
+    const ext = path.extname(filePath).toLowerCase();
+    assert(ext === ".glb" || ext === ".fbx", "path: only .glb / .fbx");
+    const st = await fsp.stat(filePath);
+    assert(st.isFile(), "path: not a file");
+    assert(st.size > 0 && st.size <= 400 * 1024 * 1024, "path: size out of range");
+    const buf = await fsp.readFile(filePath);
+    return new Uint8Array(buf);
   });
   ipcMain.handle("api:openworld:audio-script", async (_e, payload) => {
     const p = (payload && typeof payload === "object") ? payload : {};
@@ -2077,6 +2096,15 @@ function registerIpc() {
     });
     if (r.canceled || !r.filePaths.length) return [];
     return r.filePaths.slice(0, 6);
+  });
+  ipcMain.handle("dialog:pickModel", async () => {
+    assert(!!mainWindow, "no window");
+    const r = await dialog.showOpenDialog(mainWindow, {
+      properties: ["openFile"],
+      filters: [{ name: "3D 模型", extensions: ["glb", "fbx"] }],
+    });
+    if (r.canceled || !r.filePaths.length) return null;
+    return r.filePaths[0];
   });
   ipcMain.handle("dialog:saveBytes", async (_e, opts) => {
     assert(!!mainWindow, "no window");

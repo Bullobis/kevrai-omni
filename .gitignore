@@ -62,3 +62,7 @@ catalog/models.bak-*.json
 
 # PyInstaller build venv (created by scripts/build_sidecar.sh)
 python/.venv-sidecar/
+
+# 内置示例骨骼角色：92KB、可确定性重建，供离线环境下验收渲染与动作
+!assets/models/
+!assets/models/sample-rigged-mannequin.glb

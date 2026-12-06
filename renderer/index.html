@@ -1099,6 +1099,7 @@
 
         <div class="ow-subtabs" role="tablist">
           <button class="ow-subtab active" type="button" data-ow-tab="world" data-i18n="openworld.tabWorld">点云世界</button>
+          <button class="ow-subtab" type="button" data-ow-tab="rig" data-i18n="openworld.tabRig">骨骼角色</button>
           <button class="ow-subtab" type="button" data-ow-tab="street" data-i18n="openworld.tabStreet">开放街景</button>
         </div>
 
@@ -1175,6 +1176,66 @@
             <span class="muted" data-i18n="openworld.radarHint">只列真实开源仓库；显存与许可是硬门槛，点击查看原文。</span>
           </div>
           <div class="ow-model-grid" id="ow-world-models"></div>
+        </div>
+
+        <div class="ow-view" data-ow-view="rig" hidden>
+          <div class="ow-grid">
+            <div class="ow-card">
+              <h3 data-i18n="openworld.rigTitle">带骨骼的角色：能走、能跑、能转向</h3>
+              <p class="muted" data-i18n="openworld.rigHint">载入带骨骼的 GLB / FBX，播放 Idle / Walk / Run，第三人称 WASD 控制。骨骼和动作来自模型资产本身，这里不凭空生成动作。</p>
+              <div class="ow-row">
+                <button class="primary" id="ow-rig-sample" type="button" data-i18n="openworld.rigSample">载入内置示例角色</button>
+                <button class="secondary" id="ow-rig-pick" type="button" data-i18n="openworld.rigPick">选择 GLB / FBX</button>
+              </div>
+              <p class="ow-path" id="ow-rig-path">—</p>
+              <p class="ow-note" id="ow-rig-info" data-i18n="openworld.rigIdle">尚未载入模型</p>
+              <div class="ow-avatar-box">
+                <div class="ow-avatar-head">
+                  <b data-i18n="openworld.rigLook">文字改外观</b>
+                  <span data-i18n="openworld.rigLookHint">按部位重新上色，不改模型</span>
+                </div>
+                <textarea id="ow-rig-prompt" rows="2" placeholder="红发、红夹克、黑长裤、戴帽子、个子很高" data-i18n-placeholder="openworld.rigPromptPlaceholder"></textarea>
+                <div class="ow-row">
+                  <button class="secondary" id="ow-rig-apply" type="button" data-i18n="openworld.rigApply">应用外观</button>
+                  <span class="ow-meta" id="ow-rig-look-state" data-i18n="openworld.rigLookIdle">输入长相描述</span>
+                </div>
+              </div>
+              <div class="ow-rig-pipeline">
+                <b data-i18n="openworld.rigPipelineTitle">资产从哪来</b>
+                <ol>
+                  <li data-i18n="openworld.rigStep1">HY-World 2.0：文本 / 单图生成可漫游的 3DGS 或 Mesh 场景。</li>
+                  <li data-i18n="openworld.rigStep2">人物 Mesh：Hunyuan3D 单图或文本生成，不要塞进场景流程。</li>
+                  <li data-i18n="openworld.rigStep3">UniRig：自动生成骨架与蒙皮权重，输出带骨骼的 FBX / GLB。</li>
+                  <li data-i18n="openworld.rigStep4">HY-Motion 1.0：文本生成走路、奔跑等骨骼动作。</li>
+                  <li data-i18n="openworld.rigStep5">本页：载入资产，第三人称 WASD 游玩。</li>
+                </ol>
+                <p class="ow-note warn" id="ow-rig-runtime" data-i18n="openworld.rigRuntime">生成类模型需要独立显卡；未安装时这里只做本地渲染与控制，不会假装已生成。</p>
+                <div class="ow-rig-status" id="ow-rig-pipeline-status">
+                  <span class="muted" data-i18n="app.detecting">正在检测…</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="ow-card ow-viewer-card">
+              <div class="ow-viewer-head">
+                <h3 data-i18n="openworld.rigStage">骨骼角色舞台</h3>
+                <span class="ow-meta" id="ow-rig-meta">—</span>
+              </div>
+              <div class="ow-canvas-wrap">
+                <canvas id="ow-rig-canvas" width="900" height="560"></canvas>
+                <div class="ow-canvas-empty" id="ow-rig-empty">
+                  <strong data-i18n="openworld.rigEmptyTitle">还没有角色</strong>
+                  <span data-i18n="openworld.rigEmptyHint">载入内置示例角色，或选择一个带骨骼的 GLB / FBX。</span>
+                </div>
+              </div>
+              <div class="ow-viewer-tools">
+                <span class="muted" id="ow-rig-hint" data-i18n="openworld.rigPlayHint">WASD 移动 · Shift 快跑 · 鼠标拖动看向 · 滚轮拉近 · 双击复位</span>
+                <button class="primary" id="ow-rig-enter" type="button" data-i18n="openworld.rigEnter">开始游玩</button>
+                <button class="secondary" id="ow-rig-exit" type="button" hidden data-i18n="openworld.rigExit">停止游玩</button>
+                <button class="secondary" id="ow-rig-reset" type="button" data-i18n="openworld.reset">复位</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="ow-view" data-ow-view="street" hidden>
