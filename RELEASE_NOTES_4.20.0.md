@@ -35,5 +35,6 @@
 ## 验证
 
 - Renderer：`openworld.test.js` 12 项通过；JS 语法 77 文件通过。
-- 实机：单图 86,845 点 / 1.6 秒，进入世界后 `W` 前进、`D` 右移、鼠标拖动改变 yaw；角色 1,686 点可见。
-- Python：单图深度接口实测 1.75 秒返回 source/depth。
+- 实机：单图 103,684 点 / 1.64 秒，进入世界后 `W+D` 从 `(0,0)` 移动到 `(0.50,-0.50)`，鼠标拖动后 yaw 0.54；红发角色 1,599 点可见。
+- Python：`test_openworld_runtime.py` 12 项通过；单图深度接口实测 1.6 秒返回 source/depth。
+- 安装包：AppImage 与 deb 均从包内 `sidecar` 启动，返回版本 4.20.0、WebGL 可用、世界实验室可进入漫游。
