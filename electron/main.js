@@ -1621,6 +1621,16 @@ function registerIpc() {
     const buf = await fsp.readFile(p);
     return new Uint8Array(buf);
   });
+  ipcMain.handle("api:rig:read-cloud", async (_e, filePath) => {
+    assert(isString(filePath, 4096), "path: invalid");
+    const ext = path.extname(filePath).toLowerCase();
+    assert(ext === ".ply", "path: only .ply");
+    const st = await fsp.stat(filePath);
+    assert(st.isFile(), "path: not a file");
+    assert(st.size > 0 && st.size <= 400 * 1024 * 1024, "path: size out of range");
+    const buf = await fsp.readFile(filePath);
+    return new Uint8Array(buf);
+  });
   ipcMain.handle("api:rig:read-model", async (_e, filePath) => {
     assert(isString(filePath, 4096), "path: invalid");
     const ext = path.extname(filePath).toLowerCase();
@@ -2102,6 +2112,15 @@ function registerIpc() {
     const r = await dialog.showOpenDialog(mainWindow, {
       properties: ["openFile"],
       filters: [{ name: "3D 模型", extensions: ["glb", "fbx"] }],
+    });
+    if (r.canceled || !r.filePaths.length) return null;
+    return r.filePaths[0];
+  });
+  ipcMain.handle("dialog:pickCloud", async () => {
+    assert(!!mainWindow, "no window");
+    const r = await dialog.showOpenDialog(mainWindow, {
+      properties: ["openFile"],
+      filters: [{ name: "点云 PLY", extensions: ["ply"] }],
     });
     if (r.canceled || !r.filePaths.length) return null;
     return r.filePaths[0];

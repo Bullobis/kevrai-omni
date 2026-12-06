@@ -57,6 +57,7 @@ export class RigStage {
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(4, 9, 6);
     this.scene.add(sun);
+    this.sun = sun;
 
     // 地面 + 网格：判断站位和移动方向
     const ground = new THREE.Mesh(
@@ -75,6 +76,8 @@ export class RigStage {
     );
     border.position.y = 1.2;
     this.scene.add(border);
+    // 简易舞台的地面三件套；WorldStage 会拆掉它们换成真实地形。
+    this._flatEnv = [ground, grid, border];
 
     this._bindInput();
     this.resize();
@@ -143,6 +146,17 @@ export class RigStage {
     this.camera = { distance: 2.6, pitch: 0.22, height: 1.05 };
     this._applyCamera();
     this.render();
+  }
+
+  /** 地面高度（米）。默认平地；WorldStage 覆盖成真实地形。 */
+  groundHeightAt(_x, _z) {
+    return 0;
+  }
+
+  /** 角色贴地（外部地形变化时调用）。 */
+  snapToGround() {
+    if (!this.model) return;
+    this.model.position.y = this.groundHeightAt(this.player.x, this.player.z);
   }
 
   /** 载入 GLB（ArrayBuffer）。失败抛错，不静默降级。 */
@@ -316,6 +330,7 @@ export class RigStage {
       // 模型默认朝 +z；rotY(facing + PI) 让它背对相机、朝移动方向
       this.model.position.x = this.player.x;
       this.model.position.z = this.player.z;
+      this.model.position.y = this.groundHeightAt(this.player.x, this.player.z);
       this.model.rotation.y = this.player.facing + Math.PI;
     }
     this._applyCamera();
@@ -325,8 +340,12 @@ export class RigStage {
   _applyCamera() {
     if (!this.cam) return;
     const r = cameraRig(this.player, this.camera);
-    this.cam.position.set(r.x, r.y, r.z);
-    this.cam.lookAt(r.lookX, r.lookY, r.lookZ);
+    const gy = this.groundHeightAt(this.player.x, this.player.z);
+    // 相机自身也要避开身后的坡，否则上坡时镜头会钻进地形。
+    const camGround = this.groundHeightAt(r.x, r.z);
+    const camY = Math.max(r.y + gy, camGround + 0.7);
+    this.cam.position.set(r.x, camY, r.z);
+    this.cam.lookAt(r.lookX, r.lookY + gy, r.lookZ);
   }
 
   render() {

@@ -1099,7 +1099,7 @@
 
         <div class="ow-subtabs" role="tablist">
           <button class="ow-subtab active" type="button" data-ow-tab="world" data-i18n="openworld.tabWorld">点云世界</button>
-          <button class="ow-subtab" type="button" data-ow-tab="rig" data-i18n="openworld.tabRig">骨骼角色</button>
+          <button class="ow-subtab" type="button" data-ow-tab="rig" data-i18n="openworld.tabRig">可漫游世界</button>
           <button class="ow-subtab" type="button" data-ow-tab="street" data-i18n="openworld.tabStreet">开放街景</button>
         </div>
 
@@ -1181,13 +1181,18 @@
         <div class="ow-view" data-ow-view="rig" hidden>
           <div class="ow-grid">
             <div class="ow-card">
-              <h3 data-i18n="openworld.rigTitle">带骨骼的角色：能走、能跑、能转向</h3>
-              <p class="muted" data-i18n="openworld.rigHint">载入带骨骼的 GLB / FBX，播放 Idle / Walk / Run，第三人称 WASD 控制。骨骼和动作来自模型资产本身，这里不凭空生成动作。</p>
+              <h3 data-i18n="openworld.rigTitle">走进一个真实地形：天空、水面、树石、点云</h3>
+              <p class="muted" data-i18n="openworld.rigHint">程序化地形与景物确定性生成；可把 PLY 点云放进同一场景。角色用带骨骼的 GLB / FBX，第三人称 WASD 走进这个世界。</p>
               <div class="ow-row">
                 <button class="primary" id="ow-rig-sample" type="button" data-i18n="openworld.rigSample">载入内置示例角色</button>
                 <button class="secondary" id="ow-rig-pick" type="button" data-i18n="openworld.rigPick">选择 GLB / FBX</button>
               </div>
+              <div class="ow-row">
+                <button class="secondary" id="ow-rig-cloud" type="button" data-i18n="openworld.rigCloud">载入点云 PLY</button>
+                <button class="secondary" id="ow-rig-reroll" type="button" data-i18n="openworld.rigReroll">换一个世界</button>
+              </div>
               <p class="ow-path" id="ow-rig-path">—</p>
+              <p class="ow-note" id="ow-rig-world">—</p>
               <p class="ow-note" id="ow-rig-info" data-i18n="openworld.rigIdle">尚未载入模型</p>
               <div class="ow-avatar-box">
                 <div class="ow-avatar-head">
@@ -1218,18 +1223,18 @@
 
             <div class="ow-card ow-viewer-card">
               <div class="ow-viewer-head">
-                <h3 data-i18n="openworld.rigStage">骨骼角色舞台</h3>
+                <h3 data-i18n="openworld.rigStage">可漫游世界</h3>
                 <span class="ow-meta" id="ow-rig-meta">—</span>
               </div>
               <div class="ow-canvas-wrap">
                 <canvas id="ow-rig-canvas" width="900" height="560"></canvas>
                 <div class="ow-canvas-empty" id="ow-rig-empty">
-                  <strong data-i18n="openworld.rigEmptyTitle">还没有角色</strong>
-                  <span data-i18n="openworld.rigEmptyHint">载入内置示例角色，或选择一个带骨骼的 GLB / FBX。</span>
+                  <strong data-i18n="openworld.rigEmptyTitle">世界正在生成</strong>
+                  <span data-i18n="openworld.rigEmptyHint">正在铺地形、种树、放天空；载入角色后就能走进去。</span>
                 </div>
               </div>
               <div class="ow-viewer-tools">
-                <span class="muted" id="ow-rig-hint" data-i18n="openworld.rigPlayHint">WASD 移动 · Shift 快跑 · 鼠标拖动看向 · 滚轮拉近 · 双击复位</span>
+                <span class="muted" id="ow-rig-hint" data-i18n="openworld.rigPlayHint">WASD 走进世界 · Shift 快跑 · 鼠标拖动看向 · 滚轮拉近 · 双击复位</span>
                 <button class="primary" id="ow-rig-enter" type="button" data-i18n="openworld.rigEnter">开始游玩</button>
                 <button class="secondary" id="ow-rig-exit" type="button" hidden data-i18n="openworld.rigExit">停止游玩</button>
                 <button class="secondary" id="ow-rig-reset" type="button" data-i18n="openworld.reset">复位</button>

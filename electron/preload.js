@@ -199,6 +199,10 @@ const api = {
     assertString(filePath, "path", 4096);
     return invoke("api:rig:read-model", filePath);
   },
+  rigReadCloud:          (filePath) => {
+    assertString(filePath, "path", 4096);
+    return invoke("api:rig:read-cloud", filePath);
+  },
   openworldAudioScript:   (payload) => invoke("api:openworld:audio-script", payload),
   openworldAudioSynth:    (payload) => invoke("api:openworld:audio-synthesize", payload),
   openworldAudioFile:     (jobId) => {
@@ -797,6 +801,7 @@ const api = {
   pickImage:    () => invoke("dialog:pickImage"),
   pickImages:   () => invoke("dialog:pickImages"),
   pickModel:    () => invoke("dialog:pickModel"),
+  pickCloud:    () => invoke("dialog:pickCloud"),
   saveBytes:    (opts) => invoke("dialog:saveBytes", opts),
   // Custom / frameless title bar controls (see main.js window:* handlers).
   platform: process.platform,
