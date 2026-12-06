@@ -490,7 +490,7 @@ export class WorldStage extends RigStage {
     this._prevPlayer = { x: 0, z: 0 };
     if (this.model) {
       this.model.position.set(0, this.groundHeightAt(0, 0), 0);
-      this.model.rotation.y = Math.PI * 2;
+      this.model.rotation.y = this.player.facing + Math.PI;
     }
     this._applyCamera();
     this.render();
@@ -607,6 +607,7 @@ export class WorldStage extends RigStage {
       }
     });
     this.snapToGround();
+    if (this.model) this.model.rotation.y = this.player.facing + Math.PI;
     return stats;
   }
 
