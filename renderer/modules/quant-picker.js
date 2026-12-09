@@ -39,12 +39,19 @@ function esc(s) {
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+// Auxiliary GGUF files share a quant token with the main weights but are not
+// alternative model builds: mmproj is the multimodal projector and mtp is the
+// multi-token-prediction head. Offering them as Q8_0/BF16 choices downloads
+// extra gigabytes and can make the installer treat a head as a full model.
+const AUXILIARY_GGUF_RE = /^(?:mmproj|mm_projector|mtp)[-_.]/i;
+
 // Extract a quant key from a single file path. Handles both flat bartowski names
 // and unsloth directory/shard layouts ("IQ4_NL/model-IQ4_NL-00001-of-00003.gguf").
 export function quantKeyOf(path) {
   const full = String(path || "").replace(/\\/g, "/");
   const base = full.split("/").pop()
     .replace(/-\d{5}-of-\d{5}\.gguf$/i, ".gguf").toUpperCase();
+  if (AUXILIARY_GGUF_RE.test(base)) return null;
   for (const k of ALL_KEYS) {
     if (base.includes(k)) return k;
   }

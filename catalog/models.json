@@ -1,7 +1,7 @@
 {
   "version": "4.19.0",
-  "updated": "2026-11-13",
-  "notice": "目录真实性修正（2026-11）：移除无权重/闭源占位条目（GLM-5-Code、Wan 3.0、HappyShrimp 1.0、官方 H3-Regenerate-2K），补入 NVIDIA/MIT Open-H3-Regenerate-2K 与 MiniMax H3-Image；修正 demucs、apple/Sharp、Piper 的失效仓库地址。",
+  "updated": "2026-12-09",
+  "notice": "2026-12 增补 Qwen4-35B-A3B：Apache-2.0、35B MoE（约 3.8B 激活）、原生图文/视频输入、1M 上下文；GGUF 采用 ggml-org 官方量化，Q4_K_M 约 32.9GB。此前的目录真实性修正（2026-11）：移除无权重/闭源占位条目（GLM-5-Code、Wan 3.0、HappyShrimp 1.0、官方 H3-Regenerate-2K），补入 NVIDIA/MIT Open-H3-Regenerate-2K 与 MiniMax H3-Image；修正 demucs、apple/Sharp、Piper 的失效仓库地址。",
   "categories": [
     {
       "id": "llm",
@@ -12876,6 +12876,110 @@
           "image"
         ],
         "source": "huggingface:Qwen/Qwen3.8-Flash-Next (pipeline_tag=image-text-to-text)",
+        "confidence": "official-pipeline"
+      }
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "category": "llm",
+      "name": "Qwen4 35B A3B (MoE, 多模态)",
+      "repo": "Qwen/Qwen4-35B-A3B",
+      "gguf_repo": "ggml-org/Qwen4-35B-A3B-GGUF",
+      "size_gb": 114,
+      "engine": [
+        "llama.cpp",
+        "transformers",
+        "vllm",
+        "sglang"
+      ],
+      "license": "Apache-2.0",
+      "trending": true,
+      "description": "通义千问 4 代首个中等规模开放权重：35B 主参数 / 约 3.8B 激活的 MoE，另含约 20.5B PLE 参数；原生文本、图片、视频输入，1M 上下文，Apache-2.0。",
+      "sources": [
+        "https://huggingface.co/Qwen/Qwen4-35B-A3B/",
+        "https://hf-mirror.com/Qwen/Qwen4-35B-A3B/",
+        "https://modelscope.cn/models/Qwen/Qwen4-35B-A3B",
+        "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/"
+      ],
+      "primary_url": "https://huggingface.co/Qwen/Qwen4-35B-A3B/",
+      "hardware": {
+        "vram_gb": 37,
+        "min_vram_gb": 24,
+        "ram_gb": 64,
+        "disk_gb": 60,
+        "notes": "Q4_K_M 约 32.9GB（3 分片），Q2_K 约 27.9GB，Q8_0 约 49GB；MoE 每 token 激活约 3.8B，1M 上下文会显著吃内存"
+      },
+      "modality": {
+        "multimodal": true,
+        "understand": [
+          "image",
+          "video"
+        ],
+        "generate": [
+          "text"
+        ],
+        "notes": "原生图文/视频输入、文本输出；GGUF 路线当前只保证文本，视觉输入需 transformers/vLLM 并另行配置 mmproj"
+      },
+      "tags": [
+        "VLM",
+        "multimodal",
+        "qwen4",
+        "image-text-to-text",
+        "MoE",
+        "长上下文",
+        "Qwen",
+        "视觉理解",
+        "多模态",
+        "热门"
+      ],
+      "quantizations": [
+        {
+          "id": "Q2_K",
+          "label": "Q2_K（极致压缩）",
+          "file_quant": "Q2_K",
+          "size_gb": 27.86,
+          "vram_gb": 32.1,
+          "recommended": false
+        },
+        {
+          "id": "Q4_K_M",
+          "label": "Q4_K_M（推荐）",
+          "file_quant": "Q4_K_M",
+          "size_gb": 32.9,
+          "vram_gb": 37.2,
+          "recommended": true
+        },
+        {
+          "id": "Q8_0",
+          "label": "Q8_0（高保真）",
+          "file_quant": "Q8_0",
+          "size_gb": 49.0,
+          "vram_gb": 53.3,
+          "recommended": false
+        }
+      ],
+      "capability": {
+        "tasks": [
+          "image-understanding"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          },
+          "image": {
+            "required": false,
+            "role": "reference",
+            "max": 4
+          }
+        },
+        "outputs": {
+          "text": {}
+        },
+        "controls": [
+          "prompt",
+          "image"
+        ],
+        "source": "huggingface:Qwen/Qwen4-35B-A3B (pipeline_tag=image-text-to-text)",
         "confidence": "official-pipeline"
       }
     },

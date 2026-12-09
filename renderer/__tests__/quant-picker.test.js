@@ -58,6 +58,20 @@ test("groupFiles ignores non-gguf entries", () => {
   assert.equal(groups[0].key, "Q4_K_M");
 });
 
+test("groupFiles ignores auxiliary mmproj and mtp GGUFs", () => {
+  const files = [
+    { path: "m-Q8_0-00001-of-00003.gguf", size: 42.62e9 },
+    { path: "m-Q8_0-00002-of-00003.gguf", size: 6.37e9 },
+    { path: "mmproj-m-Q8_0.gguf", size: 0.61e9 },
+    { path: "mtp-m-BF16.gguf", size: 3.76e9 },
+  ];
+  const groups = groupFiles(files);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].key, "Q8_0");
+  assert.equal(groups[0].files.length, 2);
+  assert.equal(groups[0].size, 48.99e9);
+});
+
 // --- hardware fit classification ---
 
 const gpuBox = { gpu_best_vram_gb: 24, gpu_total_vram_gb: 24, ram_total_gb: 64 };

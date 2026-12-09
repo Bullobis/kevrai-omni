@@ -52,6 +52,9 @@ media = [
 testpaths = ["tests"]
 addopts = "-ra --strict-markers -m 'not live'"
 asyncio_mode = "auto"
+# A network stub that never answers used to hang the whole suite silently.
+# Dump every thread's stack after two minutes so CI shows the blocking test.
+faulthandler_timeout = 120
 markers = [
     "live: requires real network access (excluded by default)",
 ]
