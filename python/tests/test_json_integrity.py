@@ -68,6 +68,22 @@ def test_at_least_one_json_file(json_files):
     assert json_files, "no .json files found under catalog/, python/, renderer/, electron/"
 
 
+def test_collection_prunes_ignored_and_symlinked_dirs(tmp_path, monkeypatch):
+    """Collection must not descend into build/tooling trees or symlink loops."""
+    import test_json_integrity as mod
+
+    (tmp_path / "ok.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "dep.json").write_text("{}", encoding="utf-8")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "index.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "loop").symlink_to(tmp_path, target_is_directory=True)
+
+    monkeypatch.setattr(mod, "REPO_ROOT", tmp_path)
+    names = [p.name for p in mod._all_json_files()]
+    assert names == ["ok.json"]
+
+
 def test_package_json_is_valid(json_files):
     """Top-level package.json must parse (electron-builder / npm rely on it)."""
     pkg = REPO_ROOT / "package.json"
