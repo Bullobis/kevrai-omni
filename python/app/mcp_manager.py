@@ -17,6 +17,7 @@ synchronous tool handlers, which execute in worker threads.
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import time
 import uuid
@@ -218,14 +219,15 @@ class MCPManager:
             from mcp.client.sse import sse_client
             return sse_client(server["url"])
         # mcp 2.x renamed streamablehttp_client -> streamable_http_client
-        # (same async-context-manager shape). Keep one client for both.
-        try:
-            from mcp.client.streamable_http import streamable_http_client
-        except ImportError:
-            from mcp.client.streamable_http import (
-                streamablehttp_client as streamable_http_client,
-            )
-        return streamable_http_client(server["url"])
+        # (same async-context-manager shape). Resolve at runtime so the same
+        # source works with both SDKs and stays type-checkable.
+        module = importlib.import_module("mcp.client.streamable_http")
+        client = getattr(module, "streamable_http_client", None) or getattr(
+            module, "streamablehttp_client", None
+        )
+        if client is None:
+            raise RuntimeError("当前 mcp SDK 不提供 streamable HTTP 客户端")
+        return client(server["url"])
 
     @staticmethod
     async def _safe_close(cm: Any) -> None:
