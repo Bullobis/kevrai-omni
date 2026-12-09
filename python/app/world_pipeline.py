@@ -19,7 +19,6 @@ The UI must treat ``ready`` as the only green light; everything else is
 """
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -82,7 +81,7 @@ def detect_gpu() -> dict[str, Any]:
     if not exe:
         return {"available": False, "name": "", "memory_mb": 0}
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603 - fixed argv, executable from shutil.which
             [exe, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
             capture_output=True, text=True, timeout=5, check=False,
         )

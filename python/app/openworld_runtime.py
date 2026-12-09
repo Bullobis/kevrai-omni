@@ -19,7 +19,6 @@ from __future__ import annotations
 import base64
 import io
 import math
-import os
 import re
 import time
 import urllib.parse
@@ -88,7 +87,9 @@ def _remember_image(url: str) -> None:
 
 
 def _http_json(url: str, timeout: float = 20.0) -> Any:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    if urllib.parse.urlparse(url).scheme != "https":
+        raise OpenWorldParamError("上游 JSON 只允许 https")
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})  # noqa: S310 - scheme checked above
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - https only
             raw = resp.read()
@@ -216,7 +217,7 @@ def fetch_street_image(url: str) -> tuple[bytes, str]:
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https":
         raise OpenWorldParamError("只允许 https 图片")
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})  # noqa: S310 - https checked above
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 - https only
             ctype = str(resp.headers.get("content-type") or "image/jpeg").split(";")[0]
@@ -281,7 +282,7 @@ def ensure_depth_model(data_root: Path | str) -> dict[str, Any]:
     for url in (DEPTH_URL, DEPTH_MIRROR):
         tmp = target.with_suffix(".onnx.part")
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})  # noqa: S310 - https checked above
             with urllib.request.urlopen(req, timeout=180) as resp, open(tmp, "wb") as fh:  # noqa: S310
                 total = 0
                 while True:
@@ -325,8 +326,8 @@ def estimate_depth(
         raise OpenWorldUnavailable("缺少 numpy/Pillow，无法运行深度模型") from exc
 
     try:
-        with Image.open(path) as im:
-            im = ImageOps.exif_transpose(im).convert("RGB")
+        with Image.open(path) as src:
+            im = ImageOps.exif_transpose(src).convert("RGB")
             # Keep a display copy bounded by max_side, then the model's fixed 322.
             im.thumbnail((max(256, min(2048, int(max_side))),
                           max(256, min(2048, int(max_side)))), Image.Resampling.LANCZOS)
@@ -565,8 +566,8 @@ def reconstruct_scene(
     models: list[Any] = []
     for path in paths:
         try:
-            with Image.open(path) as im:
-                im = ImageOps.exif_transpose(im).convert("RGB")
+            with Image.open(path) as src:
+                im = ImageOps.exif_transpose(src).convert("RGB")
                 im.thumbnail((max(256, min(2048, int(max_side))),
                               max(256, min(2048, int(max_side)))), Image.Resampling.LANCZOS)
                 previews.append(im.copy())

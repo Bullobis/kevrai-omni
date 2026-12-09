@@ -58,6 +58,11 @@ def test_search_street_marks_360_and_allowlists_images(monkeypatch):
     assert "https://panoramax.example/a.jpg" in ow._STREET_IMAGE_ALLOWLIST
 
 
+def test_http_json_rejects_non_https_url():
+    with pytest.raises(ow.OpenWorldParamError):
+        ow._http_json("http://example.com/data.json")
+
+
 def test_fetch_street_image_rejects_unknown_url():
     ow._STREET_IMAGE_ALLOWLIST.clear()
     with pytest.raises(ow.OpenWorldParamError):
