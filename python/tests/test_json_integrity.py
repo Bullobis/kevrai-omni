@@ -7,6 +7,7 @@ offending path + the parser error.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -37,15 +38,23 @@ _IGNORED_DIRS = frozenset({
 
 
 def _all_json_files() -> list[Path]:
+    """Collect repo JSON files without descending into build/tooling trees.
+
+    ``Path.rglob`` walks first and filters afterwards, so a repository with a
+    populated ``node_modules`` / ``.git`` / ``build`` can spend minutes in the
+    fixture before pytest ever reports a test. Prune those directories in
+    ``os.walk`` instead, and scan the repo root once — the old list walked
+    ``catalog/``, ``python/`` … and then ``.`` again, yielding duplicates.
+    """
     out: list[Path] = []
-    for sub in ("catalog", "python", "renderer", "electron", "."):
-        base = REPO_ROOT / sub
-        if not base.exists():
-            continue
-        for p in base.rglob("*.json"):
-            if _IGNORED_DIRS.intersection(p.parts):
-                continue
-            out.append(p)
+    for dirpath, dirnames, filenames in os.walk(REPO_ROOT):
+        dirnames[:] = [
+            d for d in dirnames
+            if d not in _IGNORED_DIRS and not (Path(dirpath) / d).is_symlink()
+        ]
+        for name in filenames:
+            if name.endswith(".json"):
+                out.append(Path(dirpath) / name)
     return sorted(out)
 
 
