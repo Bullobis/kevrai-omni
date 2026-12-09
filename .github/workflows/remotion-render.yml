@@ -44,12 +44,24 @@ jobs:
 
       - name: Install headless Chrome system deps
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y \
-            libgtk-3-0 libnotify-dev libnss3 libxss1 \
-            libasound2 libxtst6 xauth xvfb libgbm1 libxshmfence1 \
-            libatk-bridge2.0-0 libatk1.0-0 libcups2 libdrm2 libxcomposite1 \
-            libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 libcairo2
+          # Ubuntu 24.04 renamed several shared-library packages to *t64.
+          # Keep the old names on 22.04 and resolve to t64 only when the
+          # legacy name has no install candidate.
+          resolve_pkg() {
+            if apt-cache policy "$1" 2>/dev/null | grep -q 'Candidate: [0-9]'; then
+              echo "$1"
+            else
+              echo "${1}t64"
+            fi
+          }
+          PKGS="libnotify-dev libnss3 libxss1 libxtst6 xauth xvfb libgbm1 libxshmfence1 libatk-bridge2.0-0 libdrm2 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libcairo2"
+          for p in libgtk-3-0 libasound2 libatk1.0-0 libcups2 libpango-1.0-0; do
+            PKGS="$PKGS $(resolve_pkg "$p")"
+          done
+          echo "Installing: $PKGS"
+          sudo apt-get install -y $PKGS
 
       - name: Install Remotion deps
         run: npm ci
