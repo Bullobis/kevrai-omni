@@ -13,6 +13,10 @@ on:
         description: "Version label (e.g. v3.0.0)"
         required: false
         default: "v3.0.0"
+      upload:
+        description: "Upload rendered videos to the latest GitHub Release"
+        type: boolean
+        default: false
 
 # gh release upload needs contents: write; nothing else in this job does.
 permissions:
@@ -73,7 +77,7 @@ jobs:
         run: npx remotion render VersionPoster out/version-poster.mp4 --codec=h264 --props='{"version":"${{ github.event.inputs.version || 'v3.0.0' }}"}'
 
       - name: Upload to GitHub Release
-        if: success()
+        if: success() && (github.event_name == 'schedule' || inputs.upload == true)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
