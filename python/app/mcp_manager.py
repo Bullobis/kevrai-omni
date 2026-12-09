@@ -217,8 +217,15 @@ class MCPManager:
         if server["transport"] == "sse":
             from mcp.client.sse import sse_client
             return sse_client(server["url"])
-        from mcp.client.streamable_http import streamablehttp_client
-        return streamablehttp_client(server["url"])
+        # mcp 2.x renamed streamablehttp_client -> streamable_http_client
+        # (same async-context-manager shape). Keep one client for both.
+        try:
+            from mcp.client.streamable_http import streamable_http_client
+        except ImportError:
+            from mcp.client.streamable_http import (
+                streamablehttp_client as streamable_http_client,
+            )
+        return streamable_http_client(server["url"])
 
     @staticmethod
     async def _safe_close(cm: Any) -> None:
@@ -253,24 +260,42 @@ class MCPManager:
         session = ClientSession(read, write)
         try:
             await session.__aenter__()
-            await asyncio.wait_for(
-                session.initialize(), timeout=HANDSHAKE_TIMEOUT)
+            # MCP 2026-07-28 replaced the initialize handshake with a
+            # stateless `server/discover` probe. mcp>=2 exposes `discover()`;
+            # mcp 1.x only has `initialize()`. Prefer discover, but fall back
+            # for legacy servers that answer -32601 (method not found) so a
+            # single client still works against both generations.
+            if hasattr(session, "discover"):
+                try:
+                    await asyncio.wait_for(
+                        session.discover(), timeout=HANDSHAKE_TIMEOUT)
+                except Exception as e:  # noqa: BLE001
+                    if getattr(getattr(e, "error", None), "code", None) != -32601:
+                        raise
+                    await asyncio.wait_for(
+                        session.initialize(), timeout=HANDSHAKE_TIMEOUT)
+            else:
+                await asyncio.wait_for(
+                    session.initialize(), timeout=HANDSHAKE_TIMEOUT)
         except asyncio.TimeoutError:
             await self._safe_close(session)
             await self._safe_close(ctx)
             raise MCPConnectionError(
-                f"{server['name']} did not respond to the MCP initialize "
-                f"request within {HANDSHAKE_TIMEOUT:.0f}s") from None
+                f"{server['name']} did not respond to the MCP handshake "
+                f"within {HANDSHAKE_TIMEOUT:.0f}s") from None
         except BaseException as e:  # noqa: BLE001
             await self._safe_close(session)
             await self._safe_close(ctx)
             raise MCPConnectionError(
-                f"initialize failed for {server['name']}: {e}") from None
+                f"MCP handshake failed for {server['name']}: {e}") from None
         return session, ctx
 
     @staticmethod
     def _tool_dict(t: Any) -> dict[str, Any]:
-        schema = getattr(t, "inputSchema", None) or {"type": "object"}
+        # mcp 1.x uses camelCase attributes; 2.x moved to snake_case.
+        schema = (getattr(t, "inputSchema", None)
+                  or getattr(t, "input_schema", None)
+                  or {"type": "object"})
         return {
             "name": t.name,
             "description": getattr(t, "description", "") or "",
@@ -319,11 +344,13 @@ class MCPManager:
             txt = getattr(c, "text", None)
             if txt is not None:
                 texts.append(txt)
-        structured = getattr(result, "structuredContent", None)
+        structured = (getattr(result, "structuredContent", None)
+                      or getattr(result, "structured_content", None))
         return {
             "text": "\n".join(texts),
             "structured": structured,
-            "isError": bool(getattr(result, "isError", False)),
+            "isError": bool(getattr(result, "isError",
+                                    getattr(result, "is_error", False))),
         }
 
     async def a_all_tools(self, only_enabled: bool = True) -> list[dict[str, Any]]:

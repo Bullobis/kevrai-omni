@@ -20,4 +20,4 @@ defusedxml==0.7.1
 # MNN 多轮对话：渲染官方导出的 Jinja chat_template。
 jinja2>=3.1
 # Model Context Protocol client: connect to remote streamable-HTTP/SSE servers.
-mcp==1.30.0
+mcp==2.3.0

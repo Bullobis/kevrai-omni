@@ -8,6 +8,7 @@ import socket
 import uuid
 
 import pytest
+from mcp_test_server import make_server, run_http
 
 from app.agent.tool_registry import ToolContext
 from app.agent.tools.mcp_tools import _call_mcp_tool, _list_mcp_tools
@@ -91,17 +92,15 @@ def test_remove_missing_raises(tmp_path):
 # async loopback against a real FastMCP server
 # ---------------------------------------------------------------------------
 async def _loopback(tmp_path):
-    from mcp.server.fastmcp import FastMCP
-
     port = free_port()
-    srv = FastMCP("demo", host="127.0.0.1", port=port)
+    srv = make_server("demo", host="127.0.0.1", port=port)
 
-    @srv.tool()
+    @srv.tool(structured_output=True)
     def add(a: int, b: int) -> int:
         """add two integers"""
         return a + b
 
-    task = asyncio.create_task(srv.run_streamable_http_async())
+    task = asyncio.create_task(run_http(srv, "127.0.0.1", port))
     await asyncio.sleep(1.0)
     try:
         mgr = MCPManager(tmp_path)
@@ -290,3 +289,24 @@ def test_list_tools_times_out_instead_of_hanging(tmp_path, monkeypatch):
 
     with pytest.raises(MCPError, match="timed out"):
         asyncio.run(mgr.a_list_tools(sid))
+
+
+def test_tool_and_result_fields_support_mcp_2_snake_case():
+    """mcp 2.x renamed inputSchema/structuredContent/isError to snake_case."""
+    class Tool:
+        name = "add"
+        description = "add two integers"
+        input_schema = {"type": "object", "properties": {"a": {"type": "integer"}}}
+
+    class Result:
+        content = []
+        structured_content = {"result": 42}
+        is_error = True
+
+    tool = MCPManager._tool_dict(Tool())
+    assert tool["inputSchema"] == {"type": "object", "properties": {"a": {"type": "integer"}}}
+    assert tool["description"] == "add two integers"
+
+    result = MCPManager._result_dict(Result())
+    assert result["structured"] == {"result": 42}
+    assert result["isError"] is True

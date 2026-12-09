@@ -26,7 +26,7 @@ dependencies = [
   "xxhash>=3.4",
   "pypdf>=6.16.0",
   "defusedxml==0.7.1",
-  "mcp==1.30.0",
+  "mcp==2.3.0",
   "jinja2>=3.1",
 ]
 

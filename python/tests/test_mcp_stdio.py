@@ -26,7 +26,10 @@ from app.mcp_manager import (
 # can afterwards assert the process is gone. Run as ``python server.py``.
 _STDIO_SERVER = '''
 import os
-from mcp.server.fastmcp import FastMCP
+try:
+    from mcp.server.fastmcp import FastMCP
+except ImportError:  # mcp 2.x renamed FastMCP to MCPServer
+    from mcp.server.mcpserver import MCPServer as FastMCP
 
 m = FastMCP("demo-stdio")
 
@@ -36,13 +39,13 @@ if pid_file:
         f.write(str(os.getpid()))
 
 
-@m.tool()
+@m.tool(structured_output=True)
 def add(a: int, b: int) -> int:
     """add two integers"""
     return a + b
 
 
-@m.tool()
+@m.tool(structured_output=True)
 def reverse(text: str) -> str:
     """reverse a string"""
     return text[::-1]
