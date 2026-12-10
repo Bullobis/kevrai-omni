@@ -12,15 +12,18 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "要发布的 tag（手动运行时使用）"
-        required: true
-        default: "v4.18.0"
-
-permissions:
-  contents: write
+        description: "要发布/构建的 tag（手动运行时使用）"
+        required: false
+        default: "v4.19.0"
+      publish:
+        description: "发布到 GitHub Releases；默认只构建并上传 Actions artifact"
+        type: boolean
+        default: false
 
 jobs:
   build:
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -211,7 +214,10 @@ jobs:
 
   release:
     needs: build
+    if: github.event_name == 'push' || inputs.publish == true
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
