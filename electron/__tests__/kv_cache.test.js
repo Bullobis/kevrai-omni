@@ -20,6 +20,7 @@ const {
   KvStore,
   SlotClient,
   KvService,
+  buildLlamaArgs,
 } = require("../kv_cache.js");
 
 async function tmpDir(label) {
@@ -266,4 +267,21 @@ test("budget 0 drops every snapshot on write", async () => {
   assert.deepEqual(evicted, ["z::m"]);
   assert.equal(store.stats().entries, 0);
   assert.equal(fs.existsSync(path.join(dir, "z.bin")), false);
+});
+
+test("buildLlamaArgs always pins one slot and only adds KV flags when asked", () => {
+  const base = buildLlamaArgs({ modelPath: "/m.gguf", port: 1234, ctxSize: 8192, slotDir: "/kv" });
+  assert.deepEqual(base, [
+    "-m", "/m.gguf", "--host", "127.0.0.1", "--port", "1234",
+    "--jinja", "-c", "8192", "-np", "1", "--slot-save-path", "/kv",
+  ]);
+  const quant = buildLlamaArgs({
+    modelPath: "/m.gguf", port: 1234, ctxSize: 4096, slotDir: "/kv", cacheType: "q8_0",
+  });
+  assert.deepEqual(quant.slice(-4), ["-ctk", "q8_0", "-ctv", "q8_0"]);
+  assert.equal(quant.includes("--slot-save-path"), true);
+  const noSlot = buildLlamaArgs({ modelPath: "/m.gguf", port: 1, cacheType: "f16" });
+  assert.equal(noSlot.includes("--slot-save-path"), false);
+  assert.equal(noSlot.includes("-ctk"), false);
+  assert.throws(() => buildLlamaArgs({}), /modelPath required/);
 });

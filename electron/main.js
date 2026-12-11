@@ -32,7 +32,7 @@ const { normalizeMeasureArgs } = require("./measure-args");
 const { engineRecordsFromFetch } = require("./engine-records.js");
 const { normalizeProgress } = require("./download-progress.js");
 const {
-  KvService, SlotClient, loadKvConfig, saveKvConfig, normalizeConfig,
+  KvService, SlotClient, loadKvConfig, saveKvConfig, normalizeConfig, buildLlamaArgs,
 } = require("./kv_cache.js");
 
 // ---------------------------------------------------------------------------
@@ -2469,13 +2469,13 @@ function registerIpc() {
     // --jinja: 用模型自带 chat template（Qwen3 等模型的 tool/thinking 模板
     // 只有 jinja 模式才生效，否则 /v1/chat/completions 可能返回空 content）。
     // -np 1: slot 0 是唯一槽位，KV 快照的保存/恢复才有确定目标。
-    const buildArgs = (listenPort, cacheType) => {
-      const a = ["-m", modelPath, "--host", "127.0.0.1", "--port", String(listenPort),
-        "--jinja", "-c", String(ctxSize), "-np", "1"];
-      if (cfg.enabled) a.push("--slot-save-path", KV_DIR());
-      if (cacheType) a.push("-ctk", cacheType, "-ctv", cacheType);
-      return a;
-    };
+    const buildArgs = (listenPort, cacheType) => buildLlamaArgs({
+      modelPath,
+      port: listenPort,
+      ctxSize,
+      slotDir: cfg.enabled ? KV_DIR() : "",
+      cacheType,
+    });
     const quant = cfg.enabled && cfg.cacheType && cfg.cacheType !== "f16" ? cfg.cacheType : "";
     let usedCacheType = "f16";
     let proc;

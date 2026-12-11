@@ -20,7 +20,7 @@ const os = require("node:os");
 const path = require("node:path");
 const net = require("node:net");
 const { spawn } = require("node:child_process");
-const { KvService, SlotClient, normalizeConfig } = require("../electron/kv_cache.js");
+const { KvService, SlotClient, normalizeConfig, buildLlamaArgs } = require("../electron/kv_cache.js");
 
 function parseArgs(argv) {
   const out = { tokens: 1200, ctx: 4096, server: "", model: "", kvType: "f16" };
@@ -74,10 +74,8 @@ async function waitHealthy(port, timeoutMs = 60000) {
 
 async function startServer({ server, model, ctx, slotDir, kvType }) {
   const port = await freePort();
-  const args = ["-m", model, "--host", "127.0.0.1", "--port", String(port),
-    "-c", String(ctx), "-np", "1", "-t", "4"];
-  if (slotDir) args.push("--slot-save-path", slotDir);
-  if (kvType && kvType !== "f16") args.push("-ctk", kvType, "-ctv", kvType);
+  const args = buildLlamaArgs({ modelPath: model, port, ctxSize: ctx, slotDir, cacheType: kvType });
+  args.push("-t", "4");
   const proc = spawn(server, args, { stdio: ["ignore", "pipe", "pipe"] });
   let tail = "";
   proc.stderr.on("data", (d) => { tail = (tail + d.toString()).slice(-2000); });

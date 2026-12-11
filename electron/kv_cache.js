@@ -402,6 +402,27 @@ class KvStore {
   }
 }
 
+/**
+ * llama.cpp argv for the managed server. Kept here (not in main.js) so the
+ * flag contract — single slot, slot-save-path, KV type — is unit-testable.
+ */
+function buildLlamaArgs({
+  modelPath, port, ctxSize = 4096, slotDir = "", cacheType = "f16",
+} = {}) {
+  if (!modelPath) throw new Error("buildLlamaArgs: modelPath required");
+  const args = [
+    "-m", modelPath,
+    "--host", "127.0.0.1",
+    "--port", String(port),
+    "--jinja",
+    "-c", String(ctxSize),
+    "-np", "1",
+  ];
+  if (slotDir) args.push("--slot-save-path", slotDir);
+  if (cacheType && cacheType !== "f16") args.push("-ctk", cacheType, "-ctv", cacheType);
+  return args;
+}
+
 /** Minimal client for llama.cpp's /slots/{id}?action=save|restore|erase. */
 class SlotClient {
   constructor(baseUrl, { slot = 0, timeoutMs = 20000, fetchImpl } = {}) {
@@ -562,6 +583,7 @@ module.exports = {
   CACHE_TYPES,
   DEFAULT_CONFIG,
   alignBytes,
+  buildLlamaArgs,
   normalizeConfig,
   safeSessionId,
   modelKeyFor,
