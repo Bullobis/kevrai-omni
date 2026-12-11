@@ -220,9 +220,6 @@ class KvStore {
       const st = await fsp.stat(full).catch(() => null);
       if (!st || !st.isFile()) throw new Error(`KV 快照不存在: ${safeName}`);
       const prev = this.entries[key];
-      if (prev && prev.filename && prev.filename !== safeName) {
-        await fsp.unlink(path.join(this.dir, prev.filename)).catch(() => {});
-      }
       const entry = {
         key,
         sessionId: session,
@@ -238,7 +235,21 @@ class KvStore {
       };
       this.entries[key] = entry;
       this.metrics.saves += 1;
-      await this._persist();
+      try {
+        await this._persist();
+      } catch (err) {
+        // Roll the in-memory index back so a failed write cannot make the
+        // previous (still on-disk) snapshot unreachable.
+        if (prev) this.entries[key] = prev;
+        else delete this.entries[key];
+        this.metrics.saves -= 1;
+        throw err;
+      }
+      // Delete the superseded snapshot only after the new index is durable.
+      // A failed index write must leave the previous file and entry intact.
+      if (prev && prev.filename && prev.filename !== safeName) {
+        await fsp.unlink(path.join(this.dir, prev.filename)).catch(() => {});
+      }
       const evicted = await this._evictLocked();
       return { entry, evicted };
     });
@@ -511,9 +522,20 @@ class KvService {
   async saveSession({ sessionId = "default", modelPath } = {}) {
     const client = this._requireClient();
     const mkey = await statModelKey(modelPath);
-    const filename = `${safeSessionId(sessionId)}__${mkey}.bin`;
+    // Never write over the last good snapshot. llama.cpp truncates the target
+    // before writing; if the slot is empty (n_saved=0) a deterministic name
+    // would destroy the cache we are trying to keep.
+    const stamp = `${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
+    const filename = `${safeSessionId(sessionId)}__${mkey}.${stamp}.bin`;
     const t0 = Date.now();
-    const res = await client.save(filename);
+    let res;
+    try {
+      res = await client.save(filename);
+    } catch (err) {
+      // A failed save can leave a truncated/partial file under the unique name.
+      await fsp.unlink(path.join(this.dir, filename)).catch(() => {});
+      throw err;
+    }
     const elapsed = Date.now() - t0;
     if (res && Number(res.n_saved) === 0) {
       // Empty slot: keep the previous snapshot for this key instead of
@@ -521,14 +543,22 @@ class KvService {
       await fsp.unlink(path.join(this.dir, filename)).catch(() => {});
       return { ok: true, skipped: "empty-slot", filename, tokens: 0, bytes: 0 };
     }
-    const { entry, evicted } = await this.store.recordSave({
-      sessionId,
-      modelKey: mkey,
-      modelPath,
-      filename,
-      tokens: res && res.n_saved,
-      bytes: res && res.n_written,
-    });
+    let saved;
+    try {
+      saved = await this.store.recordSave({
+        sessionId,
+        modelKey: mkey,
+        modelPath,
+        filename,
+        tokens: res && res.n_saved,
+        bytes: res && res.n_written,
+      });
+    } catch (err) {
+      // Don't leave an unindexed snapshot behind if the index write failed.
+      await fsp.unlink(path.join(this.dir, filename)).catch(() => {});
+      throw err;
+    }
+    const { entry, evicted } = saved;
     this.log(`kv save ${filename} tokens=${entry.tokens} bytes=${entry.bytes} ms=${Math.round(elapsed)}`);
     return {
       ok: true,

@@ -2448,7 +2448,20 @@ function registerIpc() {
     throw new Error("llama-server 健康检查超时（30s）");
   }
 
+  // A single in-flight start: llmProc is only assigned after the health check,
+  // so without this two quick IPC calls could spawn two llama-servers.
+  let llmStartPromise = null;
   async function llmStart(opts) {
+    if (llmStartPromise) throw new Error("模型正在启动，请稍候");
+    llmStartPromise = llmStartInner(opts);
+    try {
+      return await llmStartPromise;
+    } finally {
+      llmStartPromise = null;
+    }
+  }
+
+  async function llmStartInner(opts) {
     if (llmProc && llmProc.exitCode === null) {
       throw new Error("已有模型在运行——请先停止当前模型");
     }
@@ -2460,6 +2473,7 @@ function registerIpc() {
       logInfo("kv init failed", String(e && e.message || e).slice(0, 200));
     });
     const cfg = kvConfig || normalizeConfig({});
+    const kvActive = !!kvService && cfg.enabled;
     if (typeof opts.session_id === "string" && opts.session_id.trim()) {
       kvSessionId = opts.session_id.trim().slice(0, 64);
     }
@@ -2473,10 +2487,10 @@ function registerIpc() {
       modelPath,
       port: listenPort,
       ctxSize,
-      slotDir: cfg.enabled ? KV_DIR() : "",
+      slotDir: kvActive ? KV_DIR() : "",
       cacheType,
     });
-    const quant = cfg.enabled && cfg.cacheType && cfg.cacheType !== "f16" ? cfg.cacheType : "";
+    const quant = kvActive && cfg.cacheType && cfg.cacheType !== "f16" ? cfg.cacheType : "";
     let usedCacheType = "f16";
     let proc;
     try {
@@ -2496,9 +2510,9 @@ function registerIpc() {
     llmProc = proc; llmPort = port; llmModelPath = modelPath;
 
     let kvRestore = null;
-    if (kvService) {
+    if (kvActive) {
       kvService.setClient(new SlotClient(`http://127.0.0.1:${port}`, { timeoutMs: 30000 }));
-      if (cfg.enabled && cfg.autoRestore) {
+      if (cfg.autoRestore) {
         // Prefetch: load the session snapshot before the first request so the
         // prompt prefill is skipped instead of re-computed.
         kvRestore = await kvService
@@ -2510,11 +2524,11 @@ function registerIpc() {
       }
     }
     logInfo("llama-server ready",
-      `port=${port} model=${path.basename(modelPath)} ctx=${ctxSize} kv=${cfg.enabled ? usedCacheType : "off"}`);
+      `port=${port} model=${path.basename(modelPath)} ctx=${ctxSize} kv=${kvActive ? usedCacheType : "off"}`);
     return {
       ok: true, port, pid: proc.pid, model_path: modelPath, ctx_size: ctxSize,
       kv: {
-        enabled: !!cfg.enabled,
+        enabled: kvActive,
         cache_type: usedCacheType,
         restored: !!(kvRestore && kvRestore.hit),
         restore_ms: (kvRestore && kvRestore.restore_ms) || 0,
@@ -2619,13 +2633,21 @@ function registerIpc() {
   // Reap llama-server on quit (registerIpc runs exactly once). Give the slot
   // one last chance to land on disk, but never hang the quit for >8s.
   let kvQuitSaveStarted = false;
+  let kvQuitSaveDone = false;
   app.on("before-quit", (event) => {
     if (!llmProc || llmProc.exitCode !== null) return;
+    if (kvQuitSaveStarted && !kvQuitSaveDone) {
+      // A second quit request must not kill the server while the slot is
+      // still being written; the first handler will call app.quit() again.
+      event.preventDefault();
+      return;
+    }
     if (!kvQuitSaveStarted && kvService && kvConfig && kvConfig.enabled
         && kvConfig.autoSave && llmPort > 0) {
       kvQuitSaveStarted = true;
       event.preventDefault();
       kvSaveNow(8000).finally(() => {
+        kvQuitSaveDone = true;
         if (llmProc && llmProc.exitCode === null) llmKillProc(llmProc);
         app.quit();
       });
@@ -3393,11 +3415,12 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", async (e) => {
-  // Stop the sidecar gracefully; if shutdown takes too long, force-kill.
+  // Stop the sidecar gracefully; other listeners (e.g. KV slot save) may also
+  // hold the quit, so re-enter app.quit() instead of hard-exiting past them.
   if (sidecarProc && !sidecarProc.killed && sidecarProc.exitCode === null) {
     e.preventDefault?.();
     try { await stopSidecar(SHUTDOWN_TIMEOUT_MS); } catch (_) {}
-    app.exit(0);
+    app.quit();
   }
 });
 

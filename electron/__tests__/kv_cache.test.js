@@ -35,7 +35,8 @@ async function makeSnapshot(dir, name, bytes) {
 }
 
 /** A fake llama-server: /slots/0?action=save|restore against a directory. */
-function startFakeServer(dir, { failRestore = false, emptySave = false } = {}) {
+function startFakeServer(dir, { failRestore = false, emptySave = false, failSave = false } = {}) {
+  const state = { emptySave, failSave };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     if (req.method !== "POST" || !url.pathname.startsWith("/slots/")) {
@@ -52,10 +53,16 @@ function startFakeServer(dir, { failRestore = false, emptySave = false } = {}) {
       const full = path.join(dir, filename);
       try {
         if (action === "save") {
-          const nSaved = emptySave ? 0 : 1234;
-          await fsp.writeFile(full, Buffer.alloc(emptySave ? 0 : 9000, 1));
+          if (state.failSave) {
+            await fsp.writeFile(full, Buffer.alloc(10, 7));
+            res.writeHead(500, { "content-type": "text/plain" });
+            res.end("save failed");
+            return;
+          }
+          const nSaved = state.emptySave ? 0 : 1234;
+          await fsp.writeFile(full, Buffer.alloc(state.emptySave ? 0 : 9000, 1));
           res.writeHead(200, { "content-type": "application/json" });
-          res.end(JSON.stringify({ id_slot: 0, filename, n_saved: nSaved, n_written: emptySave ? 0 : 9000, timings: { save_ms: 4.2 } }));
+          res.end(JSON.stringify({ id_slot: 0, filename, n_saved: nSaved, n_written: state.emptySave ? 0 : 9000, timings: { save_ms: 4.2 } }));
           return;
         }
         if (action === "restore") {
@@ -89,7 +96,7 @@ function startFakeServer(dir, { failRestore = false, emptySave = false } = {}) {
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => {
       const { port } = server.address();
-      resolve({ server, baseUrl: `http://127.0.0.1:${port}` });
+      resolve({ server, baseUrl: `http://127.0.0.1:${port}`, state });
     });
   });
 }
@@ -254,6 +261,68 @@ test("an empty slot is skipped instead of replacing a good snapshot", async () =
   } finally {
     server.close();
   }
+});
+
+test("an empty save keeps the previous good snapshot", async () => {
+  const dir = await tmpDir("empty-slot-keeps-good");
+  const { server, baseUrl, state } = await startFakeServer(dir);
+  try {
+    const svc = await KvService.create({ dir, config: normalizeConfig({ budgetGb: 1 }) });
+    svc.setClient(new SlotClient(baseUrl));
+    const first = await svc.saveSession({ sessionId: "s", modelPath: "/m.gguf" });
+    assert.equal(first.ok, true);
+    assert.equal(fs.existsSync(path.join(dir, first.filename)), true);
+
+    state.emptySave = true;
+    const second = await svc.saveSession({ sessionId: "s", modelPath: "/m.gguf" });
+    assert.equal(second.skipped, "empty-slot");
+    assert.equal((await svc.stats()).entries, 1);
+    assert.equal(fs.existsSync(path.join(dir, first.filename)), true);
+  } finally {
+    server.close();
+  }
+});
+
+test("a failed save removes the partial file", async () => {
+  const dir = await tmpDir("save-fail-cleanup");
+  const { server, baseUrl, state } = await startFakeServer(dir);
+  try {
+    const svc = await KvService.create({ dir, config: normalizeConfig({ budgetGb: 1 }) });
+    svc.setClient(new SlotClient(baseUrl));
+    state.failSave = true;
+    await assert.rejects(
+      () => svc.saveSession({ sessionId: "s", modelPath: "/m.gguf" }),
+      /HTTP 500/,
+    );
+    const leftovers = fs.readdirSync(dir).filter((name) => name.endsWith(".bin"));
+    assert.deepEqual(leftovers, []);
+    assert.equal((await svc.stats()).entries, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test("a failed index write keeps the previous snapshot usable", async () => {
+  const dir = await tmpDir("persist-fail");
+  const store = new KvStore({ dir, budgetBytes: 1024 * 1024 });
+  await store.init();
+  await makeSnapshot(dir, "good.bin", 4096);
+  await store.recordSave({ sessionId: "s", modelKey: "m", modelPath: "/m", filename: "good.bin", tokens: 10, bytes: 4096 });
+
+  await makeSnapshot(dir, "next.bin", 4096);
+  const realPersist = store._persist.bind(store);
+  store._persist = async () => { throw new Error("disk full"); };
+  await assert.rejects(
+    () => store.recordSave({ sessionId: "s", modelKey: "m", modelPath: "/m", filename: "next.bin", tokens: 20, bytes: 4096 }),
+    /disk full/,
+  );
+  store._persist = realPersist;
+
+  const hit = await store.lookup("s", "m");
+  assert.ok(hit);
+  assert.equal(hit.filename, "good.bin");
+  assert.equal(hit.tokens, 10);
+  assert.equal(fs.existsSync(path.join(dir, "good.bin")), true);
 });
 
 test("budget 0 drops every snapshot on write", async () => {

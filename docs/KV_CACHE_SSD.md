@@ -4,7 +4,7 @@
 
 ## 1. MFlashKV 是什么
 
-2026-12-05，MiniMax 在 GitHub 开源了 [`MiniMax-AI/MFlashKV`](https://github.com/MiniMax-AI/MFlashKV)（MIT，C++）。它解决的不是“把模型权重放硬盘”，而是**长上下文推理时 KV Cache 占用显存过多**的问题：把 KV Cache 从 HBM 卸载到 NVMe SSD，让 1M 级上下文不必全部驻留显存。
+2026-12-05，MiniMax 创建了 GitHub 仓库 [`MiniMax-AI/MFlashKV`](https://github.com/MiniMax-AI/MFlashKV)（MIT，C++），12-07 正式宣布开源。它解决的不是“把模型权重放硬盘”，而是**长上下文推理时 KV Cache 占用显存过多**的问题：把 KV Cache 从 HBM 卸载到 NVMe SSD，让 1M 级上下文不必全部驻留显存。
 
 它靠三件事同时成立：
 
@@ -12,7 +12,7 @@
 2. **提前两层预取**：算第 N 层时，用当前 hidden state 预测第 N+2 层要用的 KV 块，并异步发起 SSD 读；两层计算窗口约 600–1140 µs，足以覆盖单块 4 KiB 读取延迟（本地中位 32.3 µs，RoCE 远程 65.6 µs）。
 3. **加速器直连 NVMe**：自定义内核模块 `mflashkv_target.ko` 独占 NVMe 控制器，GPU warp 通过 DOCA GPUNetIO / GPUDirect RDMA 直接驱动队列（Hopper 及更新），或昇腾 950 AIV 走 UDMA。
 
-官方 README 给出的自测数据（**MiniMax 自测，本项目未独立复现**）：768 并发下 SSD 方案 38,500 tok/s，与全 HBM 的 38,800 tok/s 基本持平；1152 并发时全 HBM 因显存不足跌到 2,100 tok/s，SSD 方案 47,600 tok/s；25 ms 延迟上限下最高 53,800 tok/s（+39%）；存储单价 HBM 约 $220/GB、SSD 约 $1.25/GB。
+官方论文/博客给出的自测数据（**MiniMax 自测，本项目未独立复现**）：768 并发下 SSD 方案 38,500 tok/s，与全 HBM 的 38,800 tok/s 基本持平；1152 并发时全 HBM 因显存不足跌到 2,100 tok/s，SSD 方案 47,600 tok/s；25 ms 延迟上限下最高 53,800 tok/s（+39%）；存储单价 HBM 约 $220/GB、SSD 约 $1.25/GB。
 
 ### 为什么不能直接移植
 
@@ -22,7 +22,7 @@
 | DOCA 3.4 + RoCEv2 网卡（远程模式） | 普通台式机没有 |
 | `mflashkv_target.ko` 内核模块，独占 NVMe 控制器 | Windows/macOS 无法加载 Linux 内核模块 |
 | 按 4 KiB 裸块写盘（示例会覆盖分区表） | 对用户数据盘不可接受 |
-| 模型必须按 MSA2 专门训练 | 公开权重不是这样训练的；未训练的 M4 checkpoint 长文检索从 81.8% 掉到 32.8% |
+| 模型必须按 MSA2 专门训练 | 公开权重不是这样训练的；未训练直接替换，RULER-32K 多键检索从 81.8% 掉到 32.8%（仅前瞻不训练为 70.2%） |
 
 公开代码只包含读写引擎，不含“选哪些块”的逻辑、服务框架集成和模型本体。所以“把原版编译进来”这条路在桌面端走不通。
 
@@ -58,7 +58,7 @@
 - `electron/main.js`：`llmStart` 注入 `--slot-save-path`、`-np 1`、可配置 `-c`，可选 `-ctk/-ctv`；启动后自动 restore，停止 / 退出前自动 save。量化 KV 被旧版引擎拒绝时自动退回 f16。
 - `electron/preload.js`、`renderer/modules/api.js`：`kvConfigGet / kvConfigSet / kvStats / kvClear / kvSave / kvAttach`。
 - `renderer/index.html`、`renderer/modules/settings.js`：设置 → 通用 → “本地推理 · KV 缓存（SSD）”。
-- `electron/__tests__/kv_cache.test.js`：10 个单测（含假 llama-server 的保存 / 恢复 / 淘汰 / 损坏索引恢复）。
+- `electron/__tests__/kv_cache.test.js`：16 个单测（含假 llama-server 的保存 / 恢复 / 淘汰 / 损坏索引恢复 / 空槽不覆盖旧快照 / 保存失败清理临时文件 / 索引写失败回滚）。
 - `scripts/kv-cache-bench.js`：真机基准，起两次真实 llama-server，比较冷启动与恢复后的预填充耗时。
 
 ### 安全边界
