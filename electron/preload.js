@@ -455,6 +455,23 @@ const api = {
   llmStop: () => invoke("kevrai:llm-stop"),
   llmStatus: () => invoke("kevrai:llm-status"),
 
+  // ----- KV cache (SSD session snapshots, MFlashKV-inspired) -----
+  kvConfigGet: () => invoke("kevrai:kv-config-get"),
+  kvConfigSet: (patch) => {
+    assertObject(patch, "patch");
+    return invoke("kevrai:kv-config-set", patch);
+  },
+  kvStats: () => invoke("kevrai:kv-stats"),
+  kvClear: () => invoke("kevrai:kv-clear"),
+  kvSave: (sessionId) => {
+    if (sessionId != null) assertString(sessionId, "sessionId", 64);
+    return invoke("kevrai:kv-save", sessionId);
+  },
+  kvAttach: (sessionId) => {
+    if (sessionId != null) assertString(sessionId, "sessionId", 64);
+    return invoke("kevrai:kv-attach", sessionId);
+  },
+
   // ----- Model converter -----
   convertCapabilities: () => invoke("kevrai:convert-capabilities"),
   convertStart: (opts) => {

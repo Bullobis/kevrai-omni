@@ -15,6 +15,7 @@ Kevrai Omni 是一个 **Electron + 原生 HTML/CSS/JS** 的桌面应用，搭配
 - **运行状态**：每张模型卡会把“本地可直接运行 / 需外置引擎”如实标出；目录 259 条已全部清零 `unsupported`，不再把“能下载”当成“能跑”。
 - **通用本地推理**：Transformers 因果语言模型目录可直接对话，Diffusers 管线目录可直接出图、出视频、出音频；llama.cpp / MNN / vLLM / SGLang / ComfyUI / ONNX 等仍按各自入口接入。
 - **GGUF 仓库**：列出所有可用 GGUF 量化文件，按需单独下载，由 llama.cpp 或 MNN 加载。
+- **KV 缓存 SSD 分层**：把长上下文会话的 KV 快照写到本地 SSD，模型重启或切回会话时先恢复再推理，跳过重复预填充；支持 q8_0 / q4_0 量化、4 KiB 块计量、LRU 淘汰与命中统计。思路来自 MiniMax 开源的 MFlashKV，落地的是桌面端可移植子集（见 [docs/KV_CACHE_SSD.md](./docs/KV_CACHE_SSD.md)）。
 - **AI 引擎管理**：llama.cpp 等引擎按需下载、安装 / 卸载 / 检查更新，已装自动跳过。
 - **MNN 推理**：MNN 引擎页提供模型市场、下载、加载与对话。
 - **硬件检测与推荐**：自动探测 CPU / 内存 / 磁盘 / GPU（nvidia-smi / rocm-smi / npu-smi / system_profiler），据此推荐合适的模型与量化档。
@@ -151,6 +152,7 @@ Kevrai Omni 的用户数据分为两部分：
 - 主题：跟随系统 / 深色 / 浅色。
 - 硬件加速：自动检测 / NVIDIA / AMD / 仅 CPU。
 - 启用遥测：匿名使用统计（默认关闭）。
+- 本地推理 · KV 缓存（SSD）：开关、KV 量化（f16 / q8_0 / q4_0）、磁盘预算、上下文长度、清空缓存与命中率统计。仅作用于 llama.cpp GGUF。
 
 **下载与令牌**
 
@@ -177,6 +179,7 @@ Kevrai Omni 的用户数据分为两部分：
 - 故障排查：[docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md)
 - 系统架构：[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 - API 参考：[docs/API.md](./docs/API.md)
+- KV 缓存 SSD 分层（MFlashKV 对照与实测）：[docs/KV_CACHE_SSD.md](./docs/KV_CACHE_SSD.md)
 
 ## 许可
 

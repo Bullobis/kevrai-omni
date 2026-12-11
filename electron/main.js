@@ -31,6 +31,9 @@ const windowState = require("./window-state");
 const { normalizeMeasureArgs } = require("./measure-args");
 const { engineRecordsFromFetch } = require("./engine-records.js");
 const { normalizeProgress } = require("./download-progress.js");
+const {
+  KvService, SlotClient, loadKvConfig, saveKvConfig, normalizeConfig,
+} = require("./kv_cache.js");
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -2382,22 +2385,46 @@ function registerIpc() {
     throw new Error("llama.cpp 已安装但未找到 llama-server 可执行文件");
   }
 
-  async function llmStart(opts) {
-    if (llmProc && llmProc.exitCode === null) {
-      throw new Error("已有模型在运行——请先停止当前模型");
+  // --- KV cache tiering (SSD snapshots of the llama.cpp slot) --------------
+  // MiniMax's MFlashKV moves long-context KV blocks from HBM to NVMe and
+  // prefetches them ahead of use. The original engine needs Hopper+/DOCA, a
+  // kernel module and MSA2-trained weights, none of which exist on a desktop.
+  // This is the portable subset: "cold cache lives on disk, warm it before
+  // use", built on llama.cpp's own slot save/restore API.
+  const KV_DIR = () => path.join(userDataDir(), "kv-cache");
+  let kvService = null;
+  let kvConfig = null;
+  let kvSessionId = "default";
+
+  async function kvEnsure() {
+    if (!kvConfig) kvConfig = await loadKvConfig(KV_DIR());
+    if (!kvService) {
+      kvService = await KvService.create({
+        dir: KV_DIR(), config: kvConfig, logger: (m) => logInfo(String(m)),
+      });
+    } else {
+      kvService.setConfig(kvConfig);
     }
-    const modelPath = llmAssertGguf(opts.model_path);
-    const bin = await findLlamaServerBinary();
-    const port = await llmFreePort();
-    // --jinja: 用模型自带 chat template（Qwen3 等模型的 tool/thinking 模板
-    // 只有 jinja 模式才生效，否则 /v1/chat/completions 可能返回空 content）。
-    // -c 4096: 默认上下文偏小，长文档/多轮对话会在中途被截断。
-    const proc = spawn(bin, ["-m", modelPath, "--host", "127.0.0.1", "--port", String(port),
-      "--jinja", "-c", "4096"], {
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    llmProc = proc; llmPort = port; llmModelPath = modelPath;
+    return kvService;
+  }
+
+  /** Persist the live slot before it is killed; never block shutdown forever. */
+  async function kvSaveNow(timeoutMs = 15000) {
+    if (!kvService || !kvConfig || !kvConfig.enabled || !kvConfig.autoSave) return null;
+    if (!llmPort || !llmModelPath) return null;
+    const save = kvService.saveSession({ sessionId: kvSessionId, modelPath: llmModelPath });
+    return Promise.race([
+      save.catch((e) => {
+        logInfo("kv save skipped", String(e && e.message || e).slice(0, 160));
+        return null;
+      }),
+      new Promise((r) => setTimeout(() => r(null), timeoutMs)),
+    ]);
+  }
+
+  /** Spawn llama-server and wait for /health; throws with the stderr tail. */
+  async function llmBoot(bin, args, port) {
+    const proc = spawn(bin, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let stderrTail = "";
     proc.stderr.on("data", (d) => {
       stderrTail = (stderrTail + d.toString()).split("\n").slice(-5).join("\n").slice(-800);
@@ -2408,21 +2435,93 @@ function registerIpc() {
     });
     const start = Date.now();
     while (Date.now() - start < LLM_BOOT_TIMEOUT_MS) {
-      if (llmProc !== proc || proc.exitCode !== null) {
+      if (proc.exitCode !== null) {
         // 保留完整 stderr 尾部：缺 .so、模型损坏、显存不足都在这里，
         // 只给 "exit 1" 用户无从下手。
         const detail = stderrTail.trim().slice(-600) || `exit ${proc.exitCode}`;
         throw new Error(`llama-server 启动失败：${detail}`);
       }
-      if (await httpGetOk(port, "/health", 1500)) {
-        logInfo("llama-server ready", `port=${port} model=${path.basename(modelPath)}`);
-        return { ok: true, port, pid: proc.pid, model_path: modelPath };
-      }
+      if (await httpGetOk(port, "/health", 1500)) return proc;
       await new Promise((r) => setTimeout(r, LLM_HEALTH_INTERVAL_MS));
     }
     llmKillProc(proc);
-    llmReset(proc);
     throw new Error("llama-server 健康检查超时（30s）");
+  }
+
+  async function llmStart(opts) {
+    if (llmProc && llmProc.exitCode === null) {
+      throw new Error("已有模型在运行——请先停止当前模型");
+    }
+    const modelPath = llmAssertGguf(opts.model_path);
+    const bin = await findLlamaServerBinary();
+    let port = await llmFreePort();
+
+    await kvEnsure().catch((e) => {
+      logInfo("kv init failed", String(e && e.message || e).slice(0, 200));
+    });
+    const cfg = kvConfig || normalizeConfig({});
+    if (typeof opts.session_id === "string" && opts.session_id.trim()) {
+      kvSessionId = opts.session_id.trim().slice(0, 64);
+    }
+    const ctxSize = Math.max(512, Math.min(131072,
+      Number(opts.context_size) || cfg.ctxSize || 4096));
+
+    // --jinja: 用模型自带 chat template（Qwen3 等模型的 tool/thinking 模板
+    // 只有 jinja 模式才生效，否则 /v1/chat/completions 可能返回空 content）。
+    // -np 1: slot 0 是唯一槽位，KV 快照的保存/恢复才有确定目标。
+    const buildArgs = (listenPort, cacheType) => {
+      const a = ["-m", modelPath, "--host", "127.0.0.1", "--port", String(listenPort),
+        "--jinja", "-c", String(ctxSize), "-np", "1"];
+      if (cfg.enabled) a.push("--slot-save-path", KV_DIR());
+      if (cacheType) a.push("-ctk", cacheType, "-ctv", cacheType);
+      return a;
+    };
+    const quant = cfg.enabled && cfg.cacheType && cfg.cacheType !== "f16" ? cfg.cacheType : "";
+    let usedCacheType = "f16";
+    let proc;
+    try {
+      proc = await llmBoot(bin, buildArgs(port, quant), port);
+      usedCacheType = quant || "f16";
+    } catch (err) {
+      if (!quant) throw err;
+      // 旧版 llama.cpp / 无 Flash Attention 的后端会拒绝量化 KV；退回 f16，
+      // 不要因为一个可选项让模型起不来。换端口重试，避免上一次进程还没
+      // 完全释放监听。
+      logInfo("kv quantised cache rejected, retrying f16",
+        String(err && err.message || err).slice(0, 200));
+      port = await llmFreePort();
+      proc = await llmBoot(bin, buildArgs(port, ""), port);
+      usedCacheType = "f16";
+    }
+    llmProc = proc; llmPort = port; llmModelPath = modelPath;
+
+    let kvRestore = null;
+    if (kvService) {
+      kvService.setClient(new SlotClient(`http://127.0.0.1:${port}`, { timeoutMs: 30000 }));
+      if (cfg.enabled && cfg.autoRestore) {
+        // Prefetch: load the session snapshot before the first request so the
+        // prompt prefill is skipped instead of re-computed.
+        kvRestore = await kvService
+          .restoreSession({ sessionId: kvSessionId, modelPath })
+          .catch((e) => {
+            logInfo("kv restore skipped", String(e && e.message || e).slice(0, 200));
+            return null;
+          });
+      }
+    }
+    logInfo("llama-server ready",
+      `port=${port} model=${path.basename(modelPath)} ctx=${ctxSize} kv=${cfg.enabled ? usedCacheType : "off"}`);
+    return {
+      ok: true, port, pid: proc.pid, model_path: modelPath, ctx_size: ctxSize,
+      kv: {
+        enabled: !!cfg.enabled,
+        cache_type: usedCacheType,
+        restored: !!(kvRestore && kvRestore.hit),
+        restore_ms: (kvRestore && kvRestore.restore_ms) || 0,
+        tokens: (kvRestore && kvRestore.tokens) || 0,
+        bytes: (kvRestore && kvRestore.bytes) || 0,
+      },
+    };
   }
 
   async function llmStop() {
@@ -2432,6 +2531,9 @@ function registerIpc() {
     }
     const proc = llmProc;
     const port = llmPort;
+    // Save before SIGTERM — the slot lives in this process only.
+    const saved = await kvSaveNow(15000);
+    if (kvService) kvService.setClient(null);
     llmKillProc(proc);
     const start = Date.now();
     while (Date.now() - start < 5000 && llmProc === proc && proc.exitCode === null) {
@@ -2441,11 +2543,12 @@ function registerIpc() {
       try { proc.kill("SIGKILL"); } catch (_) {}
     }
     llmReset(proc);
-    return { ok: true, stopped: true, port };
+    return { ok: true, stopped: true, port, kv_saved: !!(saved && saved.ok) };
   }
 
   ipcMain.handle("kevrai:llm-start", async (_e, opts) => {
     assertString(opts && opts.model_path, "opts.model_path", 4096);
+    if (opts.session_id != null) assertString(opts.session_id, "opts.session_id", 64);
     return llmStart(opts);
   });
   ipcMain.handle("kevrai:llm-stop", async () => llmStop());
@@ -2456,12 +2559,79 @@ function registerIpc() {
       running, healthy,
       port: running ? llmPort : 0,
       model_path: running ? llmModelPath : "",
+      kv_session: kvSessionId,
     };
   });
 
-  // Reap llama-server on quit (registerIpc runs exactly once).
-  app.on("before-quit", () => {
-    if (llmProc && llmProc.exitCode === null) llmKillProc(llmProc);
+  // --- KV cache IPC (settings + stats + manual save/attach) --------------
+  ipcMain.handle("kevrai:kv-config-get", async () => {
+    await kvEnsure().catch((e) => logInfo("kv init failed", String(e && e.message || e)));
+    return { ...(kvConfig || normalizeConfig({})), dir: KV_DIR() };
+  });
+  ipcMain.handle("kevrai:kv-config-set", async (_e, patch) => {
+    assert(patch && typeof patch === "object", "patch: invalid");
+    const svc = await kvEnsure().catch(() => null);
+    kvConfig = await saveKvConfig(KV_DIR(), { ...(kvConfig || {}), ...patch });
+    if (svc) svc.setConfig(kvConfig);
+    return { ...kvConfig, dir: KV_DIR() };
+  });
+  ipcMain.handle("kevrai:kv-stats", async () => {
+    const svc = await kvEnsure().catch(() => null);
+    if (!svc) {
+      return {
+        entries: 0, totalBytes: 0, budgetBytes: 0, hitRate: 0, running: false,
+        enabled: !!(kvConfig && kvConfig.enabled), dir: KV_DIR(),
+      };
+    }
+    return svc.stats();
+  });
+  ipcMain.handle("kevrai:kv-clear", async () => {
+    const svc = await kvEnsure().catch(() => null);
+    if (svc) await svc.clear();
+    return { ok: true };
+  });
+  ipcMain.handle("kevrai:kv-save", async (_e, sessionId) => {
+    if (!kvService || !llmProc || llmPort <= 0) throw new Error("llama-server 未运行");
+    if (sessionId != null && String(sessionId).trim()) kvSessionId = String(sessionId).trim().slice(0, 64);
+    return kvService.saveSession({ sessionId: kvSessionId, modelPath: llmModelPath });
+  });
+  ipcMain.handle("kevrai:kv-attach", async (_e, sessionId) => {
+    if (sessionId != null) kvSessionId = String(sessionId || "default").slice(0, 64) || "default";
+    const svc = await kvEnsure().catch(() => null);
+    if (!svc || !llmProc || llmPort <= 0 || !kvConfig || !kvConfig.enabled) {
+      return { ok: true, restored: false, session_id: kvSessionId };
+    }
+    svc.setClient(new SlotClient(`http://127.0.0.1:${llmPort}`, { timeoutMs: 30000 }));
+    const res = await svc.restoreSession({ sessionId: kvSessionId, modelPath: llmModelPath })
+      .catch((e) => {
+        logInfo("kv attach restore skipped", String(e && e.message || e).slice(0, 160));
+        return null;
+      });
+    return {
+      ok: true,
+      session_id: kvSessionId,
+      restored: !!(res && res.hit),
+      restore_ms: (res && res.restore_ms) || 0,
+      tokens: (res && res.tokens) || 0,
+    };
+  });
+
+  // Reap llama-server on quit (registerIpc runs exactly once). Give the slot
+  // one last chance to land on disk, but never hang the quit for >8s.
+  let kvQuitSaveStarted = false;
+  app.on("before-quit", (event) => {
+    if (!llmProc || llmProc.exitCode !== null) return;
+    if (!kvQuitSaveStarted && kvService && kvConfig && kvConfig.enabled
+        && kvConfig.autoSave && llmPort > 0) {
+      kvQuitSaveStarted = true;
+      event.preventDefault();
+      kvSaveNow(8000).finally(() => {
+        if (llmProc && llmProc.exitCode === null) llmKillProc(llmProc);
+        app.quit();
+      });
+      return;
+    }
+    llmKillProc(llmProc);
   });
 
   // Model converter — python/app/converter.py

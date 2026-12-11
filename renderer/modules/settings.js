@@ -27,6 +27,81 @@ function formatBytes(b) {
   return `${b.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+// --- KV cache panel (SSD session snapshots) --------------------------------
+// Config is owned by the Electron main process (its own JSON file), not by the
+// Python settings endpoint, so it never trips SettingsUpdate's extra="forbid".
+let kvPanelBound = false;
+
+function kvData(r) {
+  return (r && typeof r === "object" && "body" in r) ? r.body : r;
+}
+
+async function refreshKvStats() {
+  const el = $("#kv-stats");
+  if (!el) return;
+  try {
+    const s = kvData(await api.kvStats()) || {};
+    el.textContent = t("settings.kvStats", {
+      n: s.entries || 0,
+      used: formatBytes(s.totalBytes || 0),
+      budget: formatBytes(s.budgetBytes || 0),
+      pct: Math.round((s.hitRate || 0) * 100),
+    });
+  } catch (_) {
+    el.textContent = "";
+  }
+}
+
+async function initKvPanel() {
+  const enabled = $("#set-kv-enabled");
+  if (!enabled) return;
+  let cfg;
+  try {
+    cfg = kvData(await api.kvConfigGet()) || {};
+  } catch (_) {
+    return;
+  }
+  enabled.checked = !!cfg.enabled;
+  const type = $("#set-kv-type");
+  if (type) type.value = cfg.cacheType || "q8_0";
+  const budget = $("#set-kv-budget");
+  if (budget) budget.value = Number.isFinite(cfg.budgetGb) ? cfg.budgetGb : 8;
+  const ctx = $("#set-kv-ctx");
+  if (ctx) ctx.value = Number.isFinite(cfg.ctxSize) ? cfg.ctxSize : 4096;
+
+  if (!kvPanelBound) {
+    kvPanelBound = true;
+    const persist = async () => {
+      try {
+        await api.kvConfigSet({
+          enabled: $("#set-kv-enabled").checked,
+          cacheType: $("#set-kv-type").value,
+          budgetGb: Number($("#set-kv-budget").value),
+          ctxSize: Number($("#set-kv-ctx").value),
+        });
+        toast(t("settings.kvSaved"), { kind: "ok" });
+        refreshKvStats();
+      } catch (_) { /* api() already toasted */ }
+    };
+    ["#set-kv-enabled", "#set-kv-type", "#set-kv-budget", "#set-kv-ctx"].forEach((sel) => {
+      const el = $(sel);
+      if (el) el.addEventListener("change", persist);
+    });
+    const clearBtn = $("#btn-kv-clear");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", async () => {
+        if (!window.confirm(t("settings.kvClearConfirm"))) return;
+        try {
+          await api.kvClear();
+          toast(t("settings.kvCleared"), { kind: "ok" });
+          refreshKvStats();
+        } catch (_) { /* toasted */ }
+      });
+    }
+  }
+  refreshKvStats();
+}
+
 // 打开设置前记录触发元素，关闭时归还焦点（a11y）。
 let savedTrigger = null;
 
@@ -50,6 +125,7 @@ export async function openSettings() {
   renderSchedulerPanel();
   initMcpPanel();
   initWebDavPanel();
+  initKvPanel();
   trapFocus(overlay);
 }
 

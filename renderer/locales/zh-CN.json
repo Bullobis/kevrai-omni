@@ -599,7 +599,21 @@
     "navScheduler": "计划任务",
     "tokenToggle": "显示/隐藏 Token",
     "importConfirm": "已选择备份文件。请选择导入方式：",
-    "mcpStdioLocal": "stdio (本地)"
+    "mcpStdioLocal": "stdio (本地)",
+    "kvTitle": "本地推理 · KV 缓存（SSD）",
+    "kvHint": "把长上下文会话的 KV 缓存快照写到 SSD；重启或切回会话时先恢复，再开始推理，省掉重复预填充。思路来自 MiniMax MFlashKV，但不需要加速器直连 NVMe，桌面端即可运行。",
+    "kvEnabled": "启用会话 KV 缓存（llama.cpp GGUF）",
+    "kvType": "KV 量化",
+    "kvBudget": "SSD 预算（GB）",
+    "kvCtx": "上下文长度（tokens）",
+    "kvClear": "清空缓存",
+    "kvClearConfirm": "确定清空所有会话 KV 缓存？下次启动会重新预填充。",
+    "kvStats": "已存 {n} 个会话 · {used} / {budget} · 命中率 {pct}%",
+    "kvSaved": "KV 缓存设置已保存，下次启动模型生效",
+    "kvCleared": "KV 缓存已清空",
+    "kvTypeF16": "f16 — 兼容性最好",
+    "kvTypeQ8": "q8_0 — 约省一半 KV 显存",
+    "kvTypeQ4": "q4_0 — 更省，精度略降"
   },
   "webdav": {
     "title": "WebDAV 云备份",
@@ -709,7 +723,8 @@
     "engineNotInCatalog": "引擎 {engine} 不在引擎目录中，已跳过安装并继续下载模型权重",
     "installNothingNoItem": "没有可安装的模型信息",
     "installNothingNoRepo": "该模型尚未公布权重下载地址（等待官方开源）",
-    "installNothingGeneric": "没有可下载的内容"
+    "installNothingGeneric": "没有可下载的内容",
+    "kvRestored": "已从 SSD 恢复会话缓存（{ms} ms），跳过重复预填充"
   },
   "cmdpal": {
     "title": "命令面板",

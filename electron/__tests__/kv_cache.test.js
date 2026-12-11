@@ -1,0 +1,269 @@
+"use strict";
+/**
+ * Unit + fake-server integration tests for the KV cache tier store.
+ * Run: node --test electron/__tests__/kv_cache.test.js
+ */
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const fsp = fs.promises;
+const os = require("node:os");
+const path = require("node:path");
+const http = require("node:http");
+
+const {
+  KV_BLOCK_BYTES,
+  alignBytes,
+  normalizeConfig,
+  safeSessionId,
+  KvStore,
+  SlotClient,
+  KvService,
+} = require("../kv_cache.js");
+
+async function tmpDir(label) {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), `kevrai-kv-${label}-`));
+  return dir;
+}
+
+async function makeSnapshot(dir, name, bytes) {
+  const full = path.join(dir, name);
+  await fsp.writeFile(full, Buffer.alloc(bytes, 7));
+  return full;
+}
+
+/** A fake llama-server: /slots/0?action=save|restore against a directory. */
+function startFakeServer(dir, { failRestore = false, emptySave = false } = {}) {
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (req.method !== "POST" || !url.pathname.startsWith("/slots/")) {
+      res.writeHead(404).end("{}");
+      return;
+    }
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", async () => {
+      const action = url.searchParams.get("action");
+      let payload = {};
+      try { payload = body ? JSON.parse(body) : {}; } catch (_) {}
+      const filename = path.basename(String(payload.filename || "slot.bin"));
+      const full = path.join(dir, filename);
+      try {
+        if (action === "save") {
+          const nSaved = emptySave ? 0 : 1234;
+          await fsp.writeFile(full, Buffer.alloc(emptySave ? 0 : 9000, 1));
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ id_slot: 0, filename, n_saved: nSaved, n_written: emptySave ? 0 : 9000, timings: { save_ms: 4.2 } }));
+          return;
+        }
+        if (action === "restore") {
+          if (failRestore) {
+            res.writeHead(500, { "content-type": "application/json" });
+            res.end(JSON.stringify({ error: "boom" }));
+            return;
+          }
+          const st = await fsp.stat(full).catch(() => null);
+          if (!st) {
+            res.writeHead(400, { "content-type": "application/json" });
+            res.end(JSON.stringify({ error: "not found" }));
+            return;
+          }
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ id_slot: 0, filename, n_restored: 1234, n_read: st.size, timings: { restore_ms: 2.5 } }));
+          return;
+        }
+        if (action === "erase") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ id_slot: 0, n_erased: 1234 }));
+          return;
+        }
+      } catch (err) {
+        res.writeHead(500).end(JSON.stringify({ error: String(err) }));
+        return;
+      }
+      res.writeHead(400).end(JSON.stringify({ error: "bad action" }));
+    });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      resolve({ server, baseUrl: `http://127.0.0.1:${port}` });
+    });
+  });
+}
+
+test("alignBytes rounds up to 4 KiB blocks", () => {
+  assert.equal(KV_BLOCK_BYTES, 4096);
+  assert.equal(alignBytes(0), 0);
+  assert.equal(alignBytes(1), 4096);
+  assert.equal(alignBytes(4096), 4096);
+  assert.equal(alignBytes(4097), 8192);
+  assert.equal(alignBytes(NaN), 0);
+});
+
+test("normalizeConfig clamps and validates user input", () => {
+  const c = normalizeConfig({ budgetGb: -5, ctxSize: 100, cacheType: "q3_k", enabled: 0 });
+  assert.equal(c.budgetGb, 0);
+  assert.equal(c.ctxSize, 512);
+  assert.equal(c.cacheType, "q8_0");
+  assert.equal(c.enabled, false);
+  const d = normalizeConfig({ budgetGb: 999, ctxSize: 999999, cacheType: "q4_0" });
+  assert.equal(d.budgetGb, 512);
+  assert.equal(d.ctxSize, 131072);
+  assert.equal(d.cacheType, "q4_0");
+});
+
+test("safeSessionId never escapes the cache directory", () => {
+  assert.equal(safeSessionId("../../etc/passwd"), "______etc_passwd");
+  assert.equal(safeSessionId(""), "default");
+  assert.equal(safeSessionId("sess_abc-123"), "sess_abc-123");
+});
+
+test("recordSave/lookup/stats track hits and 4 KiB capacity", async () => {
+  const dir = await tmpDir("basic");
+  const store = new KvStore({ dir, budgetBytes: 1024 * 1024 });
+  await store.init();
+  await makeSnapshot(dir, "s1__m1.bin", 5000);
+  const { entry } = await store.recordSave({
+    sessionId: "s1", modelKey: "m1", modelPath: "/models/a.gguf",
+    filename: "s1__m1.bin", tokens: 900, bytes: 5000,
+  });
+  assert.equal(entry.aligned, 8192);
+  const hit = await store.lookup("s1", "m1");
+  assert.ok(hit);
+  assert.equal(hit.tokens, 900);
+  await store.markRestore(hit.key, 12.5);
+  const stats = store.stats();
+  assert.equal(stats.entries, 1);
+  assert.equal(stats.totalBytes, 8192);
+  assert.equal(stats.hits, 1);
+  assert.equal(stats.hitRate, 1);
+  assert.ok(Math.abs(stats.avgRestoreMs - 12.5) < 1e-9);
+});
+
+test("LRU eviction removes the oldest snapshot when the budget is exceeded", async () => {
+  const dir = await tmpDir("lru");
+  let clock = 1000;
+  const store = new KvStore({ dir, budgetBytes: 2 * 4096 + 1, now: () => clock });
+  await store.init();
+
+  for (const name of ["a", "b"]) {
+    clock += 100;
+    await makeSnapshot(dir, `${name}.bin`, 4096);
+    await store.recordSave({ sessionId: name, modelKey: "m", modelPath: "/m", filename: `${name}.bin`, tokens: 1, bytes: 4096 });
+  }
+  clock += 100;
+  await makeSnapshot(dir, "c.bin", 4096);
+  const { evicted } = await store.recordSave({
+    sessionId: "c", modelKey: "m", modelPath: "/m", filename: "c.bin", tokens: 1, bytes: 4096,
+  });
+
+  assert.equal(evicted.length, 1);
+  assert.equal(evicted[0], "a::m");
+  assert.equal(fs.existsSync(path.join(dir, "a.bin")), false);
+  assert.equal(fs.existsSync(path.join(dir, "c.bin")), true);
+  assert.equal(store.stats().evictions, 1);
+});
+
+test("lookup drops an entry whose snapshot file vanished", async () => {
+  const dir = await tmpDir("missing");
+  const store = new KvStore({ dir, budgetBytes: 1024 * 1024 });
+  await store.init();
+  await makeSnapshot(dir, "s.bin", 100);
+  await store.recordSave({ sessionId: "s", modelKey: "m", modelPath: "/m", filename: "s.bin", tokens: 1, bytes: 100 });
+  await fsp.unlink(path.join(dir, "s.bin"));
+  assert.equal(await store.lookup("s", "m"), null);
+  assert.equal(store.stats().entries, 0);
+});
+
+test("a corrupt index is quarantined and the store starts clean", async () => {
+  const dir = await tmpDir("corrupt");
+  await fsp.writeFile(path.join(dir, "index.json"), "{not json");
+  const store = new KvStore({ dir, budgetBytes: 1024 * 1024 });
+  await store.init();
+  assert.equal(store.stats().entries, 0);
+  const backups = (await fsp.readdir(dir)).filter((f) => f.includes(".corrupt-"));
+  assert.equal(backups.length, 1);
+});
+
+test("KvService saves then restores through the llama.cpp slot API", async () => {
+  const dir = await tmpDir("service");
+  const { server, baseUrl } = await startFakeServer(dir);
+  try {
+    const config = normalizeConfig({ budgetGb: 1, cacheType: "q8_0" });
+    const svc = await KvService.create({ dir, config });
+    svc.setClient(new SlotClient(baseUrl));
+    const saved = await svc.saveSession({ sessionId: "sess_1", modelPath: "/models/model.gguf" });
+    assert.equal(saved.ok, true);
+    assert.equal(saved.tokens, 1234);
+    assert.equal(saved.bytes, 4096 * 3); // 9000 -> 12288
+    const restored = await svc.restoreSession({ sessionId: "sess_1", modelPath: "/models/model.gguf" });
+    assert.equal(restored.hit, true);
+    assert.equal(restored.tokens, 1234);
+    assert.equal(restored.restore_ms, 2.5);
+    const stats = await svc.stats();
+    assert.equal(stats.entries, 1);
+    assert.equal(stats.running, true);
+    assert.equal(stats.hits, 1);
+  } finally {
+    server.close();
+  }
+});
+
+test("restore failure removes the unusable snapshot", async () => {
+  const dir = await tmpDir("restore-fail");
+  const { server, baseUrl } = await startFakeServer(dir, { failRestore: true });
+  try {
+    const svc = await KvService.create({ dir, config: normalizeConfig({ budgetGb: 1 }) });
+    svc.setClient(new SlotClient(baseUrl));
+    await svc.saveSession({ sessionId: "s", modelPath: "/m.gguf" });
+    await assert.rejects(
+      () => svc.restoreSession({ sessionId: "s", modelPath: "/m.gguf" }),
+      /HTTP 500/,
+    );
+    assert.equal((await svc.stats()).entries, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test("clear wipes snapshots and metrics", async () => {
+  const dir = await tmpDir("clear");
+  const store = new KvStore({ dir, budgetBytes: 1024 * 1024 });
+  await store.init();
+  await makeSnapshot(dir, "x.bin", 4096);
+  await store.recordSave({ sessionId: "x", modelKey: "m", modelPath: "/m", filename: "x.bin", tokens: 1, bytes: 4096 });
+  await store.clear();
+  assert.equal(store.stats().entries, 0);
+  assert.equal(fs.existsSync(path.join(dir, "x.bin")), false);
+});
+
+test("an empty slot is skipped instead of replacing a good snapshot", async () => {
+  const dir = await tmpDir("empty-slot");
+  const { server, baseUrl } = await startFakeServer(dir, { emptySave: true });
+  try {
+    const svc = await KvService.create({ dir, config: normalizeConfig({ budgetGb: 1 }) });
+    svc.setClient(new SlotClient(baseUrl));
+    const saved = await svc.saveSession({ sessionId: "s", modelPath: "/m.gguf" });
+    assert.equal(saved.skipped, "empty-slot");
+    assert.equal((await svc.stats()).entries, 0);
+    const bins = (await fsp.readdir(dir)).filter((f) => f.endsWith(".bin"));
+    assert.deepEqual(bins, []);
+  } finally {
+    server.close();
+  }
+});
+
+test("budget 0 drops every snapshot on write", async () => {
+  const dir = await tmpDir("budget-zero");
+  const store = new KvStore({ dir, budgetBytes: 0 });
+  await store.init();
+  await makeSnapshot(dir, "z.bin", 4096);
+  const { evicted } = await store.recordSave({
+    sessionId: "z", modelKey: "m", modelPath: "/m", filename: "z.bin", tokens: 1, bytes: 4096,
+  });
+  assert.deepEqual(evicted, ["z::m"]);
+  assert.equal(store.stats().entries, 0);
+  assert.equal(fs.existsSync(path.join(dir, "z.bin")), false);
+});

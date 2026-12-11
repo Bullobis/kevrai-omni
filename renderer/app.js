@@ -495,6 +495,9 @@ function wireGlobalUI() {
         .then((r) => {
           state.llm = { running: true, port: r.port, model_path: p };
           toast(t("toast.llmStarted", { port: r.port }), { kind: "ok" });
+          if (r.kv && r.kv.restored) {
+            toast(t("toast.kvRestored", { ms: Math.round(r.kv.restore_ms || 0) }), { kind: "ok" });
+          }
           renderLocal();
         })
         .catch((err) => {

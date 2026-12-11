@@ -224,6 +224,13 @@ export const api = {
   llmStart:       wrap("llmStart",       (opts) => k().llmStart(opts)),
   llmStop:        wrap("llmStop",        () => k().llmStop()),
   llmStatus:      wrap("llmStatus",      () => k().llmStatus()),
+  // KV cache (SSD session snapshots)
+  kvConfigGet:    wrap("kvConfigGet",    () => k().kvConfigGet()),
+  kvConfigSet:    wrap("kvConfigSet",    (patch) => k().kvConfigSet(patch)),
+  kvStats:        wrap("kvStats",        () => k().kvStats()),
+  kvClear:        wrap("kvClear",        () => k().kvClear()),
+  kvSave:         wrap("kvSave",         (sid) => k().kvSave(sid)),
+  kvAttach:       wrap("kvAttach",       (sid) => k().kvAttach(sid)),
   // Model converter
   convertCapabilities: wrap("convertCapabilities", () => k().convertCapabilities()),
   convertStart:   wrap("convertStart",   (opts) => k().convertStart(opts)),

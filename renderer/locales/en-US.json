@@ -599,7 +599,21 @@
     "navScheduler": "Scheduled tasks",
     "tokenToggle": "Show/hide token",
     "importConfirm": "Backup file selected. Choose how to import:",
-    "mcpStdioLocal": "stdio (local)"
+    "mcpStdioLocal": "stdio (local)",
+    "kvTitle": "Local inference · KV cache (SSD)",
+    "kvHint": "Write long-context KV snapshots to SSD and restore them on restart or session switch, so the prompt does not have to be prefilled again. Inspired by MiniMax MFlashKV, but without accelerator-direct NVMe so it runs on a desktop.",
+    "kvEnabled": "Enable session KV cache (llama.cpp GGUF)",
+    "kvType": "KV quantization",
+    "kvBudget": "SSD budget (GB)",
+    "kvCtx": "Context length (tokens)",
+    "kvClear": "Clear cache",
+    "kvClearConfirm": "Clear all session KV snapshots? The next start will prefill again.",
+    "kvStats": "{n} session(s) · {used} / {budget} · hit rate {pct}%",
+    "kvSaved": "KV cache settings saved; applies on the next model start",
+    "kvCleared": "KV cache cleared",
+    "kvTypeF16": "f16 — best compatibility",
+    "kvTypeQ8": "q8_0 — about half the KV memory",
+    "kvTypeQ4": "q4_0 — smaller, slightly lower precision"
   },
   "webdav": {
     "title": "WebDAV cloud backup",
@@ -709,7 +723,8 @@
     "engineNotInCatalog": "Engine {engine} is not in the engine catalog; skipped its install and continued with the model weights",
     "installNothingNoItem": "No model information to install",
     "installNothingNoRepo": "No published weight URL for this model yet (awaiting official release)",
-    "installNothingGeneric": "Nothing to download"
+    "installNothingGeneric": "Nothing to download",
+    "kvRestored": "Session cache restored from SSD in {ms} ms — prefill skipped"
   },
   "cmdpal": {
     "title": "Command palette",

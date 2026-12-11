@@ -1575,6 +1575,33 @@
               <input id="set-telemetry" type="checkbox" />
               <span data-i18n="settings.telemetry">启用遥测（匿名使用统计）</span>
             </label>
+
+            <h3 class="settings-group-title" data-i18n="settings.kvTitle">本地推理 · KV 缓存（SSD）</h3>
+            <p class="muted" data-i18n="settings.kvHint">把长上下文会话的 KV 缓存快照写到 SSD；重启或切回会话时先恢复，再开始推理，省掉重复预填充。思路来自 MiniMax MFlashKV，但不需要加速器直连 NVMe，桌面端即可运行。</p>
+            <label class="field inline">
+              <input id="set-kv-enabled" type="checkbox" />
+              <span data-i18n="settings.kvEnabled">启用会话 KV 缓存（llama.cpp GGUF）</span>
+            </label>
+            <label class="field">
+              <span data-i18n="settings.kvType">KV 量化</span>
+              <select id="set-kv-type">
+                <option value="f16" data-i18n="settings.kvTypeF16">f16 — 兼容性最好</option>
+                <option value="q8_0" data-i18n="settings.kvTypeQ8">q8_0 — 约省一半 KV 显存</option>
+                <option value="q4_0" data-i18n="settings.kvTypeQ4">q4_0 — 更省，精度略降</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="settings.kvBudget">SSD 预算（GB）</span>
+              <input id="set-kv-budget" type="number" min="0" max="512" step="1" />
+            </label>
+            <label class="field">
+              <span data-i18n="settings.kvCtx">上下文长度（tokens）</span>
+              <input id="set-kv-ctx" type="number" min="512" max="131072" step="512" />
+            </label>
+            <div class="row">
+              <button type="button" class="secondary" id="btn-kv-clear" data-i18n="settings.kvClear">清空缓存</button>
+              <span class="muted" id="kv-stats"></span>
+            </div>
           </section>
 
           <section class="settings-section" data-section="workspaces" aria-label="工作区" data-i18n-aria-label="settings.navWorkspaces" hidden>

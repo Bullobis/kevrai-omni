@@ -10,6 +10,7 @@
     "dev": "cross-env ELECTRON_ENABLE_LOGGING=1 electron . --enable-logging --devtools",
     "test:python": "cd python && python -m pytest -q tests/",
     "test:js": "for f in electron/*.js renderer/*.js renderer/modules/*.js; do node --check \"$f\" || exit 1; done && echo \"JS syntax OK ($(ls electron/*.js renderer/*.js renderer/modules/*.js | wc -l) files)\"",
+    "test:electron": "node --test electron/__tests__/*.test.js",
     "test:renderer": "node --test renderer/__tests__/*.test.js",
     "smoke": "bash scripts/smoke.sh",
     "test:smoke": "bash scripts/smoke.sh",
