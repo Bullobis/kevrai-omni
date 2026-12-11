@@ -46,7 +46,7 @@
 | MFlashKV | 本项目 |
 | --- | --- |
 | KV 块从 HBM 卸载到 NVMe | slot 快照从内存落到 SSD 文件 |
-| 两层提前预取 | 模型启动 / 切回会话时先 restore，再发请求 |
+| 两层提前预取 | 模型启动（或调用 kvAttach）时先 restore，再发请求 |
 | 4 KiB 块寻址 | 容量按 4 KiB 向上取整计量（不做裸块读写） |
 | 块选择（MSA2） | 不实现；用整段会话快照，靠前缀匹配复用 |
 | 加速器直连 NVMe | 不实现；走操作系统文件系统 |
@@ -55,7 +55,7 @@
 ### 代码位置
 
 - `electron/kv_cache.js`：纯 Node 的缓存仓库（索引、4 KiB 计量、LRU、完整性检查）+ llama-server `/slots` 客户端 + 服务层。无 Electron 依赖，可直接单测。
-- `electron/main.js`：`llmStart` 注入 `--slot-save-path`、`-np 1`、可配置 `-c`，可选 `-ctk/-ctv`；启动后自动 restore，停止 / 退出前自动 save。量化 KV 被旧版引擎拒绝时自动退回 f16。
+- `electron/main.js`：KV 开启时 `llmStart` 注入 `--slot-save-path`、`-np 1`、可配置 `-c`，可选 `-ctk/-ctv`；启动后自动 restore，停止 / 退出前自动 save。KV 关闭时不注入 slot 路径，也不强制单槽。量化 KV 被旧版引擎拒绝时自动退回 f16。
 - `electron/preload.js`、`renderer/modules/api.js`：`kvConfigGet / kvConfigSet / kvStats / kvClear / kvSave / kvAttach`。
 - `renderer/index.html`、`renderer/modules/settings.js`：设置 → 通用 → “本地推理 · KV 缓存（SSD）”。
 - `electron/__tests__/kv_cache.test.js`：16 个单测（含假 llama-server 的保存 / 恢复 / 淘汰 / 损坏索引恢复 / 空槽不覆盖旧快照 / 保存失败清理临时文件 / 索引写失败回滚）。
