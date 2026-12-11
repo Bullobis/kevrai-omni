@@ -2482,7 +2482,8 @@ function registerIpc() {
 
     // --jinja: 用模型自带 chat template（Qwen3 等模型的 tool/thinking 模板
     // 只有 jinja 模式才生效，否则 /v1/chat/completions 可能返回空 content）。
-    // -np 1: slot 0 是唯一槽位，KV 快照的保存/恢复才有确定目标。
+    // KV 开启时由 buildLlamaArgs 加 -np 1：slot 0 是唯一槽位，快照的保存/
+    // 恢复才有确定目标；KV 关闭时不传，保留 llama-server 自己的 auto 槽位。
     const buildArgs = (listenPort, cacheType) => buildLlamaArgs({
       modelPath,
       port: listenPort,

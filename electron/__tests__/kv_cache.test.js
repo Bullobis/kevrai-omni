@@ -338,7 +338,7 @@ test("budget 0 drops every snapshot on write", async () => {
   assert.equal(fs.existsSync(path.join(dir, "z.bin")), false);
 });
 
-test("buildLlamaArgs always pins one slot and only adds KV flags when asked", () => {
+test("buildLlamaArgs pins one slot only when KV is on", () => {
   const base = buildLlamaArgs({ modelPath: "/m.gguf", port: 1234, ctxSize: 8192, slotDir: "/kv" });
   assert.deepEqual(base, [
     "-m", "/m.gguf", "--host", "127.0.0.1", "--port", "1234",
@@ -351,6 +351,7 @@ test("buildLlamaArgs always pins one slot and only adds KV flags when asked", ()
   assert.equal(quant.includes("--slot-save-path"), true);
   const noSlot = buildLlamaArgs({ modelPath: "/m.gguf", port: 1, cacheType: "f16" });
   assert.equal(noSlot.includes("--slot-save-path"), false);
+  assert.equal(noSlot.includes("-np"), false);
   assert.equal(noSlot.includes("-ctk"), false);
   assert.throws(() => buildLlamaArgs({}), /modelPath required/);
 });

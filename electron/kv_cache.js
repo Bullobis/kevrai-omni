@@ -427,9 +427,11 @@ function buildLlamaArgs({
     "--port", String(port),
     "--jinja",
     "-c", String(ctxSize),
-    "-np", "1",
   ];
-  if (slotDir) args.push("--slot-save-path", slotDir);
+  if (slotDir) {
+    // Slot 0 must be the only slot so save/restore has a deterministic target.
+    args.push("-np", "1", "--slot-save-path", slotDir);
+  }
   if (cacheType && cacheType !== "f16") args.push("-ctk", cacheType, "-ctv", cacheType);
   return args;
 }
