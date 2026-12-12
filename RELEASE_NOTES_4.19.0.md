@@ -102,7 +102,7 @@ MiniMax 官方仓库 `MiniMax-AI/MFlashKV` 已克隆到仓库外的 `references/
 
 ## 测试
 
-- Python 全量：`2924 passed`（381.16 秒；3 条第三方弃用警告）；
+- Python 全量：`2924 passed`（417.85 秒；3 条第三方弃用警告）；
 - `ruff check .`：通过；
 - `mypy app/ --ignore-missing-imports`：退出码 0，无类型错误；
 - Electron：23 项通过；
