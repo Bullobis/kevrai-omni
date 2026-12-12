@@ -60,6 +60,34 @@ Kevrai 的选择不是复刻一个更差的闭源视频模型，而是做**免�
 - 手动 / BFS / 本地 LLM 三种决策；
 - 海龟汤：4 个内置汤面，规则主持可离线玩；本地大脑主持失败时回退规则，不泄露汤底。
 
+### 6. 点云世界与骨骼角色
+
+- 重建后的点云可以直接进入第一/第三人称漫游：`WASD` / 方向键移动、`Shift` 快跑、鼠标拖动看向、滚轮缩放；
+- 程序化舞台带地形、山脊、湖岸栈桥、木屋与道路，点云和角色在同一场景中混排；
+- 支持导入 GLB / FBX 骨骼角色，`AnimationMixer` 播放动画，第三人称跟随相机；
+- 附一个 90KB 的示例骨骼人偶，未导入模型时也能验证移动与朝向；
+- HY-World 2.0 / Hunyuan3D / UniRig / HY-Motion 只做真实环境探测，未安装时明确显示“未检测到”，不伪造已安装。
+
+### 7. KV 缓存 SSD 分层（受 MiniMax MFlashKV 启发）
+
+- 把长上下文会话的 KV 快照写入本地 SSD，模型重启或切回会话时先恢复，跳过重复预填充；
+- 支持 `f16` / `q8_0` / `q4_0`，按 4 KiB 向上取整计量，预算超出按 LRU 淘汰；
+- 快照与模型指纹、KV 类型、上下文长度、llama.cpp 引擎版本绑定，换模型或换量化不会误用旧缓存；
+- 保存超时会中止底层 HTTP 请求；索引写失败会回滚；崩溃遗留的孤儿快照在启动时清理；
+- 清空缓存时同时擦除 live slot；切换会话先保存当前会话，再恢复目标会话；
+- 只读写 `<userData>/kv-cache/`，不碰裸设备、不改分区表、不加载内核模块。
+
+MiniMax 官方仓库 `MiniMax-AI/MFlashKV` 已克隆到仓库外的 `references/MFlashKV`，核对时 HEAD 为 `bb41d635687cb3e2e5ae3ab09d13bcba4e5e1ae8`（2026-12-10，MIT）。官方开源的是 4 KiB NVMe 块 I/O 引擎，依赖 Hopper+ / CUDA 12.2+ / 内核模块 / 独占 NVMe，本机没有这些条件，无法编译运行；Kevrai 落地的是桌面可用的 slot 快照子集，不是原版移植。
+
+实测（同一台 Linux 云主机，CPU 推理，Qwen3-0.6B Q4_K_M，`ctx=4096`）：
+
+| 会话 token | 冷 prefill | 保存体积 | 重启 restore | 恢复后热请求 |
+| --- | --- | --- | --- | --- |
+| 3601 | 31,245 ms | 394 MB | 3,163 ms | 130 ms，`cache_n=3600` |
+| 1441 | 8,352 ms | 165 MB | 703 ms | 81 ms，`cache_n=1440` |
+
+另一组 Qwen2.5-0.5B 基准：2251 token 提示词，冷 prefill 15,400 ms，恢复后 53 ms，`prompt_n=1`、`cache_n=2250`。收益集中在首 token 之前的预填充，逐 token 生成速度不变；这不是“硬盘当显存”，也不宣称达到 GPU 吞吐。
+
 ## 修复与校正
 
 - 纠正“Depth Anything V5”说法：官方没有 V5，最新一代是 2025-11-27 发布的 **Depth Anything 3**，上一代是 V2；本版使用 DA3 Small。
@@ -74,14 +102,15 @@ Kevrai 的选择不是复刻一个更差的闭源视频模型，而是做**免�
 
 ## 测试
 
-- Python 全量：`2936 passed`；
-- 新增 `python/tests/test_openworld_runtime.py`：边界框、街景白名单、图片代理、脚本解析、WAV 重采样/拼接、反投影、PLY 头与字节数、路径穿越；
-- 新增 `python/tests/test_openworld_api.py`：多视图参数校验、场景文件 200/404；
-- 新增 `renderer/__tests__/openworld.test.js`：贪吃蛇 BFS、脚本解析、海龟汤规则、二进制 PLY 解析；
-- Renderer 全量：`501 passed`；
-- `npm run test:js`：77 个 JS 文件语法通过；
-- i18n 完整性：6 项通过；
-- 版本一致性：10 项通过。
+- Python 全量：`2924 passed`（381.16 秒；3 条第三方弃用警告）；
+- `ruff check .`：通过；
+- `mypy app/ --ignore-missing-imports`：退出码 0，无类型错误；
+- Electron：23 项通过；
+- Renderer 全量：524 项通过；
+- `npm run test:js`：83 个 JS 文件语法通过；
+- 版本一致性：`package.json`、`pyproject.toml`、`app/__init__.py` 均为 4.19.0；
+- 目录 URL 审计：1173 个 URL，高置信问题 0；503 条为 HuggingFace 出口 401 的低置信结果；
+- GitHub Actions：`71e5f0b` 运行成功。
 
 ## 已知边界
 
@@ -90,7 +119,9 @@ Kevrai 的选择不是复刻一个更差的闭源视频模型，而是做**免�
 - PLY 尺度是 DA3 的任意深度单位，不是米；需要绝对尺度时要额外标定；
 - 单图仍是 2.5D 视差，不能自由走到背面；多图也只重建可见表面；
 - 街景依赖 Panoramax 覆盖，没有覆盖时会明确提示换坐标或上传自己的照片；
-- 本版已本地打包 AppImage 与 deb，但未上传 Release、未打 tag、未部署官网；发布需要单独授权。
+- KV SSD 分层只覆盖 llama.cpp GGUF 路径；Transformers / MNN 没有等价的官方快照接口，尚未实施；
+- KV 快照恢复耗时随体积增长，394 MB 约 3.2 秒，这是 SSD 读带宽与反序列化的真实成本；
+- Linux AppImage / deb 已在本机构建并完成启动冒烟；Windows / macOS 安装包由 `v4.19.0` tag 触发的 GitHub Actions 跨平台流水线构建，最终以 Release 资产为准。
 
 ## 升级
 
