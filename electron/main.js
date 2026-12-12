@@ -2424,24 +2424,38 @@ function registerIpc() {
 
   /** Spawn llama-server and wait for /health; throws with the stderr tail. */
   async function llmBoot(bin, args, port) {
+    if (llmBootCancelled) throw new Error("模型启动已取消");
     const proc = spawn(bin, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    llmBootProc = proc;
     let stderrTail = "";
     proc.stderr.on("data", (d) => {
       stderrTail = (stderrTail + d.toString()).split("\n").slice(-5).join("\n").slice(-800);
     });
     proc.on("exit", (code) => {
       logInfo(`llama-server exit ${code}`, stderrTail ? stderrTail.slice(-200) : "");
+      if (llmBootProc === proc) llmBootProc = null;
       llmReset(proc);
     });
     const start = Date.now();
     while (Date.now() - start < LLM_BOOT_TIMEOUT_MS) {
+      if (llmBootCancelled) {
+        llmKillProc(proc);
+        throw new Error("模型启动已取消");
+      }
       if (proc.exitCode !== null) {
         // 保留完整 stderr 尾部：缺 .so、模型损坏、显存不足都在这里，
         // 只给 "exit 1" 用户无从下手。
         const detail = stderrTail.trim().slice(-600) || `exit ${proc.exitCode}`;
         throw new Error(`llama-server 启动失败：${detail}`);
       }
-      if (await httpGetOk(port, "/health", 1500)) return proc;
+      if (await httpGetOk(port, "/health", 1500)) {
+        if (llmBootProc === proc) llmBootProc = null;
+        if (llmBootCancelled) {
+          llmKillProc(proc);
+          throw new Error("模型启动已取消");
+        }
+        return proc;
+      }
       await new Promise((r) => setTimeout(r, LLM_HEALTH_INTERVAL_MS));
     }
     llmKillProc(proc);
@@ -2451,8 +2465,11 @@ function registerIpc() {
   // A single in-flight start: llmProc is only assigned after the health check,
   // so without this two quick IPC calls could spawn two llama-servers.
   let llmStartPromise = null;
+  let llmBootProc = null;
+  let llmBootCancelled = false;
   async function llmStart(opts) {
     if (llmStartPromise) throw new Error("模型正在启动，请稍候");
+    llmBootCancelled = false;
     llmStartPromise = llmStartInner(opts);
     try {
       return await llmStartPromise;
@@ -2462,6 +2479,7 @@ function registerIpc() {
   }
 
   async function llmStartInner(opts) {
+    if (llmBootCancelled) throw new Error("模型启动已取消");
     if (llmProc && llmProc.exitCode === null) {
       throw new Error("已有模型在运行——请先停止当前模型");
     }
@@ -2498,6 +2516,7 @@ function registerIpc() {
       proc = await llmBoot(bin, buildArgs(port, quant), port);
       usedCacheType = quant || "f16";
     } catch (err) {
+      if (llmBootCancelled) throw new Error("模型启动已取消");
       if (!quant) throw err;
       // 旧版 llama.cpp / 无 Flash Attention 的后端会拒绝量化 KV；退回 f16，
       // 不要因为一个可选项让模型起不来。换端口重试，避免上一次进程还没
@@ -2508,9 +2527,18 @@ function registerIpc() {
       proc = await llmBoot(bin, buildArgs(port, ""), port);
       usedCacheType = "f16";
     }
+    if (llmBootCancelled) {
+      llmKillProc(proc);
+      throw new Error("模型启动已取消");
+    }
     llmProc = proc; llmPort = port; llmModelPath = modelPath;
 
     let kvRestore = null;
+    // A snapshot is only valid for the cache type and context it was written
+    // with; keep different configurations in separate index entries.
+    if (kvService) {
+      kvService.setRuntimeVariant(kvActive ? `${usedCacheType}@${ctxSize}` : "");
+    }
     if (kvActive) {
       kvService.setClient(new SlotClient(`http://127.0.0.1:${port}`, { timeoutMs: 30000 }));
       if (cfg.autoRestore) {
@@ -2540,6 +2568,13 @@ function registerIpc() {
   }
 
   async function llmStop() {
+    if (llmStartPromise && !llmProc) {
+      // The server is still booting; kill the child before it becomes visible
+      // as llmProc, otherwise Stop does nothing and the process is orphaned.
+      llmBootCancelled = true;
+      if (llmBootProc) llmKillProc(llmBootProc);
+      return { ok: true, stopped: false, cancelling: true };
+    }
     if (!llmProc || llmProc.exitCode !== null) {
       llmProc = null; llmPort = 0; llmModelPath = "";
       return { ok: true, stopped: false };
@@ -2548,7 +2583,10 @@ function registerIpc() {
     const port = llmPort;
     // Save before SIGTERM — the slot lives in this process only.
     const saved = await kvSaveNow(15000);
-    if (kvService) kvService.setClient(null);
+    if (kvService) {
+      kvService.setClient(null);
+      kvService.setRuntimeVariant("");
+    }
     llmKillProc(proc);
     const start = Date.now();
     while (Date.now() - start < 5000 && llmProc === proc && proc.exitCode === null) {
@@ -2558,7 +2596,11 @@ function registerIpc() {
       try { proc.kill("SIGKILL"); } catch (_) {}
     }
     llmReset(proc);
-    return { ok: true, stopped: true, port, kv_saved: !!(saved && saved.ok) };
+    return {
+      ok: true, stopped: true, port,
+      kv_saved: !!(saved && saved.ok && !saved.skipped),
+      kv_skipped: (saved && saved.skipped) || undefined,
+    };
   }
 
   ipcMain.handle("kevrai:llm-start", async (_e, opts) => {
@@ -2602,7 +2644,12 @@ function registerIpc() {
   });
   ipcMain.handle("kevrai:kv-clear", async () => {
     const svc = await kvEnsure().catch(() => null);
-    if (svc) await svc.clear();
+    if (svc) {
+      await svc.clear({
+        eraseSlot: !!(llmProc && llmProc.exitCode === null && llmPort > 0
+          && kvConfig && kvConfig.enabled),
+      });
+    }
     return { ok: true };
   });
   ipcMain.handle("kevrai:kv-save", async (_e, sessionId) => {
@@ -2636,7 +2683,16 @@ function registerIpc() {
   let kvQuitSaveStarted = false;
   let kvQuitSaveDone = false;
   app.on("before-quit", (event) => {
-    if (!llmProc || llmProc.exitCode !== null) return;
+    if (!llmProc || llmProc.exitCode !== null) {
+      if (llmStartPromise) {
+        // Quit during boot: cancel and reap the still-unassigned child.
+        event.preventDefault();
+        llmBootCancelled = true;
+        if (llmBootProc) llmKillProc(llmBootProc);
+        llmStartPromise.then(() => app.quit(), () => app.quit());
+      }
+      return;
+    }
     if (kvQuitSaveStarted && !kvQuitSaveDone) {
       // A second quit request must not kill the server while the slot is
       // still being written; the first handler will call app.quit() again.

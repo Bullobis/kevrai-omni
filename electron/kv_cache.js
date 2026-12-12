@@ -80,16 +80,17 @@ function sha12(text) {
  * Stable identity for a model file: path + size + mtime. A re-quantised or
  * replaced GGUF must not inherit the previous file's KV cache.
  */
-function modelKeyFor(modelPath, stat) {
+function modelKeyFor(modelPath, stat, variant = "") {
   const p = path.resolve(String(modelPath || ""));
   const size = stat && Number(stat.size) || 0;
   const mtime = stat && Number(stat.mtimeMs) || 0;
-  return sha12(`${p}|${size}|${mtime}`);
+  const base = `${p}|${size}|${mtime}`;
+  return sha12(variant ? `${base}|${variant}` : base);
 }
 
-async function statModelKey(modelPath) {
+async function statModelKey(modelPath, variant = "") {
   const st = await fsp.stat(modelPath).catch(() => null);
-  return modelKeyFor(modelPath, st);
+  return modelKeyFor(modelPath, st, variant);
 }
 
 async function readJson(file, fallback) {
@@ -105,8 +106,13 @@ async function readJson(file, fallback) {
 async function writeJsonAtomic(file, obj) {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   const body = JSON.stringify(obj, null, 2);
-  await fsp.writeFile(tmp, body, "utf8");
-  await fsp.rename(tmp, file);
+  try {
+    await fsp.writeFile(tmp, body, "utf8");
+    await fsp.rename(tmp, file);
+  } catch (err) {
+    await fsp.unlink(tmp).catch(() => {});
+    throw err;
+  }
 }
 
 async function loadKvConfig(dir) {
@@ -165,6 +171,12 @@ class KvStore {
       raw = JSON.parse(await fsp.readFile(this.indexPath, "utf8"));
     } catch (err) {
       unreadable = !!err && err.code !== "ENOENT";
+    }
+    if (raw && typeof raw === "object" && raw.version !== INDEX_VERSION) {
+      // Do not interpret an index from a newer/older schema; quarantine it
+      // instead of silently trusting fields we may no longer understand.
+      unreadable = true;
+      raw = null;
     }
     if (raw && typeof raw === "object" && raw.entries && typeof raw.entries === "object") {
       this.metrics = { ...KvStore.emptyMetrics(), ...(raw.metrics || {}) };
@@ -250,7 +262,15 @@ class KvStore {
       if (prev && prev.filename && prev.filename !== safeName) {
         await fsp.unlink(path.join(this.dir, prev.filename)).catch(() => {});
       }
-      const evicted = await this._evictLocked();
+      // The new snapshot is already durable in the index. An eviction write
+      // failure must not reject the whole save and make the caller delete the
+      // file we just indexed; surface it only in the log.
+      let evicted = [];
+      try {
+        evicted = await this._evictLocked();
+      } catch (err) {
+        this.log(`kv eviction after save failed: ${String(err && err.message || err).slice(0, 160)}`);
+      }
       return { entry, evicted };
     });
   }
@@ -270,8 +290,6 @@ class KvStore {
         return null;
       }
       entry.lastUsed = this.now();
-      entry.hits = (entry.hits || 0) + 1;
-      this.metrics.hits += 1;
       await this._persist();
       return { ...entry };
     });
@@ -287,7 +305,12 @@ class KvStore {
   markRestore(key, ms) {
     return this._serial(async () => {
       const entry = this.entries[key];
-      if (entry) entry.lastUsed = this.now();
+      if (entry) {
+        entry.lastUsed = this.now();
+        entry.hits = (entry.hits || 0) + 1;
+      }
+      // Count a hit only after the server has actually restored the slot.
+      this.metrics.hits += 1;
       const value = Number(ms);
       if (Number.isFinite(value) && value >= 0) {
         this.metrics.restoreMsTotal += value;
@@ -493,6 +516,7 @@ class KvService {
     this.store = store;
     this.client = client;
     this.config = normalizeConfig(config || {});
+    this.runtimeVariant = "";
     this.log = typeof logger === "function" ? logger : () => {};
   }
 
@@ -511,6 +535,15 @@ class KvService {
     this.client = client || null;
   }
 
+  /**
+   * Snapshot compatibility tag for the currently running server. KV layout
+   * depends on the cache type (f16 vs quantised) and the allocated context, so
+   * changing either must not reuse the old file.
+   */
+  setRuntimeVariant(variant) {
+    this.runtimeVariant = String(variant || "");
+  }
+
   setConfig(config) {
     this.config = normalizeConfig(config || {});
     this.store.setBudgetBytes(Math.round(this.config.budgetGb * 1024 * 1024 * 1024));
@@ -523,7 +556,7 @@ class KvService {
 
   async saveSession({ sessionId = "default", modelPath } = {}) {
     const client = this._requireClient();
-    const mkey = await statModelKey(modelPath);
+    const mkey = await statModelKey(modelPath, this.runtimeVariant);
     // Never write over the last good snapshot. llama.cpp truncates the target
     // before writing; if the slot is empty (n_saved=0) a deterministic name
     // would destroy the cache we are trying to keep.
@@ -574,7 +607,7 @@ class KvService {
 
   async restoreSession({ sessionId = "default", modelPath } = {}) {
     const client = this._requireClient();
-    const mkey = await statModelKey(modelPath);
+    const mkey = await statModelKey(modelPath, this.runtimeVariant);
     const entry = await this.store.lookup(sessionId, mkey);
     if (!entry) {
       await this.store.markMiss();
@@ -595,7 +628,8 @@ class KvService {
       };
     } catch (err) {
       // A snapshot the server refuses is worse than no snapshot: drop it.
-      await this.store.remove(entry.key);
+      await this.store.remove(entry.key).catch(() => {});
+      await this.store.markMiss().catch(() => {});
       throw err;
     }
   }
@@ -605,8 +639,19 @@ class KvService {
     return { ...s, running: !!this.client, enabled: this.config.enabled, cacheType: this.config.cacheType };
   }
 
-  async clear() {
-    return this.store.clear();
+  async clear({ eraseSlot = false } = {}) {
+    const result = await this.store.clear();
+    // Disk snapshots are gone; if a model is still running, its live slot must
+    // be erased too, otherwise the next stop/quit would immediately write the
+    // old context back and undo the clear.
+    if (eraseSlot && this.client) {
+      try {
+        await this.client.erase();
+      } catch (err) {
+        this.log(`kv live slot erase skipped: ${String(err && err.message || err).slice(0, 160)}`);
+      }
+    }
+    return result;
   }
 }
 

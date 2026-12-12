@@ -36,7 +36,7 @@ async function makeSnapshot(dir, name, bytes) {
 
 /** A fake llama-server: /slots/0?action=save|restore against a directory. */
 function startFakeServer(dir, { failRestore = false, emptySave = false, failSave = false } = {}) {
-  const state = { emptySave, failSave };
+  const state = { emptySave, failSave, erased: false };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     if (req.method !== "POST" || !url.pathname.startsWith("/slots/")) {
@@ -82,6 +82,7 @@ function startFakeServer(dir, { failRestore = false, emptySave = false, failSave
           return;
         }
         if (action === "erase") {
+          state.erased = true;
           res.writeHead(200, { "content-type": "application/json" });
           res.end(JSON.stringify({ id_slot: 0, n_erased: 1234 }));
           return;
@@ -230,7 +231,33 @@ test("restore failure removes the unusable snapshot", async () => {
       () => svc.restoreSession({ sessionId: "s", modelPath: "/m.gguf" }),
       /HTTP 500/,
     );
-    assert.equal((await svc.stats()).entries, 0);
+    const stats = await svc.stats();
+    assert.equal(stats.entries, 0);
+    assert.equal(stats.hits, 0);
+    assert.equal(stats.misses, 1);
+  } finally {
+    server.close();
+  }
+});
+
+test("a different cache variant does not reuse or delete another variant", async () => {
+  const dir = await tmpDir("variant");
+  const { server, baseUrl } = await startFakeServer(dir);
+  try {
+    const svc = await KvService.create({ dir, config: normalizeConfig({ budgetGb: 1 }) });
+    svc.setClient(new SlotClient(baseUrl));
+    svc.setRuntimeVariant("f16@4096");
+    await svc.saveSession({ sessionId: "s", modelPath: "/m.gguf" });
+
+    svc.setRuntimeVariant("q8_0@4096");
+    const miss = await svc.restoreSession({ sessionId: "s", modelPath: "/m.gguf" });
+    assert.equal(miss.hit, false);
+    assert.equal((await svc.stats()).entries, 1);
+
+    svc.setRuntimeVariant("f16@4096");
+    const hit = await svc.restoreSession({ sessionId: "s", modelPath: "/m.gguf" });
+    assert.equal(hit.hit, true);
+    assert.equal((await svc.stats()).hits, 1);
   } finally {
     server.close();
   }
@@ -323,6 +350,61 @@ test("a failed index write keeps the previous snapshot usable", async () => {
   assert.equal(hit.filename, "good.bin");
   assert.equal(hit.tokens, 10);
   assert.equal(fs.existsSync(path.join(dir, "good.bin")), true);
+});
+
+test("clear can erase the live slot so the snapshot is not re-saved", async () => {
+  const dir = await tmpDir("clear-erase");
+  const { server, baseUrl, state } = await startFakeServer(dir);
+  try {
+    const svc = await KvService.create({ dir, config: normalizeConfig({ budgetGb: 1 }) });
+    svc.setClient(new SlotClient(baseUrl));
+    await svc.saveSession({ sessionId: "s", modelPath: "/m.gguf" });
+    await svc.clear({ eraseSlot: true });
+    assert.equal(state.erased, true);
+    assert.equal((await svc.stats()).entries, 0);
+    assert.deepEqual(fs.readdirSync(dir).filter((name) => name.endsWith(".bin")), []);
+  } finally {
+    server.close();
+  }
+});
+
+test("an index from a different schema is quarantined", async () => {
+  const dir = await tmpDir("index-version");
+  await fsp.mkdir(dir, { recursive: true });
+  await makeSnapshot(dir, "old.bin", 4096);
+  await fsp.writeFile(path.join(dir, "index.json"), JSON.stringify({
+    version: 99,
+    entries: { "s::m": { filename: "old.bin", aligned: 4096 } },
+  }));
+  const store = new KvStore({ dir, budgetBytes: 1024 * 1024 });
+  await store.init();
+  assert.equal(store.stats().entries, 0);
+  assert.ok(fs.readdirSync(dir).some((name) => name.includes(".corrupt-")));
+});
+
+test("a failed eviction index write keeps the new snapshot", async () => {
+  const dir = await tmpDir("evict-fail");
+  const store = new KvStore({ dir, budgetBytes: 4096, logger: () => {} });
+  await store.init();
+  await makeSnapshot(dir, "a.bin", 4096);
+  await store.recordSave({ sessionId: "a", modelKey: "m", modelPath: "/m", filename: "a.bin", tokens: 1, bytes: 4096 });
+
+  await makeSnapshot(dir, "b.bin", 4096);
+  const realPersist = store._persist.bind(store);
+  let calls = 0;
+  store._persist = async () => {
+    calls += 1;
+    if (calls >= 2) throw new Error("disk full during eviction");
+    return realPersist();
+  };
+  const saved = await store.recordSave({
+    sessionId: "b", modelKey: "m", modelPath: "/m", filename: "b.bin", tokens: 2, bytes: 4096,
+  });
+  store._persist = realPersist;
+
+  assert.equal(saved.entry.filename, "b.bin");
+  assert.equal((await store.stats()).entries, 1);
+  assert.equal(fs.existsSync(path.join(dir, "b.bin")), true);
 });
 
 test("budget 0 drops every snapshot on write", async () => {
