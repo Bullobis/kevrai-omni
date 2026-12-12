@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kevrai Omni — 本地 AI 工作站</title>
-<meta name="description" content="Kevrai Omni 是开源的本地 AI 桌面工作站：模型市场、llama.cpp + MNN 双引擎、Agent、语音、图像、视频与知识库，全部在本机运行。当前版本 v4.18.7。">
+<meta name="description" content="Kevrai Omni 是开源的本地 AI 桌面工作站：模型市场、llama.cpp + MNN 双引擎、Agent、语音、图像、视频与知识库，全部在本机运行。当前版本 v4.19.0，新增开源世界实验室与 KV 缓存 SSD 分层。">
 <meta name="theme-color" content="#080b09">
 <meta property="og:url" content="https://kevrai.dpdns.org/">
 <meta property="og:site_name" content="Kevrai Omni">
@@ -23,9 +23,9 @@
 
 <div class="release-bar">
   <div class="shell release-inner">
-    <span class="release-tag">v4.18.7</span>
+    <span class="release-tag">v4.19.0</span>
     <span>正式发布：英文界面补全、后端错误本地化与官网双语</span>
-    <a href="https://github.com/Bullobis/kevrai-omni/releases/tag/v4.18.7">查看更新 <span aria-hidden="true">↗</span></a>
+    <a href="https://github.com/Bullobis/kevrai-omni/releases/tag/v4.19.0">查看更新 <span aria-hidden="true">↗</span></a>
   </div>
 </div>
 
@@ -48,7 +48,7 @@
     </nav>
     <div class="nav-actions">
       <a class="lang-switch" href="en/" hreflang="en" lang="en">EN</a>
-      <a class="btn btn-primary nav-cta" href="downloads/">下载 v4.18.7</a>
+      <a class="btn btn-primary nav-cta" href="downloads/">下载 v4.19.0</a>
     </div>
   </div>
 </header>
@@ -57,7 +57,7 @@
   <section class="hero">
     <div class="shell hero-grid">
       <div class="hero-copy">
-        <div class="eyebrow"><span class="status-dot"></span>OPEN SOURCE · LOCAL-FIRST · v4.18.7</div>
+        <div class="eyebrow"><span class="status-dot"></span>OPEN SOURCE · LOCAL-FIRST · v4.19.0</div>
         <h1>本地 AI，<br><span class="h1-accent">完整工作站。</span></h1>
         <p class="hero-lead">一个安装包，把模型市场、双引擎推理、Agent、语音与创作工具装进同一台电脑。模型在你这里，数据也留在你这里。</p>
         <div class="hero-actions">
@@ -187,6 +187,18 @@
           <h3>先体检硬件，再推荐模型。</h3>
           <p>读取 CPU、内存、显卡、磁盘与网络，按真实配置推荐模型与量化档；环境、插件、日志集中管理。</p>
         </article>
+
+        <article class="feature">
+          <div class="feature-top"><span class="num">08</span><span class="chip">KV CACHE</span></div>
+          <h3>长上下文，不必每次重算。</h3>
+          <p>把会话 KV 快照写到本地 SSD，重启或切回会话先恢复再推理；4 KiB 计量、LRU 淘汰，f16 / q8_0 / q4_0 可选。</p>
+        </article>
+
+        <article class="feature">
+          <div class="feature-top"><span class="num">09</span><span class="chip">OPEN WORLD</span></div>
+          <h3>从一张照片，走进可漫游的场景。</h3>
+          <p>Panoramax 开放街景、DA3 多视图点云与 PLY 导出，点云和骨骼角色第三人称漫游；未安装的模型明确标出。</p>
+        </article>
       </div>
     </div>
   </section>
@@ -212,7 +224,7 @@
   <section class="download-section" id="download">
     <div class="shell download-panel">
       <div class="download-copy">
-        <div class="eyebrow">DOWNLOAD · v4.18.7</div>
+        <div class="eyebrow">DOWNLOAD · v4.19.0</div>
         <h2>选一个平台，<br>开始本地运行。</h2>
         <p>官方安装包托管于 GitHub Releases，并提供 SHA256 校验。首次启动会自动准备本地运行时，不需要预装 Python。</p>
         <div class="download-actions">
@@ -221,14 +233,14 @@
         </div>
       </div>
       <div class="os-stack">
-        <a class="os-row" href="https://github.com/Bullobis/kevrai-omni/releases/download/v4.18.7/Kevrai-Omni-4.18.7-x64.exe">
-          <span class="os-name">Windows<small>x64 · 安装程序</small></span><span class="os-size">222.7 MB · GitHub</span><span class="os-arrow">↓</span>
+        <a class="os-row" href="https://github.com/Bullobis/kevrai-omni/releases/download/v4.19.0/Kevrai-Omni-4.19.0-x64.exe">
+          <span class="os-name">Windows<small>x64 · 安装程序</small></span><span class="os-size">223.4 MB · GitHub</span><span class="os-arrow">↓</span>
         </a>
-        <a class="os-row" href="https://github.com/Bullobis/kevrai-omni/releases/download/v4.18.7/Kevrai-Omni-4.18.7-arm64.dmg">
-          <span class="os-name">macOS<small>Apple Silicon · DMG</small></span><span class="os-size">215.7 MB · GitHub</span><span class="os-arrow">↓</span>
+        <a class="os-row" href="https://github.com/Bullobis/kevrai-omni/releases/download/v4.19.0/Kevrai-Omni-4.19.0-arm64.dmg">
+          <span class="os-name">macOS<small>Apple Silicon · DMG</small></span><span class="os-size">216.4 MB · GitHub</span><span class="os-arrow">↓</span>
         </a>
-        <a class="os-row" href="https://github.com/Bullobis/kevrai-omni/releases/download/v4.18.7/Kevrai-Omni-4.18.7-amd64.deb">
-          <span class="os-name">Linux<small>x86_64 · Debian / Ubuntu</small></span><span class="os-size">264.8 MB · GitHub</span><span class="os-arrow">↓</span>
+        <a class="os-row" href="https://github.com/Bullobis/kevrai-omni/releases/download/v4.19.0/Kevrai-Omni-4.19.0-amd64.deb">
+          <span class="os-name">Linux<small>x86_64 · Debian / Ubuntu</small></span><span class="os-size">265.4 MB · GitHub</span><span class="os-arrow">↓</span>
         </a>
       </div>
     </div>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kevrai Omni — Local AI Workstation</title>
-<meta name="description" content="Kevrai Omni is an open-source local AI desktop workstation: model market, llama.cpp + MNN engines, agent, voice, image, video, and knowledge base — all running on your machine. Current version v4.18.7.">
+<meta name="description" content="Kevrai Omni is an open-source local AI desktop workstation: model market, llama.cpp + MNN engines, agent, voice, image, video, and knowledge base — all running on your machine. Current version v4.19.0, with an open-world lab and SSD-backed KV cache tiering.">
 <meta name="theme-color" content="#080b09">
 <meta property="og:url" content="https://kevrai.dpdns.org/en/">
 <meta property="og:site_name" content="Kevrai Omni">
@@ -23,9 +23,9 @@
 
 <div class="release-bar">
   <div class="shell release-inner">
-    <span class="release-tag">v4.18.7</span>
+    <span class="release-tag">v4.19.0</span>
     <span>Stable release: complete English UI, localized backend errors, and a bilingual website</span>
-    <a href="https://github.com/Bullobis/kevrai-omni/releases/tag/v4.18.7">Release notes <span aria-hidden="true">↗</span></a>
+    <a href="https://github.com/Bullobis/kevrai-omni/releases/tag/v4.19.0">Release notes <span aria-hidden="true">↗</span></a>
   </div>
 </div>
 
@@ -48,7 +48,7 @@
     </nav>
     <div class="nav-actions">
       <a class="lang-switch" href="../" hreflang="zh-CN" lang="zh-CN">中文</a>
-      <a class="btn btn-primary nav-cta" href="downloads/">Download v4.18.7</a>
+      <a class="btn btn-primary nav-cta" href="downloads/">Download v4.19.0</a>
     </div>
   </div>
 </header>
@@ -57,7 +57,7 @@
   <section class="hero">
     <div class="shell hero-grid">
       <div class="hero-copy">
-        <div class="eyebrow"><span class="status-dot"></span>OPEN SOURCE · LOCAL-FIRST · v4.18.7</div>
+        <div class="eyebrow"><span class="status-dot"></span>OPEN SOURCE · LOCAL-FIRST · v4.19.0</div>
         <h1>Local AI,<br><span class="h1-accent">a complete workstation.</span></h1>
         <p class="hero-lead">One installer puts the model market, dual-engine inference, an agent, voice, and creation tools on the same machine. Your models stay here. Your data does too.</p>
         <div class="hero-actions">
@@ -187,6 +187,18 @@
           <h3>Check the hardware first, then recommend.</h3>
           <p>Reads CPU, memory, GPU, disk, and network, then recommends models and quantization for the real machine. Environments, plugins, and logs live in one place.</p>
         </article>
+
+        <article class="feature">
+          <div class="feature-top"><span class="num">08</span><span class="chip">KV CACHE</span></div>
+          <h3>Long context, without recomputing it.</h3>
+          <p>Session KV snapshots go to local SSD; restart or resume restores before inference. 4 KiB accounting, LRU eviction, and f16 / q8_0 / q4_0 options.</p>
+        </article>
+
+        <article class="feature">
+          <div class="feature-top"><span class="num">09</span><span class="chip">OPEN WORLD</span></div>
+          <h3>From one photo to a walkable scene.</h3>
+          <p>Panoramax street imagery, DA3 multi-view point clouds with PLY export, and third-person point-cloud or rigged-character roaming. Missing models are labeled, not faked.</p>
+        </article>
       </div>
     </div>
   </section>
@@ -212,7 +224,7 @@
   <section class="download-section" id="download">
     <div class="shell download-panel">
       <div class="download-copy">
-        <div class="eyebrow">DOWNLOAD · v4.18.7</div>
+        <div class="eyebrow">DOWNLOAD · v4.19.0</div>
         <h2>Pick a platform,<br>start running locally.</h2>
         <p>Official installers are hosted on GitHub Releases with SHA256 checksums. The first launch prepares the local runtime — no Python install required.</p>
         <div class="download-actions">
@@ -221,14 +233,14 @@
         </div>
       </div>
       <div class="os-stack">
-        <a class="os-row" href="https://github.com/Bullobis/kevrai-omni/releases/download/v4.18.7/Kevrai-Omni-4.18.7-x64.exe">
-          <span class="os-name">Windows<small>x64 · Installer</small></span><span class="os-size">222.7 MB · GitHub</span><span class="os-arrow">↓</span>
+        <a class="os-row" href="https://github.com/Bullobis/kevrai-omni/releases/download/v4.19.0/Kevrai-Omni-4.19.0-x64.exe">
+          <span class="os-name">Windows<small>x64 · Installer</small></span><span class="os-size">223.4 MB · GitHub</span><span class="os-arrow">↓</span>
         </a>
-        <a class="os-row" href="https://github.com/Bullobis/kevrai-omni/releases/download/v4.18.7/Kevrai-Omni-4.18.7-arm64.dmg">
-          <span class="os-name">macOS<small>Apple Silicon · DMG</small></span><span class="os-size">215.7 MB · GitHub</span><span class="os-arrow">↓</span>
+        <a class="os-row" href="https://github.com/Bullobis/kevrai-omni/releases/download/v4.19.0/Kevrai-Omni-4.19.0-arm64.dmg">
+          <span class="os-name">macOS<small>Apple Silicon · DMG</small></span><span class="os-size">216.4 MB · GitHub</span><span class="os-arrow">↓</span>
         </a>
-        <a class="os-row" href="https://github.com/Bullobis/kevrai-omni/releases/download/v4.18.7/Kevrai-Omni-4.18.7-amd64.deb">
-          <span class="os-name">Linux<small>x86_64 · Debian / Ubuntu</small></span><span class="os-size">264.8 MB · GitHub</span><span class="os-arrow">↓</span>
+        <a class="os-row" href="https://github.com/Bullobis/kevrai-omni/releases/download/v4.19.0/Kevrai-Omni-4.19.0-amd64.deb">
+          <span class="os-name">Linux<small>x86_64 · Debian / Ubuntu</small></span><span class="os-size">265.4 MB · GitHub</span><span class="os-arrow">↓</span>
         </a>
       </div>
     </div>
