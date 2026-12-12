@@ -44,7 +44,16 @@ PY="$(command -v python || command -v python3)"
 ${PY} -m pip install -i "${INDEX}" --disable-pip-version-check \
   -r python/requirements.txt || fail "pip install failed"
 
-step "3. Clean prior artifacts"
+step "3. Verify frozen sidecar"
+# electron-builder packs python/dist/sidecar as extraResources. A bundle
+# missing pip-runner installs fine but every engine/env install is broken at
+# runtime (pip falls back to re-launching the sidecar and hits port 17890).
+# Validate BEFORE deleting old artifacts: a failed check must not destroy the
+# last known-good installers.
+[ -x python/dist/sidecar/sidecar ] || fail "python/dist/sidecar/sidecar missing; run scripts/build_sidecar.sh first"
+[ -x python/dist/sidecar/pip-runner ] || fail "python/dist/sidecar/pip-runner missing; rebuild with scripts/build_sidecar.sh"
+
+step "4. Clean prior artifacts"
 # build/output is shared with build_windows.sh (electron-builder.yml hardcodes
 # `directories.output`).  The Windows script no longer wipes it wholesale so the
 # two can run in either order without destroying each other's output; this one
@@ -53,13 +62,7 @@ step "3. Clean prior artifacts"
 # or move the outputs aside between runs.
 rm -rf build/output dist
 
-# electron-builder packs python/dist/sidecar as extraResources. A bundle
-# missing pip-runner installs fine but every engine/env install is broken at
-# runtime (pip falls back to re-launching the sidecar and hits port 17890).
-[ -x python/dist/sidecar/sidecar ] || fail "python/dist/sidecar/sidecar missing; run scripts/build_sidecar.sh first"
-[ -x python/dist/sidecar/pip-runner ] || fail "python/dist/sidecar/pip-runner missing; rebuild with scripts/build_sidecar.sh"
-
-step "4. electron-builder --linux AppImage deb"
+step "5. electron-builder --linux AppImage deb"
 export ELECTRON_BUILDER_BINARIES_MIRROR="${ELECTRON_BUILDER_BINARIES_MIRROR:-https://registry.npmmirror.com/-/binary/electron-builder-binaries/}"
 export CSC_IDENTITY_AUTO_DISCOVERY=false
 npx --yes electron-builder --linux AppImage deb --x64 --publish never \
@@ -67,7 +70,7 @@ npx --yes electron-builder --linux AppImage deb --x64 --publish never \
   --config.extraMetadata.main="electron/main.js" \
   || fail "electron-builder failed"
 
-step "5. Verify outputs"
+step "6. Verify outputs"
 [ -f "${APPIMAGE}" ] || fail "AppImage missing at ${APPIMAGE}"
 [ -f "${DEB}" ]      || fail ".deb missing at ${DEB}"
 

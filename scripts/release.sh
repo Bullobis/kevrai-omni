@@ -129,7 +129,7 @@ else
   # without it electron-builder tries to upload assets to GitHub directly and
   # races / double-uploads against our explicit `gh release create`.
   export CSC_IDENTITY_AUTO_DISCOVERY=false
-  export ELECTRON_BUILDER_BINARIES_MIRROR="${ELECTRON_BUILDER_BINARIES_MIRROR:-https://registry.npmmirror.com/-/binary/electron-builder-binarie/}"
+  export ELECTRON_BUILDER_BINARIES_MIRROR="${ELECTRON_BUILDER_BINARIES_MIRROR:-https://registry.npmmirror.com/-/binary/electron-builder-binaries/}"
   npx --yes electron-builder --linux --publish never \
     --config.npmRebuild=false \
     --config.extraMetadata.main="electron/main.js" \
