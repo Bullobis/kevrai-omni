@@ -73,3 +73,44 @@ test("噪声落在 [0,1]，PRNG 可复现", () => {
   const b = mulberry32(99);
   for (let i = 0; i < 10; i++) assert.equal(a(), b());
 });
+
+// ---------------------------------------------------------------------------
+// v4.19.0 增量：外部 Mesh 场景（HY-World 2.0 导出 GLB/OBJ、示例房间）
+// 载入时的归一化纯逻辑。与点云 cloudTransform 同一套约定：
+// 水平居中、最低点归零、最大边缩放到 targetSize。
+// ---------------------------------------------------------------------------
+import { sceneTransform } from "../modules/openworld-world3d-logic.js";
+
+test("场景包围盒归一化：最大边缩放、水平居中、最低点归零", () => {
+  const box = { min: [-10, 2, -4], max: [10, 6, 4] }; // 20 x 4 x 8
+  const t = sceneTransform(box, { targetSize: 20 });
+  assert.ok(Math.abs(t.scale - 1) < 1e-9, "最大边已是 20，scale 应为 1");
+  assert.ok(Math.abs(t.offset[0] - 0) < 1e-9, "水平中心已对齐");
+  assert.ok(Math.abs(t.offset[1] - (-2)) < 1e-9, "最低点 y=2 应下移到 0");
+  assert.ok(Math.abs(t.offset[2] - 0) < 1e-9);
+});
+
+test("场景缩放：小房间放大到目标尺寸", () => {
+  const box = { min: [0, 0, 0], max: [2, 3, 2] }; // 最大边 3
+  const t = sceneTransform(box, { targetSize: 12 });
+  assert.ok(Math.abs(t.scale - 4) < 1e-9);
+  assert.ok(Math.abs(t.offset[0] - (-1 * 4)) < 1e-9, "中心 x=1 缩放后移回 0");
+  assert.ok(Math.abs(t.offset[1] - 0) < 1e-9);
+});
+
+test("退化包围盒不产生 NaN/Infinity", () => {
+  for (const box of [
+    { min: [0, 0, 0], max: [0, 0, 0] },
+    { min: [1, 1, 1], max: [1, 5, 1] },
+  ]) {
+    const t = sceneTransform(box, { targetSize: 12 });
+    assert.ok(Number.isFinite(t.scale) && t.scale > 0);
+    assert.ok(t.offset.every(Number.isFinite));
+  }
+});
+
+test("非法输入返回 null，不抛异常", () => {
+  assert.equal(sceneTransform(null, {}), null);
+  assert.equal(sceneTransform({ min: [0, 0], max: [1, 1, 1] }, {}), null);
+  assert.equal(sceneTransform({ min: [NaN, 0, 0], max: [1, 1, 1] }, {}), null);
+});

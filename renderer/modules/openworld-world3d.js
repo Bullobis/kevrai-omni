@@ -13,6 +13,7 @@ import {
   cloudTransform,
   mulberry32,
   scatterProps,
+  sceneTransform,
   terrainHeight,
   valueNoise2D,
 } from "./openworld-world3d-logic.js";
@@ -479,6 +480,8 @@ export class WorldStage extends RigStage {
   }
 
   groundHeightAt(x, z) {
+    // 外部 Mesh 场景：归一化后最低点 y=0，地面按平地处理。
+    if (this.sceneGroup) return 0;
     // 木栈道是可走的地面，否则角色会在岸边被深水挡住。
     if (x <= -8.45 && x >= -15.55 && Math.abs(z) <= 1.2) return -0.14;
     return terrainHeight(x, z);
@@ -503,6 +506,7 @@ export class WorldStage extends RigStage {
 
   /** 重新生成一个世界：同 seed 同结果。 */
   reroll(seed = this.worldSeed + 1) {
+    this._disposeSceneGroup();
     this.worldSeed = seed;
     this._buildWorld(seed);
     if (this.cloud) {
@@ -547,6 +551,80 @@ export class WorldStage extends RigStage {
     this.cloudInfo = { points: t.count, size: t.span, height: t.height };
     this.render();
     return this.cloudInfo;
+  }
+
+  /**
+   * v4.19.0 增量：载入外部 Mesh 场景（HY-World 2.0 导出的 GLB / OBJ，
+   * 或内置示例房间）。替换程序化世界；角色仍在其中 WASD 行走。
+   * 不假装生成：这里只做真实文件的解析与归一化。
+   */
+  async loadSceneGlb(arrayBuffer) {
+    if (!this.webgl) throw new Error("WebGL 不可用");
+    const { GLTFLoader } = await import("../vendor/three/GLTFLoader.js");
+    const gltf = await new GLTFLoader().parseAsync(arrayBuffer, "");
+    return this._installScene(gltf.scene, "glb");
+  }
+
+  loadSceneObj(text) {
+    if (!this.webgl) throw new Error("WebGL 不可用");
+    return import("../vendor/three/OBJLoader.js").then(({ OBJLoader }) => {
+      const root = new OBJLoader().parse(text);
+      return this._installScene(root, "obj");
+    });
+  }
+
+  _installScene(root, kind) {
+    const box = new THREE.Box3().setFromObject(root);
+    if (box.isEmpty()) throw new Error("场景为空（没有网格）");
+    const t = sceneTransform(
+      { min: box.min.toArray(), max: box.max.toArray() },
+      { targetSize: 20 },
+    );
+    if (!t) throw new Error("场景包围盒非法");
+    this._disposeWorld();
+    if (this.cloud) {
+      this.scene.remove(this.cloud);
+      this.cloud.geometry?.dispose();
+      this.cloud.material?.dispose();
+      this.cloud = null;
+      this.cloudInfo = null;
+    }
+    this._disposeSceneGroup();
+    root.scale.setScalar(t.scale);
+    root.position.set(t.offset[0], t.offset[1], t.offset[2]);
+    let meshes = 0, verts = 0;
+    root.traverse((o) => {
+      if (o.isMesh) {
+        meshes += 1;
+        verts += o.geometry?.attributes?.position?.count || 0;
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    if (!meshes) throw new Error("场景为空（没有网格）");
+    this.sceneGroup = root;
+    this.sceneMode = kind;
+    this.scene.add(root);
+    this.player = { x: 0, z: 0, yaw: this.player.yaw, facing: this.player.facing };
+    this.snapToGround();
+    this._applyCamera();
+    this.render();
+    return { kind, meshes, vertices: verts, size: 20 };
+  }
+
+  _disposeSceneGroup() {
+    if (!this.sceneGroup) return;
+    this.scene.remove(this.sceneGroup);
+    this.sceneGroup.traverse((o) => {
+      if (o.isMesh) {
+        o.geometry?.dispose();
+        const m = o.material;
+        if (Array.isArray(m)) m.forEach((x) => x.dispose());
+        else m?.dispose();
+      }
+    });
+    this.sceneGroup = null;
+    this.sceneMode = "";
   }
 
   _makeBlobShadow() {
@@ -612,13 +690,15 @@ export class WorldStage extends RigStage {
   }
 
   worldStats() {
-    return {
+    const out = {
       seed: this.worldSeed,
       trees: this.treeCount || 0,
       rocks: this.rockCount || 0,
       bounds: this.bounds,
       cloud: this.cloudInfo ? this.cloudInfo.points : 0,
     };
+    if (this.sceneGroup) out.scene = this.sceneMode;
+    return out;
   }
 
   dispose() {

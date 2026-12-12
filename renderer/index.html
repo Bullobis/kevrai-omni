@@ -1191,6 +1191,11 @@
                 <button class="secondary" id="ow-rig-cloud" type="button" data-i18n="openworld.rigCloud">载入点云 PLY</button>
                 <button class="secondary" id="ow-rig-reroll" type="button" data-i18n="openworld.rigReroll">换一个世界</button>
               </div>
+              <div class="ow-row">
+                <button class="secondary" id="ow-rig-scene-sample" type="button" data-i18n="openworld.rigSceneSample">载入示例房间</button>
+                <button class="secondary" id="ow-rig-scene-pick" type="button" data-i18n="openworld.rigScenePick">载入场景 GLB / OBJ</button>
+              </div>
+              <p class="ow-note" id="ow-rig-scene-info" data-i18n="openworld.rigSceneIdle">场景：程序化世界。可载入 HY-World 2.0 导出的 Mesh GLB / OBJ。</p>
               <p class="ow-path" id="ow-rig-path">—</p>
               <p class="ow-note" id="ow-rig-world">—</p>
               <p class="ow-note" id="ow-rig-info" data-i18n="openworld.rigIdle">尚未载入模型</p>
@@ -1215,9 +1220,14 @@
                   <li data-i18n="openworld.rigStep5">本页：载入资产，第三人称 WASD 游玩。</li>
                 </ol>
                 <p class="ow-note warn" id="ow-rig-runtime" data-i18n="openworld.rigRuntime">生成类模型需要独立显卡；未安装时这里只做本地渲染与控制，不会假装已生成。</p>
+                <div class="ow-row ow-rig-run-inputs">
+                  <input type="text" id="ow-rig-run-input" placeholder="输入文件路径（图片 / mesh，本机绝对路径）" data-i18n-placeholder="openworld.rigRunInputPh">
+                  <input type="text" id="ow-rig-run-prompt" placeholder="动作提示词（HY-Motion，英文）" data-i18n-placeholder="openworld.rigRunPromptPh">
+                </div>
                 <div class="ow-rig-status" id="ow-rig-pipeline-status">
                   <span class="muted" data-i18n="app.detecting">正在检测…</span>
                 </div>
+                <div class="ow-rig-run-result" id="ow-rig-run-result" hidden></div>
               </div>
             </div>
 

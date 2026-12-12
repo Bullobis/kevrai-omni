@@ -181,6 +181,7 @@ const api = {
   // Open World Lab: Panoramax street search, depth point cloud, audio workshop.
   openworldStatus:        () => invoke("api:openworld:status"),
   openworldPipelineStatus:() => invoke("api:openworld:pipeline-status"),
+  openworldPipelineRun: (payload) => invoke("api:openworld:pipeline-run", payload || {}),
   openworldStreetSearch:  (payload) => invoke("api:openworld:street-search", payload),
   openworldStreetImage:   (url) => {
     assertString(url, "url", 4096);
@@ -195,6 +196,11 @@ const api = {
   },
   // 骨骼角色：内置示例资产 + 读取本地 GLB / FBX
   rigSample:             () => invoke("api:rig:sample"),
+  rigSampleScene:        () => invoke("api:rig:sample-scene"),
+  rigReadScene:          (filePath) => {
+    assert(isString(filePath, 4096), "path: invalid");
+    return invoke("api:rig:read-scene", filePath);
+  },
   rigReadModel:          (filePath) => {
     assertString(filePath, "path", 4096);
     return invoke("api:rig:read-model", filePath);
@@ -818,6 +824,7 @@ const api = {
   pickImage:    () => invoke("dialog:pickImage"),
   pickImages:   () => invoke("dialog:pickImages"),
   pickModel:    () => invoke("dialog:pickModel"),
+  pickScene:    () => invoke("dialog:pickScene"),
   pickCloud:    () => invoke("dialog:pickCloud"),
   saveBytes:    (opts) => invoke("dialog:saveBytes", opts),
   // Custom / frameless title bar controls (see main.js window:* handlers).

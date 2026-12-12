@@ -111,3 +111,24 @@ export function cloudTransform(cloud, opts = {}) {
     height: (maxY - minY) * s,
   };
 }
+
+/**
+ * v4.19.0 增量：外部 Mesh 场景包围盒归一化（纯函数，可单测）。
+ * 与 cloudTransform 同一约定：最大边缩放到 targetSize，水平居中，最低点归零。
+ * 返回 { scale, offset:[x,y,z] }；非法输入返回 null（不抛异常）。
+ * 用法：scene.scale.setScalar(scale); scene.position.set(...offset)。
+ */
+export function sceneTransform(box, opts = {}) {
+  const targetSize = Number.isFinite(opts.targetSize) && opts.targetSize > 0 ? opts.targetSize : 20;
+  const okArr = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+  if (!box || !okArr(box.min) || !okArr(box.max)) return null;
+  const size = [0, 1, 2].map((i) => box.max[i] - box.min[i]);
+  if (size.some((v) => v < 0)) return null;
+  const maxDim = Math.max(...size);
+  const scale = maxDim > 1e-9 ? targetSize / maxDim : 1;
+  const center = [0, 1, 2].map((i) => (box.min[i] + box.max[i]) / 2);
+  return {
+    scale,
+    offset: [-center[0] * scale, -box.min[1] * scale, -center[2] * scale],
+  };
+}

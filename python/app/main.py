@@ -7338,6 +7338,29 @@ def openworld_pipeline_status() -> dict[str, Any]:
     return world_pipeline.pipeline_status(APP_ROOT)
 
 
+class PipelineRunReq(BaseModel):
+    stage_id: str
+    input_path: str = ""
+    prompt: str = ""
+    output_dir: str = ""
+
+
+@app.post("/api/openworld/pipeline/run")
+def openworld_pipeline_run(req: PipelineRunReq) -> dict[str, Any]:
+    """Run one pipeline stage locally (v4.19.0).
+
+    Never executes unless code + weights + VRAM are all present; failures
+    carry the real stderr tail. Sync def -> FastAPI threadpool, so a long
+    generation does not block the event loop. Upper bound 600s matches the
+    Electron IPC timeout clamp.
+    """
+    return world_pipeline.run_stage(
+        req.stage_id, APP_ROOT,
+        input_path=req.input_path, prompt=req.prompt,
+        output_dir=req.output_dir, timeout_s=600,
+    )
+
+
 @app.get("/api/openworld/street/search")
 def openworld_street_search(
     lat: float,

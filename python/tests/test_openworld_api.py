@@ -56,3 +56,30 @@ def test_scene_file_route_serves_ply(openworld_client, tmp_path: Path):
 def test_scene_file_route_rejects_missing(openworld_client):
     assert openworld_client.get("/api/openworld/scene/nope.ply").status_code == 404
     assert openworld_client.get("/api/openworld/scene/..%2Fsecret.ply").status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# v4.19.0 增量：/api/openworld/pipeline/run 必须真实存在且 fail-closed。
+# ---------------------------------------------------------------------------
+
+
+def test_pipeline_run_unknown_stage(openworld_client):
+    r = openworld_client.post("/api/openworld/pipeline/run", json={"stage_id": "nope"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is False
+    assert body["reason"] == "unknown_stage"
+
+
+def test_pipeline_run_not_ready_never_executes(openworld_client):
+    r = openworld_client.post("/api/openworld/pipeline/run", json={"stage_id": "hy_world", "input_path": "/tmp/x.png"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is False
+    assert body["reason"] in ("not_installed", "no_weights", "no_gpu", "insufficient_vram", "invalid_input")
+    assert body["command"] is None
+
+
+def test_pipeline_run_requires_stage_id(openworld_client):
+    r = openworld_client.post("/api/openworld/pipeline/run", json={})
+    assert r.status_code == 422

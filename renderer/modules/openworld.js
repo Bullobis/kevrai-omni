@@ -769,6 +769,10 @@ function updateWorldInfo() {
   if (!el || !rigStage) return;
   const s = typeof rigStage.worldStats === "function" ? rigStage.worldStats() : null;
   if (!s) { el.textContent = "—"; return; }
+  if (s.scene) {
+    el.textContent = t("openworld.rigWorldScene", { kind: s.scene });
+    return;
+  }
   el.textContent = t("openworld.rigWorldInfo", {
     seed: s.seed, trees: s.trees, rocks: s.rocks, cloud: s.cloud,
   });
@@ -845,6 +849,79 @@ function exitRigPlay() {
   setRigPlayUI(false);
 }
 
+async function loadRigScene(kind, source) {
+  const info = $("#ow-rig-scene-info");
+  const stage = await ensureRigStage();
+  if (!stage) return;
+  if (!stage.webgl) {
+    if (info) info.textContent = t("openworld.noWebgl") || "当前环境不支持 WebGL";
+    return;
+  }
+  try {
+    const bytes = kind === "sample" ? await api.rigSampleScene() : await api.rigReadScene(source);
+    const buf = toArrayBuffer(bytes);
+    const stats = /\.obj$/i.test(source || "")
+      ? await stage.loadSceneObj(new TextDecoder().decode(buf))
+      : await stage.loadSceneGlb(buf);
+    const pathEl = $("#ow-rig-path");
+    if (pathEl) pathEl.textContent = kind === "sample" ? t("openworld.rigSceneSamplePath") : source;
+    if (info) {
+      info.textContent = t("openworld.rigSceneLoaded", {
+        kind: stats.kind, meshes: stats.meshes, verts: stats.vertices,
+      });
+    }
+    updateWorldInfo();
+    toast(t("openworld.rigSceneLoaded", { kind: stats.kind, meshes: stats.meshes, verts: stats.vertices }), { kind: "ok" });
+  } catch (e) {
+    if (info) info.textContent = errText(e);
+    toast(errText(e), { kind: "err" });
+  }
+}
+
+function renderRunResult(res) {
+  const box = $("#ow-rig-run-result");
+  if (!box) return;
+  box.hidden = false;
+  const head = res.ok
+    ? `<p class="ow-note ok">${escapeHtml(t("openworld.rigRunOk", { elapsed: res.elapsed_s }))}</p>`
+    : `<p class="ow-note warn">${escapeHtml(t("openworld.rigRunFail", { reason: res.reason || "error" }))}</p>`;
+  const cmd = res.command ? `<p class="ow-path"><code>${escapeHtml(res.command)}</code></p>` : "";
+  const outputs = (res.outputs || []).length
+    ? `<ul class="ow-run-outputs">${res.outputs.slice(0, 12).map((o) => `<li><code>${escapeHtml(o)}</code></li>`).join("")}</ul>`
+    : "";
+  const err = res.stderr_tail
+    ? `<pre class="ow-run-stderr">${escapeHtml(res.stderr_tail)}</pre>`
+    : "";
+  box.innerHTML = head + cmd + outputs + err;
+}
+
+async function runPipelineStage(stageId, btn) {
+  const input = $("#ow-rig-run-input");
+  const prompt = $("#ow-rig-run-prompt");
+  const payload = {
+    stage_id: stageId,
+    input_path: input ? input.value.trim() : "",
+    prompt: prompt ? prompt.value.trim() : "",
+  };
+  if (stageId === "hy_motion" && !payload.prompt) {
+    toast(t("openworld.rigRunNoPrompt"), { kind: "warn" });
+    return;
+  }
+  if (stageId !== "hy_motion" && !payload.input_path) {
+    toast(t("openworld.rigRunNoInput"), { kind: "warn" });
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = t("openworld.rigRunning"); }
+  try {
+    const res = await api.openworldPipelineRun(payload);
+    renderRunResult(res || {});
+  } catch (e) {
+    renderRunResult({ ok: false, reason: errText(e), stderr_tail: "" });
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t("openworld.rigRun"); }
+  }
+}
+
 function wireRigTab() {
   $("#ow-rig-sample")?.addEventListener("click", () => loadRigModel("sample"));
   $("#ow-rig-cloud")?.addEventListener("click", async () => {
@@ -868,6 +945,21 @@ function wireRigTab() {
     const s = stage.reroll();
     updateWorldInfo();
     toast(t("openworld.rigRerolled", { seed: s.seed }), { kind: "ok" });
+  });
+  $("#ow-rig-scene-sample")?.addEventListener("click", () => loadRigScene("sample"));
+  $("#ow-rig-scene-pick")?.addEventListener("click", async () => {
+    try {
+      const p = await api.pickScene();
+      if (!p) return;
+      await loadRigScene("file", p);
+    } catch (e) {
+      toast(errText(e), { kind: "err" });
+    }
+  });
+  $("#ow-rig-pipeline-status")?.addEventListener("click", (ev) => {
+    const btn = ev.target.closest?.(".ow-rig-run");
+    if (!btn || btn.disabled) return;
+    runPipelineStage(btn.dataset.stage, btn);
   });
   $("#ow-rig-pick")?.addEventListener("click", async () => {
     try {
@@ -906,10 +998,13 @@ async function loadPipelineStatus() {
         ? `${s.name} · ${state}`
         : `${s.name} · ${state} · ${need}`;
       const hint = s.ready ? "" : `<code>${escapeHtml(s.install_hint)}</code>`;
+      const runTitle = s.ready ? t("openworld.rigRun") : t("openworld.rigRunNotReady");
+      const runBtn = `<button class="secondary ow-rig-run" type="button" data-stage="${escapeHtml(s.id)}" ${s.ready ? "" : "disabled"} title="${escapeHtml(runTitle)}">${escapeHtml(t("openworld.rigRun"))}</button>`;
       return `<div class="ow-rig-status-row">
         <span class="ow-rig-dot ${cls}"></span>
         <span class="ow-rig-status-name" title="${escapeHtml(title)}">${escapeHtml(s.name)}</span>
         <span class="ow-rig-status-state ${cls}">${escapeHtml(state)}</span>
+        ${runBtn}
         ${hint}
       </div>`;
     }).join("");

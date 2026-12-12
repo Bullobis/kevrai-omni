@@ -1561,6 +1561,20 @@ function registerIpc() {
     sidecarFetch("/api/openworld/status"));
   ipcMain.handle("api:openworld:pipeline-status", async () =>
     sidecarFetch("/api/openworld/pipeline/status"));
+  ipcMain.handle("api:openworld:pipeline-run", async (_e, payload) => {
+    const p = (payload && typeof payload === "object") ? payload : {};
+    assert(isString(p.stage_id, 64), "stage_id: invalid");
+    return sidecarFetch("/api/openworld/pipeline/run", {
+      method: "POST",
+      body: {
+        stage_id: p.stage_id,
+        input_path: isString(p.input_path, 4096) ? p.input_path : "",
+        prompt: isString(p.prompt, 4096) ? p.prompt : "",
+        output_dir: isString(p.output_dir, 4096) ? p.output_dir : "",
+      },
+      timeoutMs: 600_000,
+    });
+  });
   ipcMain.handle("api:openworld:street-search", async (_e, payload) => {
     const p = (payload && typeof payload === "object") ? payload : {};
     const lat = Number(p.lat), lon = Number(p.lon);
@@ -1622,6 +1636,23 @@ function registerIpc() {
   ipcMain.handle("api:rig:sample", async () => {
     const p = path.join(__dirname, "..", "assets", "models", "sample-rigged-mannequin.glb");
     const buf = await fsp.readFile(p);
+    return new Uint8Array(buf);
+  });
+  // v4.19.0: built-in sample room (self-made, license-clean) + external
+  // scene files (HY-World 2.0 mesh exports: GLB / glTF / OBJ).
+  ipcMain.handle("api:rig:sample-scene", async () => {
+    const p = path.join(__dirname, "..", "assets", "models", "sample-room.glb");
+    const buf = await fsp.readFile(p);
+    return new Uint8Array(buf);
+  });
+  ipcMain.handle("api:rig:read-scene", async (_e, filePath) => {
+    assert(isString(filePath, 4096), "path: invalid");
+    const ext = path.extname(filePath).toLowerCase();
+    assert(ext === ".glb" || ext === ".gltf" || ext === ".obj", "path: only .glb / .gltf / .obj");
+    const st = await fsp.stat(filePath);
+    assert(st.isFile(), "path: not a file");
+    assert(st.size > 0 && st.size <= 400 * 1024 * 1024, "path: size out of range");
+    const buf = await fsp.readFile(filePath);
     return new Uint8Array(buf);
   });
   ipcMain.handle("api:rig:read-cloud", async (_e, filePath) => {
@@ -2115,6 +2146,15 @@ function registerIpc() {
     const r = await dialog.showOpenDialog(mainWindow, {
       properties: ["openFile"],
       filters: [{ name: "3D 模型", extensions: ["glb", "fbx"] }],
+    });
+    if (r.canceled || !r.filePaths.length) return null;
+    return r.filePaths[0];
+  });
+  ipcMain.handle("dialog:pickScene", async () => {
+    assert(!!mainWindow, "no window");
+    const r = await dialog.showOpenDialog(mainWindow, {
+      properties: ["openFile"],
+      filters: [{ name: "3D 场景", extensions: ["glb", "gltf", "obj"] }],
     });
     if (r.canceled || !r.filePaths.length) return null;
     return r.filePaths[0];
