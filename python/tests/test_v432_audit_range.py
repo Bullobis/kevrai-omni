@@ -69,3 +69,29 @@ async def test_genuinely_dead_file_still_flagged():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         r = await audit.probe(client, "https://example.com/missing.bin", 10.0)
     assert r.verdict == "DEAD"
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("url", [
+    "https://nvlabs.github.io/Sana/Open-H3-Regenerate-2K/",
+    "https://sand.ai/blog/magi-2/",
+    "https://www.minimaxi.com/news/minimax-h3-open-source",
+])
+async def test_official_project_pages_are_not_flagged_as_unknown_hosts(url: str):
+    """Official lab/project pages are documentation sources, not mirrors.
+
+    They used to be reported as SUSPICIOUS solely because their host was not
+    in the old hand-maintained allowlist. A healthy 200 page must stay OK.
+    """
+    r = await _probe(url)
+    assert r.verdict == "OK"
+    assert r.status == 200
+    assert "unknown host" not in (r.detail or "")
+
+@pytest.mark.asyncio
+async def test_unlisted_but_healthy_page_is_not_suspicious():
+    """An unlisted host is a review note, not a failed liveness check."""
+    r = await _probe("https://docs.example.org/guide/")
+    assert r.verdict == "OK"
+    assert r.status == 200
+    assert "unlisted host" in (r.detail or "")
+

@@ -58,6 +58,11 @@ KNOWN_GOOD_HOSTS = {
     "mirrors.cloud.tencent.com", "mirrors.tuna.tsinghua.edu.cn",
     "mirrors.huaweicloud.com", "gitcode.com", "sgl-project.github.io",
     "www.minimax.io", "ollama.com",
+    # Official project / lab pages referenced by the catalog. These are
+    # documentation sources, not download mirrors; their availability is
+    # checked, but an unlisted host alone must not be treated as suspicious.
+    "nvlabs.github.io", "sand.ai", "www.sand.ai",
+    "minimaxi.com", "www.minimaxi.com",
 }
 
 FILE_EXT_RE = re.compile(r"\.(gguf|zip|exe|dmg|AppImage|deb|rpm|safetensors|tar\.[a-z0-9]+|whl|bin|pt|pth|onnx|mnn|ms|apk|7z|gz)$", re.IGNORECASE)
@@ -246,9 +251,11 @@ async def probe(client: httpx.AsyncClient, url: str, timeout: float) -> Result:
             r.detail = (r.detail + "; " if r.detail else "") + "non-canonical mirror host — verify it is not parked/ad"
             r.verdict = "SUSPICIOUS"
         if host not in KNOWN_GOOD_HOSTS and host not in WATCH_HOSTS and host not in SIGNED_ONLY_HOSTS:
-            r.detail = (r.detail + "; " if r.detail else "") + "unknown host"
-            if r.verdict in ("OK", "REDIRECT_OK"):
-                r.verdict = "SUSPICIOUS"
+            # An unlisted host is not evidence of a dead/parked page. Record it
+            # for review, but keep the liveness verdict: official project pages
+            # (e.g. a lab's github.io site) would otherwise be reported as
+            # SUSPICIOUS forever just because nobody updated this allowlist.
+            r.detail = (r.detail + "; " if r.detail else "") + "unlisted host (not in allowlist)"
     finally:
         await resp.aclose()
     return r
@@ -283,11 +290,9 @@ async def run(catalog_dir: Path, concurrency: int, timeout: float, limit: int | 
                 # brief politeness on the hot hosts
                 await asyncio.sleep(0.02)
 
-        done = 0
         tasks = [asyncio.create_task(worker(u)) for u in urls]
-        for t in asyncio.as_completed(tasks):
+        for done, t in enumerate(asyncio.as_completed(tasks), 1):
             await t
-            done += 1
             if done % 25 == 0 or done == len(tasks):
                 print(f"  ...{done}/{len(tasks)}", file=sys.stderr)
 
