@@ -270,15 +270,19 @@ Windows 卸载默认**保留** `%APPDATA%\KevraiOmni\`（`deleteAppDataOnUninsta
 ### Q24. 我想彻底重置
 
 1. 完全退出 App。
-2. 删除用户数据目录：
+2. 删除数据根目录（设置、模型、引擎、sidecar 缓存）：
    - Windows: `%APPDATA%\KevraiOmni\`
    - macOS: `~/Library/Application Support/KevraiOmni/`
    - Linux: `~/.local/share/KevraiOmni/`
-3. 重新启动。详见 [TROUBLESHOOTING §重置](./TROUBLESHOOTING.md#重置方法)。
+3. 再删除 Electron 的 `userData`（日志、KV 快照、工作区注册表；目录名带空格）：
+   - Windows: `%APPDATA%\Kevrai Omni\`
+   - macOS: `~/Library/Application Support/Kevrai Omni/`
+   - Linux: `~/.config/Kevrai Omni/`
+4. 重新启动。详见 [TROUBLESHOOTING §重置](./TROUBLESHOOTING.md#重置方法)。
 
 ---
 
 ### Q25. 日志在哪？我要报 issue 时给什么？
 
-- 主进程 + sidecar 日志：`<userData>/logs/main.log`（滚动到 `main.log.1` / `main.log.2`）。
+- 主进程 + sidecar 日志：Electron `userData` 下的 `logs/main.log`（滚动到 `main.log.1` / `main.log.2`）。注意这个目录名通常是 `Kevrai Omni`（带空格），不是数据根目录 `KevraiOmni`。
 - 报 issue 时附：OS 版本、显卡、App 版本（「关于」页）、`main.log` 末尾 200 行、复现步骤。

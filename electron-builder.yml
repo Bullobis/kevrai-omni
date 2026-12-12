@@ -49,7 +49,7 @@ extraResources:
 # ---------- Windows: installer (NSIS) + portable zip, both published ----------
 # Per-target artifactName is NOT supported by electron-builder 25 (target item
 # only accepts {target, arch}); the top-level artifactName template applies to
-# both, producing Kevrai Omni-<version>-x64.exe and -x64.zip.
+# both, producing Kevrai-Omni-<version>-x64.exe and -x64.zip.
 win:
   target:
     - target: nsis

@@ -63,9 +63,7 @@
         "https://mirrors.cloud.tencent.com/pypi/simple/mnn/",
         "https://pypi.tuna.tsinghua.edu.cn/simple/mnn/",
         "https://github.com/alibaba/MNN/releases/latest",
-        "https://github.com/alibaba/MNN",
-        "https://gitcode.com/alibaba/MNN",
-        "https://gitcode.com/GitHub_Trending/mn/MNN"
+        "https://github.com/alibaba/MNN"
       ],
       "version": "3.7.2",
       "runtime": "python-llm",

@@ -2,7 +2,7 @@
 
 > **官网：** <https://kevrai.dpdns.org/> · <https://kevrai-omni.pages.dev/> · **当前源码版本：v4.19.0** · 一键本地 AI 工作站：LLM / TTS / 图像 / 视频 / 3D / 音频 / 超分辨率 / 音乐 / 音源分离 / ASR，多引擎（llama.cpp + MNN + vLLM + ComfyUI），硬件感知推荐，内置 LTX-2.5 视频、Agent 助手、知识库与超级搜索。
 >
-> v4.18.7 已发布 Linux（deb / AppImage）、macOS（arm64 / x64 dmg）和 Windows（x64 exe / zip）安装包。安装包内置完整的 PyInstaller onedir sidecar；Release 同时提供 `sidecar-linux-x64.tar.gz` 完整 onedir，并在发布前完成解包启动验证。
+> v4.18.7 已发布 Linux（deb / AppImage）、macOS（arm64 / x64 dmg）和 Windows（x64 exe / zip）安装包。安装包内置完整的 PyInstaller onedir sidecar；Release 同时提供 `sidecar-linux-x64.tar.gz` 完整 onedir，并在发布前完成解包启动验证。v4.19.0 已在源码中完成，尚未打 tag、上传 Release 或部署官网。
 
 Kevrai Omni 是一个 **Electron + 原生 HTML/CSS/JS** 的桌面应用，搭配一个本地 Python（FastAPI）sidecar 负责模型目录、下载、引擎与推理。所有数据默认落在本机，不依赖远程服务即可使用已下载的模型。
 
@@ -81,13 +81,17 @@ npm start
 
 ## 数据备份与迁移
 
-Kevrai Omni 的用户数据分为两部分：
+Kevrai Omni 的用户数据分为三部分：
 
-1. **应用设置与下载的模型 / 引擎**：存放在操作系统的用户数据目录（userData）下。设置保存在 `settings.json`，模型默认在 `<userData>/models/`，引擎在 `<userData>/engines/`。
+1. **模型、引擎与 sidecar 设置**：存放在数据根目录（data root，注意它不是 Electron 的 `userData`）。模型默认在 `<data_root>/models/`，引擎在 `<data_root>/engines/`，sidecar 的 `settings.json` 也在根目录。
    - Windows：`%APPDATA%\KevraiOmni\`
    - macOS：`~/Library/Application Support/KevraiOmni/`
    - Linux：`~/.local/share/KevraiOmni/`（或 `$XDG_DATA_HOME/KevraiOmni/`）
-2. **收藏、最近使用、命令面板历史**：保存在渲染层本地存储（localStorage）中，随浏览器配置目录一起持久化。
+2. **Electron `userData`**：日志、KV 快照、工作区注册表，以及主进程的 `settings.json`（主题、窗口等偏好）保存在这里。目录名取自 `productName`（`Kevrai Omni`，带空格），因此与上面的数据根目录不是同一个文件夹。
+   - Windows：`%APPDATA%\Kevrai Omni\`
+   - macOS：`~/Library/Application Support/Kevrai Omni/`
+   - Linux：`~/.config/Kevrai Omni/`
+3. **收藏、最近使用、命令面板历史**：保存在渲染层本地存储（localStorage）中，随浏览器配置目录一起持久化。
 
 ### 打开数据目录
 
@@ -95,17 +99,17 @@ Kevrai Omni 的用户数据分为两部分：
 
 ### 迁移到另一台机器
 
-- **完整迁移（推荐）**：在旧机器上打开数据目录，将整个 `KevraiOmni` 文件夹（或至少 `models/`、`engines/`、`settings.json`）复制到新机器的相同位置，启动后自动识别。
+- **完整迁移（推荐）**：把数据根目录的 `KevraiOmni` 文件夹（至少 `models/`、`engines/`、`settings.json`）和 Electron `userData` 的 `Kevrai Omni` 文件夹（至少 `settings.json`、`workspaces.json`；日志和 KV 快照可不带）复制到新机器相同位置，启动后自动识别。
 - **仅迁移模型**：把 `<data_root>/models/` 目录整体拷到目标机器相同路径即可；也可在「本地模型」页把文件拖入窗口重新导入。
 - **一键导出 / 导入**：通过 **设置中心 → 数据管理** 可将配置与个性化数据导出为备份文件，在新机器上导入恢复（收藏、最近使用等会一并还原）。
 
-> 提示：卸载安装包默认**保留**用户数据目录；要彻底重置需手动删除上述目录（见 [docs/FAQ.md](./docs/FAQ.md)）。
+> 提示：卸载安装包默认**保留**上述两个用户数据目录；要彻底重置需手动删除它们（见 [docs/FAQ.md](./docs/FAQ.md)）。
 
 ---
 
 ## 国际化
 
-- 应用内置 `zh-CN` / `en-US` 两套完整字典（各 1771 条）。设置页与命令面板均可即时切换，选择保存在本机；缺失 key 自动回退中文。
+- 应用内置 `zh-CN` / `en-US` 两套完整字典（各 2026 条）。设置页与命令面板均可即时切换，选择保存在本机；缺失 key 自动回退中文。
 - 导航、按钮、表单、无障碍标签、空状态与错误提示都走 `data-i18n` / `t()`；英文界面不会混入中文静态文案。
 - 日期与数字按当前语言格式化（`Intl.DateTimeFormat` / `NumberFormat`）。后端返回的中文错误在英文界面按模式本地化，未覆盖的错误回退为通用英文提示，原文写入控制台日志。
 - 官网提供中文 `/` 与英文 `/en/` 两套静态页面，带 `hreflang`、语言切换和双语 sitemap。

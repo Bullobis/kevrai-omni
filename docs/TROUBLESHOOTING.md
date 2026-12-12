@@ -13,12 +13,12 @@ Kevrai Omni 分两层日志：
 
 - **开发模式**：`npm run dev` 启动时已带 `--enable-logging`，主进程日志直接打印在
   启动它的终端里；渲染层日志在弹出的 DevTools **Console** 面板。
-- **打包后**：主进程写在 Electron `userData` 目录。
+- **打包后**：主进程写在 Electron `userData` 目录。目录名取自 `productName`（`Kevrai Omni`，带空格），与数据根目录 `KevraiOmni` 不是同一个文件夹；以实际 `app.getPath("userData")` 为准。
   | 平台 | 目录 |
   |---|---|
-  | Windows | `%APPDATA%\KevraiOmni\`（即 `C:\Users\<你>\AppData\Roaming\KevraiOmni\`） |
-  | macOS | `~/Library/Application Support/KevraiOmni/` |
-  | Linux | `~/.config/KevraiOmni/` |
+  | Windows | `%APPDATA%\Kevrai Omni\`（即 `C:\Users\<你>\AppData\Roaming\Kevrai Omni\`） |
+  | macOS | `~/Library/Application Support/Kevrai Omni/` |
+  | Linux | `~/.config/Kevrai Omni/` |
 
 ### 2. Python sidecar
 
@@ -157,6 +157,21 @@ localhost + CORS 的安全边界。
 | Electron 报 sandbox / GPU 错误 | 开发者在无特权容器可临时 `npm run dev -- --no-sandbox`；普通用户请升级显卡驱动 |
 
 ---
+
+## 重置方法
+
+彻底重置会删除设置、模型、引擎、日志、KV 快照和工作区注册表。操作前先备份需要保留的 `models/` 或 `settings.json`，然后完全退出 App。
+
+1. 删除数据根目录（设置、模型、引擎、sidecar 缓存）：
+   - Windows: `%APPDATA%\KevraiOmni\`
+   - macOS: `~/Library/Application Support/KevraiOmni/`
+   - Linux: `~/.local/share/KevraiOmni/`
+2. 删除 Electron `userData`（日志、KV 快照、工作区注册表；目录名带空格）：
+   - Windows: `%APPDATA%\Kevrai Omni\`
+   - macOS: `~/Library/Application Support/Kevrai Omni/`
+   - Linux: `~/.config/Kevrai Omni/`
+3. 可选：删除非关键缓存 `KevraiOmni`（Linux 为 `~/.cache/KevraiOmni/`，macOS 为 `~/Library/Caches/KevraiOmni/`）。
+4. 重新启动 App，首次启动会重建目录并进入向导。
 
 ## 还没解决？
 
