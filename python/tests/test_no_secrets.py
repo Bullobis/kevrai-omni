@@ -12,6 +12,7 @@ shows up is a hard fail.
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -61,30 +62,33 @@ def _all_files() -> list[Path]:
         REPO_ROOT / ".github",
         REPO_ROOT,
     ]
+    suffixes = {
+        ".py", ".js", ".ts", ".jsx", ".tsx", ".json",
+        ".yml", ".yaml", ".toml", ".md", ".sh", ".bash",
+        ".txt", ".cfg", ".ini", ".html", ".css",
+        ".env", ".example",
+    }
+    ignored = {
+        "__pycache__", "node_modules", ".git",
+        # Local build outputs are not shipped source. The PyInstaller venv
+        # contains cryptography's test fixtures with literal PEM headers.
+        ".venv", ".venv-sidecar", "site-packages", "build", "dist",
+        ".pytest_cache", ".mypy_cache", ".ruff_cache",
+    }
     for base in candidates:
         if not base.exists():
             continue
         if base.is_file():
             out.append(base)
             continue
-        for p in base.rglob("*"):
-            if not p.is_file():
-                continue
-            if "__pycache__" in p.parts:
-                continue
-            if "node_modules" in p.parts:
-                continue
-            # Local build outputs are not shipped source. The PyInstaller venv
-            # contains cryptography's test fixtures with literal PEM headers.
-            if any(part in p.parts for part in (".venv-sidecar", "build", "dist")):
-                continue
-            if p.suffix in {
-                ".py", ".js", ".ts", ".jsx", ".tsx", ".json",
-                ".yml", ".yaml", ".toml", ".md", ".sh", ".bash",
-                ".txt", ".cfg", ".ini", ".html", ".css",
-                ".env", ".example",
-            }:
-                out.append(p)
+        # Prune dependency/build trees before descending; rglob() would walk
+        # python/.venv-sidecar (tens of thousands of files) first.
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d not in ignored]
+            for name in filenames:
+                p = Path(dirpath) / name
+                if p.suffix in suffixes:
+                    out.append(p)
     # dedupe, sort
     return sorted(set(out))
 

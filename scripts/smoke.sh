@@ -113,7 +113,7 @@ pass "multi-source catalog shape"
 section "Step 4/9 · No leaked secrets in shipped source"
 # ----------------------------------------------------------------------
 python3 - <<'PY' || fail "secret-pattern scan found hits"
-import re, sys
+import os, re, sys
 from pathlib import Path
 
 EXCLUDE = {
@@ -129,30 +129,34 @@ PATTERNS = [
     (r"-----BEGIN (RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----", "private key"),
 ]
 
-root = Path(".")
+root = "."
 hits = []
-for p in root.rglob("*"):
-    if not p.is_file(): continue
-    rel = str(p).replace("\\", "/")
-    if any(part in p.parts for part in ("__pycache__", ".git", "node_modules")):
-        continue
+prune = {
+    "__pycache__", ".git", "node_modules",
     # Local build artifacts are not shipped source. The PyInstaller venv
     # contains cryptography's test fixtures with literal PEM headers.
-    if rel.startswith(("python/.venv-sidecar/", "python/build/", "python/dist/", "build/", "dist/")):
-        continue
-    if "/.venv-sidecar/" in rel or rel.endswith("/.venv-sidecar"):
-        continue
-    if rel in EXCLUDE: continue
-    if p.suffix not in {".py",".js",".json",".yml",".yaml",".toml",".md",".sh",".txt"}:
-        continue
-    try:
-        text = p.read_text(encoding="utf-8")
-    except Exception:
-        continue
-    for rx, name in PATTERNS:
-        for m in re.finditer(rx, text):
-            line_no = text.count("\n", 0, m.start()) + 1
-            hits.append(f"  {rel}:{line_no} [{name}]")
+    ".venv", ".venv-sidecar", "site-packages", "build", "dist",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache",
+}
+for dirpath, dirnames, filenames in os.walk(root):
+    dirnames[:] = [d for d in dirnames if d not in prune]
+    for name in filenames:
+        fp = Path(dirpath) / name
+        rel = str(fp).replace("\\", "/")
+        if rel.startswith("./"):
+            rel = rel[2:]
+        if rel in EXCLUDE:
+            continue
+        if fp.suffix not in {".py",".js",".json",".yml",".yaml",".toml",".md",".sh",".txt"}:
+            continue
+        try:
+            text = fp.read_text(encoding="utf-8")
+        except Exception:
+            continue
+        for rx, name in PATTERNS:
+            for m in re.finditer(rx, text):
+                line_no = text.count("\n", 0, m.start()) + 1
+                hits.append(f"  {rel}:{line_no} [{name}]")
 
 if hits:
     print("\n".join(hits[:20]))

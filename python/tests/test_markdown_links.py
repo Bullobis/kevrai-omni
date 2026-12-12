@@ -11,6 +11,7 @@ file itself exists).
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -23,15 +24,24 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _MD_LINK_RE = re.compile(r"(?<!\!)\[[^\]]+\]\(([^)]+)\)")
 
 # Files we never want to walk into (deps, caches).
-_EXCLUDE_PARTS = {"node_modules", "__pycache__", ".git", "dist", "build"}
+_EXCLUDE_PARTS = {
+    "node_modules", "__pycache__", ".git", "dist", "build",
+    ".venv", ".venv-sidecar", "site-packages", ".pytest_cache",
+    ".mypy_cache", ".ruff_cache",
+}
 
 
 def _iter_markdown_files() -> list[Path]:
+    # os.walk lets us prune dependency trees before descending. rglob() would
+    # still traverse python/.venv-sidecar (tens of thousands of files) and
+    # only filter afterwards, which is slow enough to hit the 60s test timeout.
     out: list[Path] = []
-    for p in REPO_ROOT.rglob("*.md"):
-        if any(part in _EXCLUDE_PARTS for part in p.parts):
-            continue
-        out.append(p)
+    for root, dirs, files in os.walk(REPO_ROOT):
+        dirs[:] = [d for d in dirs if d not in _EXCLUDE_PARTS]
+        base = Path(root)
+        for name in files:
+            if name.endswith(".md"):
+                out.append(base / name)
     return sorted(out)
 
 
@@ -42,6 +52,8 @@ def md_files() -> list[Path]:
 
 def test_there_are_markdown_files(md_files):
     assert md_files, "no .md files found anywhere in the repo"
+    assert not any(".venv-sidecar" in p.parts for p in md_files), \
+        "vendored Python env must be pruned before scanning"
 
 
 def _is_local_target(target: str) -> bool:
