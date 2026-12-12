@@ -2385,6 +2385,25 @@ function registerIpc() {
     throw new Error("llama.cpp 已安装但未找到 llama-server 可执行文件");
   }
 
+  /**
+   * KV serialisation format is tied to the llama.cpp build, not just the model
+   * file. Include the engine version in the snapshot key so an upgrade cannot
+   * silently restore a slot written by an older binary.
+   */
+  function llamaEngineVersion(bin) {
+    try {
+      const { spawnSync } = require("node:child_process");
+      const r = spawnSync(bin, ["--version"], {
+        timeout: 5000, windowsHide: true, encoding: "utf8",
+      });
+      const out = `${r.stdout || ""}\n${r.stderr || ""}`;
+      const m = out.match(/version:\s*([^\r\n]+)/i);
+      return (m ? m[1] : "unknown").trim().slice(0, 96) || "unknown";
+    } catch (_) {
+      return "unknown";
+    }
+  }
+
   // --- KV cache tiering (SSD snapshots of the llama.cpp slot) --------------
   // MiniMax's MFlashKV moves long-context KV blocks from HBM to NVMe and
   // prefetches them ahead of use. The original engine needs Hopper+/DOCA, a
@@ -2502,6 +2521,7 @@ function registerIpc() {
     }
     const modelPath = llmAssertGguf(opts.model_path);
     const bin = await findLlamaServerBinary();
+    const engineVersion = llamaEngineVersion(bin);
     let port = await llmFreePort();
 
     await kvEnsure().catch((e) => {
@@ -2554,7 +2574,9 @@ function registerIpc() {
     // A snapshot is only valid for the cache type and context it was written
     // with; keep different configurations in separate index entries.
     if (kvService) {
-      kvService.setRuntimeVariant(kvActive ? `${usedCacheType}@${ctxSize}` : "");
+      kvService.setRuntimeVariant(
+        kvActive ? `${usedCacheType}@${ctxSize}@${engineVersion}` : "",
+      );
     }
     if (kvActive) {
       kvService.setClient(new SlotClient(`http://127.0.0.1:${port}`, { timeoutMs: 30000 }));
@@ -2576,6 +2598,7 @@ function registerIpc() {
       kv: {
         enabled: kvActive,
         cache_type: usedCacheType,
+        engine_version: kvActive ? engineVersion : "",
         restored: !!(kvRestore && kvRestore.hit),
         restore_ms: (kvRestore && kvRestore.restore_ms) || 0,
         tokens: (kvRestore && kvRestore.tokens) || 0,
@@ -2675,7 +2698,16 @@ function registerIpc() {
     return kvService.saveSession({ sessionId: kvSessionId, modelPath: llmModelPath });
   });
   ipcMain.handle("kevrai:kv-attach", async (_e, sessionId) => {
-    if (sessionId != null) kvSessionId = String(sessionId || "default").slice(0, 64) || "default";
+    const next = sessionId != null
+      ? (String(sessionId || "default").slice(0, 64) || "default")
+      : "default";
+    // Switching away from a live session must persist it first; otherwise the
+    // old slot is replaced by the restore and its context is gone.
+    if (kvService && llmProc && llmProc.exitCode === null && llmPort > 0
+      && kvConfig && kvConfig.enabled && next !== kvSessionId) {
+      await kvSaveNow(8000);
+    }
+    kvSessionId = next;
     const svc = await kvEnsure().catch(() => null);
     if (!svc || !llmProc || llmPort <= 0 || !kvConfig || !kvConfig.enabled) {
       return { ok: true, restored: false, session_id: kvSessionId };
@@ -2686,6 +2718,14 @@ function registerIpc() {
         logInfo("kv attach restore skipped", String(e && e.message || e).slice(0, 160));
         return null;
       });
+    if (!res || !res.hit) {
+      // No snapshot for the target session: start it empty. Leaving the old
+      // slot in place would make the next save copy the previous session's
+      // context into the new session id.
+      await svc.eraseSlot().catch((e) => {
+        logInfo("kv attach erase skipped", String(e && e.message || e).slice(0, 160));
+      });
+    }
     return {
       ok: true,
       session_id: kvSessionId,

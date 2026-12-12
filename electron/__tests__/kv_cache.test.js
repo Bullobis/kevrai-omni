@@ -234,6 +234,25 @@ test("SlotClient aborts an in-flight save when the caller cancels", async () => 
   }
 });
 
+test("KvService.eraseSlot clears the live slot but keeps disk snapshots", async () => {
+  const dir = await tmpDir("erase-slot");
+  const { server, baseUrl, state } = await startFakeServer(dir);
+  try {
+    const svc = await KvService.create({ dir, config: normalizeConfig({ budgetGb: 1 }) });
+    svc.setClient(new SlotClient(baseUrl));
+    await makeSnapshot(dir, "keep.bin", 4096);
+    await svc.store.recordSave({
+      sessionId: "s", modelKey: "m", modelPath: "/m",
+      filename: "keep.bin", tokens: 10, bytes: 4096,
+    });
+    await svc.eraseSlot();
+    assert.equal(state.erased, true);
+    assert.equal((await svc.stats()).entries, 1);
+  } finally {
+    server.close();
+  }
+});
+
 test("KvService saves then restores through the llama.cpp slot API", async () => {
   const dir = await tmpDir("service");
   const { server, baseUrl } = await startFakeServer(dir);
@@ -284,15 +303,15 @@ test("a different cache variant does not reuse or delete another variant", async
   try {
     const svc = await KvService.create({ dir, config: normalizeConfig({ budgetGb: 1 }) });
     svc.setClient(new SlotClient(baseUrl));
-    svc.setRuntimeVariant("f16@4096");
+    svc.setRuntimeVariant("f16@4096@1.1.0-dev (build 12858)");
     await svc.saveSession({ sessionId: "s", modelPath: "/m.gguf" });
 
-    svc.setRuntimeVariant("q8_0@4096");
+    svc.setRuntimeVariant("q8_0@4096@1.1.0-dev (build 12858)");
     const miss = await svc.restoreSession({ sessionId: "s", modelPath: "/m.gguf" });
     assert.equal(miss.hit, false);
     assert.equal((await svc.stats()).entries, 1);
 
-    svc.setRuntimeVariant("f16@4096");
+    svc.setRuntimeVariant("f16@4096@1.1.0-dev (build 12858)");
     const hit = await svc.restoreSession({ sessionId: "s", modelPath: "/m.gguf" });
     assert.equal(hit.hit, true);
     assert.equal((await svc.stats()).hits, 1);

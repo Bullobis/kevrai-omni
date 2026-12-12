@@ -679,6 +679,12 @@ class KvService {
     return { ...s, running: !!this.client, enabled: this.config.enabled, cacheType: this.config.cacheType };
   }
 
+  /** Erase the live llama.cpp slot without touching on-disk snapshots. */
+  async eraseSlot() {
+    const client = this._requireClient();
+    return client.erase();
+  }
+
   async clear({ eraseSlot = false } = {}) {
     const result = await this.store.clear();
     // Disk snapshots are gone; if a model is still running, its live slot must

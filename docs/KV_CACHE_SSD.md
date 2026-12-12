@@ -65,7 +65,7 @@
 - `electron/main.js`：KV 开启时 `llmStart` 注入 `--slot-save-path`、`-np 1`、可配置 `-c`，可选 `-ctk/-ctv`；启动后自动 restore，停止 / 退出前自动 save。KV 关闭时不注入 slot 路径，也不强制单槽。量化 KV 被旧版引擎拒绝时自动退回 f16。
 - `electron/preload.js`、`renderer/modules/api.js`：`kvConfigGet / kvConfigSet / kvStats / kvClear / kvSave / kvAttach`。
 - `renderer/index.html`、`renderer/modules/settings.js`：设置 → 通用 → “本地推理 · KV 缓存（SSD）”。
-- `electron/__tests__/kv_cache.test.js`：22 个单测（含假 llama-server 的保存 / 恢复 / 淘汰 / 损坏或异版本索引隔离 / 空槽不覆盖旧快照 / 保存失败清理临时文件 / 索引写失败回滚 / 淘汰写失败保留新快照 / 清空时连同 live slot 一起擦除 / cacheType+ctx 变体隔离 / 会话 id 碰撞隔离 / 孤儿快照清理 / 保存请求可中止）。
+- `electron/__tests__/kv_cache.test.js`：23 个单测（含假 llama-server 的保存 / 恢复 / 淘汰 / 损坏或异版本索引隔离 / 空槽不覆盖旧快照 / 保存失败清理临时文件 / 索引写失败回滚 / 淘汰写失败保留新快照 / 清空时连同 live slot 一起擦除 / cacheType+ctx+引擎版本 变体隔离 / 会话 id 碰撞隔离 / 孤儿快照清理 / 保存请求可中止）。
 - `scripts/kv-cache-bench.js`：真机基准，起两次真实 llama-server，比较冷启动与恢复后的预填充耗时。
 
 ### 安全边界
@@ -73,8 +73,9 @@
 - 只读写 `<userData>/kv-cache/` 下的文件，不碰裸设备、不改分区表。
 - 文件名经过白名单字符清洗；索引里的文件名再做 `basename` 校验，防止被篡改的索引做目录穿越。清洗后会改变原值的会话 id 追加原始值哈希，避免 `a/b` 与 `a_b` 撞进同一份快照。
 - 启动时清理索引未引用的 `*.bin` 孤儿快照（崩溃或保存中途退出留下的），避免它们绕过预算长期占盘。
+- 切换会话时先保存当前 slot，再恢复目标会话；目标会话没有快照就擦空 live slot，避免把上一个会话的上下文写成新会话的快照。
 - 保存超时会同时中止底层 HTTP 请求，不再出现“界面已报超时、后台还在写”的半截文件。
-- 快照与模型指纹（路径 + 大小 + mtime）以及运行时变体（KV 类型 + 上下文长度）绑定；换模型、重新量化、切 f16/q8_0 或改上下文长度都不会误用旧缓存，旧变体快照仍在预算内，切回可复用。
+- 快照与模型指纹（路径 + 大小 + mtime）以及运行时变体（KV 类型 + 上下文长度 + llama.cpp 引擎版本）绑定；换模型、重新量化、切 f16/q8_0、改上下文长度或升级引擎都不会误用旧缓存，旧变体快照仍在预算内，切回可复用。
 - 磁盘预算 0 表示关闭磁盘缓存；超出预算按最近使用时间淘汰。
 
 ## 3. 实测
@@ -105,6 +106,8 @@
 | 模型运行中点“清空缓存” | 磁盘快照删除，live slot 同时 `erase`；随后停止没有再写回，`entries=0` |
 | 启动 150 ms 后点停止 | 返回 `cancelling:true`，启动 promise 以“模型启动已取消”结束；`ps` 无 llama-server 残留 |
 | f16 → q8_0 → f16 切换 | q8_0 启动不复用 f16 快照（`restored=false`），f16 快照保留；切回 f16 后 restore 155 ms、tokens=301 |
+| 引擎版本纳入变体 | `llmStart` 返回 `engine_version=1.1.0-dev (build 12858, commit bf062c601)`；361 token 快照重启后 restore 196 ms、tokens=361 |
+| 运行中切换会话 | `default` → `sess2`：先保存 default，再擦空 slot；sess2 写入后成为独立条目；切回 default restore 149 ms、tokens=301 |
 | 直接关闭窗口 | 退出前保存 541 token 快照（60 MB），旧 165 MB 快照被删除，Electron 与 llama-server 都正常退出 |
 
 结论：保存、恢复、清空、退出保存、启动取消都在真实 Electron 进程里验证过；界面统计里的 `entries / bytes / hitRate` 与磁盘文件一致。恢复耗时随快照体积增长（394 MB 约 3.2 s，60 MB 约 0.7 s），这是 SSD 读带宽和 llama.cpp 反序列化的真实成本，不是“零成本”。
