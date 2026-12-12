@@ -65,13 +65,15 @@
 - `electron/main.js`：KV 开启时 `llmStart` 注入 `--slot-save-path`、`-np 1`、可配置 `-c`，可选 `-ctk/-ctv`；启动后自动 restore，停止 / 退出前自动 save。KV 关闭时不注入 slot 路径，也不强制单槽。量化 KV 被旧版引擎拒绝时自动退回 f16。
 - `electron/preload.js`、`renderer/modules/api.js`：`kvConfigGet / kvConfigSet / kvStats / kvClear / kvSave / kvAttach`。
 - `renderer/index.html`、`renderer/modules/settings.js`：设置 → 通用 → “本地推理 · KV 缓存（SSD）”。
-- `electron/__tests__/kv_cache.test.js`：20 个单测（含假 llama-server 的保存 / 恢复 / 淘汰 / 损坏或异版本索引隔离 / 空槽不覆盖旧快照 / 保存失败清理临时文件 / 索引写失败回滚 / 淘汰写失败保留新快照 / 清空时连同 live slot 一起擦除 / cacheType+ctx 变体隔离）。
+- `electron/__tests__/kv_cache.test.js`：22 个单测（含假 llama-server 的保存 / 恢复 / 淘汰 / 损坏或异版本索引隔离 / 空槽不覆盖旧快照 / 保存失败清理临时文件 / 索引写失败回滚 / 淘汰写失败保留新快照 / 清空时连同 live slot 一起擦除 / cacheType+ctx 变体隔离 / 会话 id 碰撞隔离 / 孤儿快照清理 / 保存请求可中止）。
 - `scripts/kv-cache-bench.js`：真机基准，起两次真实 llama-server，比较冷启动与恢复后的预填充耗时。
 
 ### 安全边界
 
 - 只读写 `<userData>/kv-cache/` 下的文件，不碰裸设备、不改分区表。
-- 文件名经过白名单字符清洗；索引里的文件名再做 `basename` 校验，防止被篡改的索引做目录穿越。
+- 文件名经过白名单字符清洗；索引里的文件名再做 `basename` 校验，防止被篡改的索引做目录穿越。清洗后会改变原值的会话 id 追加原始值哈希，避免 `a/b` 与 `a_b` 撞进同一份快照。
+- 启动时清理索引未引用的 `*.bin` 孤儿快照（崩溃或保存中途退出留下的），避免它们绕过预算长期占盘。
+- 保存超时会同时中止底层 HTTP 请求，不再出现“界面已报超时、后台还在写”的半截文件。
 - 快照与模型指纹（路径 + 大小 + mtime）以及运行时变体（KV 类型 + 上下文长度）绑定；换模型、重新量化、切 f16/q8_0 或改上下文长度都不会误用旧缓存，旧变体快照仍在预算内，切回可复用。
 - 磁盘预算 0 表示关闭磁盘缓存；超出预算按最近使用时间淘汰。
 

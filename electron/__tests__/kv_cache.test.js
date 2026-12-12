@@ -35,8 +35,8 @@ async function makeSnapshot(dir, name, bytes) {
 }
 
 /** A fake llama-server: /slots/0?action=save|restore against a directory. */
-function startFakeServer(dir, { failRestore = false, emptySave = false, failSave = false } = {}) {
-  const state = { emptySave, failSave, erased: false };
+function startFakeServer(dir, { failRestore = false, emptySave = false, failSave = false, saveDelayMs = 0 } = {}) {
+  const state = { emptySave, failSave, erased: false, saveDelayMs };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     if (req.method !== "POST" || !url.pathname.startsWith("/slots/")) {
@@ -53,6 +53,7 @@ function startFakeServer(dir, { failRestore = false, emptySave = false, failSave
       const full = path.join(dir, filename);
       try {
         if (action === "save") {
+          if (state.saveDelayMs) await new Promise((r) => setTimeout(r, state.saveDelayMs));
           if (state.failSave) {
             await fsp.writeFile(full, Buffer.alloc(10, 7));
             res.writeHead(500, { "content-type": "text/plain" });
@@ -124,9 +125,12 @@ test("normalizeConfig clamps and validates user input", () => {
 });
 
 test("safeSessionId never escapes the cache directory", () => {
-  assert.equal(safeSessionId("../../etc/passwd"), "______etc_passwd");
+  const escaped = safeSessionId("../../etc/passwd");
+  assert.match(escaped, /^______etc_passwd-[0-9a-f]{8}$/);
   assert.equal(safeSessionId(""), "default");
   assert.equal(safeSessionId("sess_abc-123"), "sess_abc-123");
+  // Sanitising must not merge two distinct conversations into one snapshot.
+  assert.notEqual(safeSessionId("a/b"), safeSessionId("a_b"));
 });
 
 test("recordSave/lookup/stats track hits and 4 KiB capacity", async () => {
@@ -149,6 +153,26 @@ test("recordSave/lookup/stats track hits and 4 KiB capacity", async () => {
   assert.equal(stats.hits, 1);
   assert.equal(stats.hitRate, 1);
   assert.ok(Math.abs(stats.avgRestoreMs - 12.5) < 1e-9);
+});
+
+test("init removes *.bin files that the index does not reference", async () => {
+  const dir = await tmpDir("orphan");
+  const store = new KvStore({ dir, budgetBytes: 1024 * 1024 });
+  await store.init();
+  await makeSnapshot(dir, "keep.bin", 4096);
+  await store.recordSave({
+    sessionId: "keep", modelKey: "m", modelPath: "/m",
+    filename: "keep.bin", tokens: 10, bytes: 4096,
+  });
+  await makeSnapshot(dir, "crash-leftover.bin", 4096);
+  await makeSnapshot(dir, "notes.txt", 10);
+
+  const reopened = new KvStore({ dir, budgetBytes: 1024 * 1024 });
+  await reopened.init();
+  assert.equal(fs.existsSync(path.join(dir, "keep.bin")), true);
+  assert.equal(fs.existsSync(path.join(dir, "crash-leftover.bin")), false);
+  assert.equal(fs.existsSync(path.join(dir, "notes.txt")), true);
+  assert.equal(reopened.stats().entries, 1);
 });
 
 test("LRU eviction removes the oldest snapshot when the budget is exceeded", async () => {
@@ -194,6 +218,20 @@ test("a corrupt index is quarantined and the store starts clean", async () => {
   assert.equal(store.stats().entries, 0);
   const backups = (await fsp.readdir(dir)).filter((f) => f.includes(".corrupt-"));
   assert.equal(backups.length, 1);
+});
+
+test("SlotClient aborts an in-flight save when the caller cancels", async () => {
+  const dir = await tmpDir("abort-save");
+  const { server, baseUrl } = await startFakeServer(dir, { saveDelayMs: 200 });
+  try {
+    const client = new SlotClient(baseUrl, { timeoutMs: 5000 });
+    const controller = new AbortController();
+    const pending = client.save("partial.bin", { signal: controller.signal });
+    setTimeout(() => controller.abort(), 20);
+    await assert.rejects(pending, /abort/i);
+  } finally {
+    server.close();
+  }
 });
 
 test("KvService saves then restores through the llama.cpp slot API", async () => {

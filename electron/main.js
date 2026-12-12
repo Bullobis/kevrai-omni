@@ -2412,14 +2412,31 @@ function registerIpc() {
   async function kvSaveNow(timeoutMs = 15000) {
     if (!kvService || !kvConfig || !kvConfig.enabled || !kvConfig.autoSave) return null;
     if (!llmPort || !llmModelPath) return null;
-    const save = kvService.saveSession({ sessionId: kvSessionId, modelPath: llmModelPath });
-    return Promise.race([
-      save.catch((e) => {
-        logInfo("kv save skipped", String(e && e.message || e).slice(0, 160));
-        return null;
-      }),
-      new Promise((r) => setTimeout(() => r(null), timeoutMs)),
-    ]);
+    const controller = new AbortController();
+    const save = kvService.saveSession({
+      sessionId: kvSessionId,
+      modelPath: llmModelPath,
+      signal: controller.signal,
+    });
+    let timer;
+    try {
+      return await Promise.race([
+        save.catch((e) => {
+          logInfo("kv save skipped", String(e && e.message || e).slice(0, 160));
+          return null;
+        }),
+        new Promise((resolve) => {
+          timer = setTimeout(() => {
+            // Abort the HTTP request too; otherwise a slow save keeps writing
+            // after we report timeout, leaving a half-written snapshot.
+            controller.abort();
+            resolve(null);
+          }, timeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Spawn llama-server and wait for /health; throws with the stderr tail. */

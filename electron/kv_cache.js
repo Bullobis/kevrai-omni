@@ -65,11 +65,15 @@ function alignBytes(bytes) {
   return Math.ceil(n / KV_BLOCK_BYTES) * KV_BLOCK_BYTES;
 }
 
-/** Session ids come from the renderer; keep them path-safe and short. */
+/** Session ids come from the renderer; keep them path-safe and collision-resistant. */
 function safeSessionId(value) {
   const s = String(value == null ? "" : value).trim();
+  if (!s) return "default";
   const cleaned = s.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 48);
-  return cleaned || "default";
+  // Sanitising `a/b` and `a_b` to the same name would make two conversations
+  // share one snapshot. Keep the readable prefix, append a hash of the raw id.
+  if (cleaned === s) return cleaned;
+  return `${cleaned || "sess"}-${sha12(s).slice(0, 8)}`;
 }
 
 function sha12(text) {
@@ -194,6 +198,8 @@ class KvStore {
     }
     this._ready = true;
     await this.prune();
+    const orphans = await this.pruneOrphans();
+    if (orphans) this.log(`kv removed ${orphans} orphan snapshot(s)`);
     return this;
   }
 
@@ -387,6 +393,34 @@ class KvStore {
     });
   }
 
+  /**
+   * Delete *.bin snapshots that no index entry references. These are left by
+   * crashes between the slot write and recordSave, and would otherwise sit on
+   * disk outside the budget forever. Only touch files this store owns.
+   */
+  pruneOrphans() {
+    return this._serial(async () => {
+      this._ensureReady();
+      let names;
+      try {
+        names = await fsp.readdir(this.dir);
+      } catch (_) {
+        return 0;
+      }
+      const referenced = new Set(Object.values(this.entries).map((e) => e.filename));
+      let removed = 0;
+      for (const name of names) {
+        if (!name.endsWith(".bin") || referenced.has(name)) continue;
+        const full = path.join(this.dir, name);
+        const st = await fsp.stat(full).catch(() => null);
+        if (!st || !st.isFile()) continue;
+        await fsp.unlink(full).catch(() => {});
+        removed += 1;
+      }
+      return removed;
+    });
+  }
+
   clear() {
     return this._serial(async () => {
       for (const entry of Object.values(this.entries)) {
@@ -470,8 +504,13 @@ class SlotClient {
     this.fetchImpl = impl;
   }
 
-  async _post(action, body) {
+  async _post(action, body, { signal } = {}) {
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) abort();
+      else signal.addEventListener("abort", abort, { once: true });
+    }
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       const res = await this.fetchImpl(
@@ -490,11 +529,12 @@ class SlotClient {
       return text ? JSON.parse(text) : {};
     } finally {
       clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", abort);
     }
   }
 
-  save(filename) {
-    return this._post("save", { filename });
+  save(filename, options = {}) {
+    return this._post("save", { filename }, options);
   }
 
   restore(filename) {
@@ -554,7 +594,7 @@ class KvService {
     return this.client;
   }
 
-  async saveSession({ sessionId = "default", modelPath } = {}) {
+  async saveSession({ sessionId = "default", modelPath, signal } = {}) {
     const client = this._requireClient();
     const mkey = await statModelKey(modelPath, this.runtimeVariant);
     // Never write over the last good snapshot. llama.cpp truncates the target
@@ -565,7 +605,7 @@ class KvService {
     const t0 = Date.now();
     let res;
     try {
-      res = await client.save(filename);
+      res = await client.save(filename, { signal });
     } catch (err) {
       // A failed save can leave a truncated/partial file under the unique name.
       await fsp.unlink(path.join(this.dir, filename)).catch(() => {});
