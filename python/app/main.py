@@ -75,6 +75,7 @@ from . import (
     embedding_runtime,
     knowledge_base,
     ltx_runtime,
+    magnitude_runtime,
     media_runtime,
     ming_tts_runtime,
     mnn_runtime,
@@ -4829,6 +4830,23 @@ class VllmConfigReq(BaseModel):
     api_key: str | None = None
 
 
+class MagnitudeConfigReq(BaseModel):
+    base_url: str | None = None
+    model: str | None = None
+
+
+class MagnitudePlanReq(BaseModel):
+    total_weights_gb: float = 0
+    active_weights_gb: float = 0
+    vram_gb: float = 24
+    ram_gb: float = 64
+    ssd_free_gb: float = 500
+    kv_gb: float = 0
+    kv_vram_reserve_gb: float = 1
+    ram_reserve_gb: float = 4
+    is_moe: bool = True
+
+
 class VllmChatReq(BaseModel):
     messages: list[dict[str, Any]]
     model: str | None = None
@@ -4837,6 +4855,31 @@ class VllmChatReq(BaseModel):
     base_url: str | None = None
     api_key: str | None = None
     timeout: float = 120.0
+
+
+@app.get("/api/magnitude/status")
+def magnitude_status(base_url: str | None = None) -> dict[str, Any]:
+    """Magnitude 本地服务状态（只探测，不安装、不拉起进程）。"""
+    return magnitude_runtime.status(base_url=base_url)
+
+
+@app.post("/api/magnitude/config")
+def magnitude_config(req: MagnitudeConfigReq) -> dict[str, Any]:
+    cfg = magnitude_runtime.save_config(req.base_url, req.model)
+    probe = magnitude_runtime.list_models(timeout=6.0)
+    return {"ok": True, "config": cfg, "reachable": probe["ok"],
+            "models": probe["models"], "error": probe.get("error", "")}
+
+
+@app.get("/api/magnitude/models")
+def magnitude_models(base_url: str | None = None) -> dict[str, Any]:
+    return magnitude_runtime.list_models(base_url=base_url)
+
+
+@app.post("/api/magnitude/plan")
+def magnitude_plan(req: MagnitudePlanReq) -> dict[str, Any]:
+    """按 GPU / RAM / SSD 做容量分层；不做速度承诺。"""
+    return magnitude_runtime.plan(req.model_dump())
 
 
 @app.get("/api/vllm/status")

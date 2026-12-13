@@ -1,6 +1,6 @@
 {
-  "version": "4.19.0",
-  "updated": "2026-11-16",
+  "version": "4.19.1",
+  "updated": "2026-12-13",
   "engines": [
     {
       "id": "llama.cpp",

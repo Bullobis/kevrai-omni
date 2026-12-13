@@ -1996,6 +1996,20 @@ function registerIpc() {
     return sidecarFetch(`/api/vllm/models${qs}`);
   });
 
+  // Magnitude：GPU / RAM / SSD 专家分层，外加与 KV 分层的容量规划
+  ipcMain.handle("api:magnitude:status", async (_e, baseUrl) => {
+    const qs = isString(baseUrl, 512) ? `?base_url=${encodeURIComponent(baseUrl)}` : "";
+    return sidecarFetch(`/api/magnitude/status${qs}`);
+  });
+  ipcMain.handle("api:magnitude:config", async (_e, payload) =>
+    sidecarFetch("/api/magnitude/config", { method: "POST", body: payload || {} }));
+  ipcMain.handle("api:magnitude:models", async (_e, baseUrl) => {
+    const qs = isString(baseUrl, 512) ? `?base_url=${encodeURIComponent(baseUrl)}` : "";
+    return sidecarFetch(`/api/magnitude/models${qs}`);
+  });
+  ipcMain.handle("api:magnitude:plan", async (_e, payload) =>
+    sidecarFetch("/api/magnitude/plan", { method: "POST", body: payload || {} }));
+
   // 3D 生成
   ipcMain.handle("api:3d:capabilities", async () =>
     sidecarFetch("/api/3d/capabilities"));

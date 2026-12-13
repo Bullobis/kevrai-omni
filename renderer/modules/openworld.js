@@ -62,581 +62,7 @@ function blobUrl(bytes, type) {
   return URL.createObjectURL(new Blob([bytes], { type: type || "application/octet-stream" }));
 }
 
-// ---------------------------------------------------------------------------
-// WebGL helpers
-// ---------------------------------------------------------------------------
-
-function createGL(canvas) {
-  const gl = canvas.getContext("webgl", { antialias: true, alpha: false })
-    || canvas.getContext("experimental-webgl");
-  if (!gl) return null;
-  return gl;
-}
-
-function compile(gl, type, src) {
-  const sh = gl.createShader(type);
-  gl.shaderSource(sh, src);
-  gl.compileShader(sh);
-  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(sh);
-    gl.deleteShader(sh);
-    throw new Error(log || "shader compile failed");
-  }
-  return sh;
-}
-
-function program(gl, vs, fs) {
-  const p = gl.createProgram();
-  gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, vs));
-  gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, fs));
-  gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-    throw new Error(gl.getProgramInfoLog(p) || "program link failed");
-  }
-  return p;
-}
-
-function perspective(fovy, aspect, near, far) {
-  const f = 1 / Math.tan(fovy / 2);
-  const nf = 1 / (near - far);
-  return new Float32Array([
-    f / aspect, 0, 0, 0,
-    0, f, 0, 0,
-    0, 0, (far + near) * nf, -1,
-    0, 0, 2 * far * near * nf, 0,
-  ]);
-}
-
-function lookAt(eye, target, up = [0, 1, 0]) {
-  const zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
-  let zl = Math.hypot(zx, zy, zz) || 1;
-  const z = [zx / zl, zy / zl, zz / zl];
-  let x = [up[1] * z[2] - up[2] * z[1], up[2] * z[0] - up[0] * z[2], up[0] * z[1] - up[1] * z[0]];
-  const xl = Math.hypot(x[0], x[1], x[2]) || 1;
-  x = [x[0] / xl, x[1] / xl, x[2] / xl];
-  const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
-  const m = new Float32Array(16);
-  m[0] = x[0]; m[1] = y[0]; m[2] = z[0];
-  m[4] = x[1]; m[5] = y[1]; m[6] = z[1];
-  m[8] = x[2]; m[9] = y[2]; m[10] = z[2];
-  m[12] = -(x[0] * eye[0] + x[1] * eye[1] + x[2] * eye[2]);
-  m[13] = -(y[0] * eye[0] + y[1] * eye[1] + y[2] * eye[2]);
-  m[14] = -(z[0] * eye[0] + z[1] * eye[1] + z[2] * eye[2]);
-  m[15] = 1;
-  return m;
-}
-
-function identity() {
-  const m = new Float32Array(16);
-  m[0] = m[5] = m[10] = m[15] = 1;
-  return m;
-}
-
-function mul(a, b) {
-  const o = new Float32Array(16);
-  for (let c = 0; c < 4; c++) {
-    for (let r = 0; r < 4; r++) {
-      o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1]
-        + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
-    }
-  }
-  return o;
-}
-
-function translate(x, y, z) {
-  const m = new Float32Array(16);
-  m[0] = m[5] = m[10] = m[15] = 1;
-  m[12] = x; m[13] = y; m[14] = z;
-  return m;
-}
-
-function rotX(a) {
-  const c = Math.cos(a), s = Math.sin(a);
-  const m = new Float32Array(16);
-  m[0] = m[15] = 1; m[5] = c; m[6] = s; m[9] = -s; m[10] = c;
-  return m;
-}
-
-function rotY(a) {
-  const c = Math.cos(a), s = Math.sin(a);
-  const m = new Float32Array(16);
-  m[0] = c; m[2] = -s; m[5] = m[10] = 1; m[8] = s; m[15] = 1;
-  return m;
-}
-
 export { parseBinaryPly };
-
-class PointCloudViewer {
-  constructor(canvas) {
-    this.canvas = canvas;
-    this.gl = createGL(canvas);
-    this.yaw = 0; this.pitch = 0; this.dist = 3.2;
-    this.auto = false; this.drag = null;
-    this.points = 0;
-    this.ready = false;
-    this.play = false;
-    this.player = { x: 0, z: 0, yaw: 0 };
-    this.keys = {};
-    this.keysBound = false;
-    this.avatar = null;
-    this.groundY = -1.15;
-    this._lastTs = 0;
-    this._keyDown = (e) => this.onKey(e, true);
-    this._keyUp = (e) => this.onKey(e, false);
-    if (!this.gl) return;
-    const gl = this.gl;
-    this.prog = program(gl, `
-      attribute vec3 aPos; attribute vec3 aColor;
-      uniform mat4 uMatrix; uniform mat4 uModel; uniform float uSize;
-      uniform vec3 uTint; uniform float uTintMix;
-      varying vec3 vColor;
-      void main() {
-        gl_Position = uMatrix * uModel * vec4(aPos, 1.0);
-        gl_PointSize = clamp(uSize / max(0.6, gl_Position.w), 1.0, 5.0);
-        vColor = aColor;
-      }`, `
-      precision mediump float;
-      varying vec3 vColor;
-      uniform vec3 uTint; uniform float uTintMix;
-      void main() {
-        vec2 d = gl_PointCoord - vec2(0.5);
-        if (dot(d, d) > 0.25) discard;
-        gl_FragColor = vec4(mix(vColor, uTint, uTintMix), 0.94);
-      }`);
-    this.aPos = gl.getAttribLocation(this.prog, "aPos");
-    this.aColor = gl.getAttribLocation(this.prog, "aColor");
-    this.uMatrix = gl.getUniformLocation(this.prog, "uMatrix");
-    this.uModel = gl.getUniformLocation(this.prog, "uModel");
-    this.uSize = gl.getUniformLocation(this.prog, "uSize");
-    this.uTint = gl.getUniformLocation(this.prog, "uTint");
-    this.uTintMix = gl.getUniformLocation(this.prog, "uTintMix");
-    this.bufPos = gl.createBuffer();
-    this.bufColor = gl.createBuffer();
-    this.avatarPosBuf = gl.createBuffer();
-    this.avatarColBuf = gl.createBuffer();
-    this.gridPosBuf = gl.createBuffer();
-    this.gridColBuf = gl.createBuffer();
-    this.gridCount = 0;
-    this.setGrid(-1.15, 2.6);
-    this.wireInteraction();
-    this.resize();
-  }
-
-  wireInteraction() {
-    const c = this.canvas;
-    c.tabIndex = 0;
-    c.addEventListener("pointerdown", (e) => {
-      c.focus();
-      this.drag = { x: e.clientX, y: e.clientY, yaw: this.yaw, pitch: this.pitch };
-      c.setPointerCapture(e.pointerId);
-    });
-    c.addEventListener("pointermove", (e) => {
-      if (!this.drag) return;
-      this.yaw = this.drag.yaw + (e.clientX - this.drag.x) * 0.006;
-      this.pitch = Math.max(this.play ? -0.15 : -1.1, Math.min(this.play ? 0.95 : 1.1,
-        this.drag.pitch + (e.clientY - this.drag.y) * 0.006));
-      this.render();
-    });
-    c.addEventListener("pointerup", () => { this.drag = null; });
-    c.addEventListener("pointercancel", () => { this.drag = null; });
-    c.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      const min = this.play ? 1.8 : 1.5;
-      const max = this.play ? 6.5 : 6.5;
-      this.dist = Math.max(min, Math.min(max, this.dist + Math.sign(e.deltaY) * 0.28));
-      this.render();
-    }, { passive: false });
-    c.addEventListener("dblclick", () => this.reset());
-    window.addEventListener("resize", () => { this.resize(); this.render(); });
-  }
-
-  onKey(e, down) {
-    if (!this.play) return;
-    const tag = (e.target && e.target.tagName) || "";
-    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
-    const k = String(e.key || "").toLowerCase();
-    const map = { w: "w", a: "a", s: "s", d: "d", arrowup: "w", arrowleft: "a",
-      arrowdown: "s", arrowright: "d" };
-    if (k === "shift") { this.keys.shift = down; return; }
-    const slot = map[k];
-    if (!slot) return;
-    e.preventDefault();
-    this.keys[slot] = down;
-    if (down) this.render();
-  }
-
-  enterPlay() {
-    if (!this.gl) return false;
-    this.play = true;
-    this.auto = false;
-    this.drag = null;
-    this.player = { x: 0, z: 0, yaw: 0 };
-    this.yaw = 0;
-    this.pitch = 0.16;
-    this.dist = 2.45;
-    this.keys = {};
-    if (!this.keysBound) {
-      window.addEventListener("keydown", this._keyDown);
-      window.addEventListener("keyup", this._keyUp);
-      this.keysBound = true;
-    }
-    this._lastTs = 0;
-    requestAnimationFrame((ts) => this.tick(ts));
-    this.render();
-    return true;
-  }
-
-  exitPlay() {
-    this.play = false;
-    this.keys = {};
-    this.yaw = 0; this.pitch = 0; this.dist = 3.2;
-    if (this.keysBound) {
-      window.removeEventListener("keydown", this._keyDown);
-      window.removeEventListener("keyup", this._keyUp);
-      this.keysBound = false;
-    }
-    this.render();
-  }
-
-  tick(ts) {
-    if (!this.play) return;
-    const dt = this._lastTs ? Math.min(0.08, (ts - this._lastTs) / 1000) : 0;
-    this._lastTs = ts;
-    if (dt > 0) {
-      this.player.yaw = this.yaw;
-      const next = stepPlayer(this.player, this.keys,
-        dt, Math.max(1.3, this.boundsSpan ? this.boundsSpan * 0.47 : 1.25));
-      if (next.moving) {
-        this.player = { x: next.x, z: next.z, yaw: this.player.yaw };
-        this.render();
-      }
-    }
-    requestAnimationFrame((t) => this.tick(t));
-  }
-
-  setGrid(y, span) {
-    if (!this.gl) return;
-    const n = 21;
-    const half = Math.max(1.2, span * 0.62);
-    const pos = [];
-    const col = [];
-    const c = [0.12, 0.31, 0.40];
-    const step = (half * 2) / (n - 1);
-    for (let i = 0; i < n; i++) {
-      const v = -half + i * step;
-      for (let j = 0; j < 40; j++) {
-        const t = -half + (j / 39) * half * 2;
-        pos.push(t, y, v); col.push(c[0], c[1], c[2]);
-        pos.push(v, y, t); col.push(c[0], c[1], c[2]);
-      }
-    }
-    const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.gridPosBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.gridColBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(col), gl.STATIC_DRAW);
-    this.gridCount = pos.length / 3;
-  }
-
-  setAvatar(points) {
-    if (!this.gl) return false;
-    this.avatar = points;
-    if (!points || !points.count) return false;
-    const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.avatarPosBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, points.positions, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.avatarColBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, points.colors, gl.STATIC_DRAW);
-    if (!this.play) { this.pitch = 0.18; this.dist = 3.4; }
-    this.render();
-    return true;
-  }
-
-  reset() {
-    if (this.play) {
-      this.player = { x: 0, z: 0, yaw: 0 };
-      this.yaw = 0; this.pitch = 0.16; this.dist = 2.45;
-    } else {
-      this.yaw = 0; this.pitch = 0; this.dist = 3.2;
-    }
-    this.render();
-  }
-
-  setAuto(on) { this.auto = Boolean(on); if (this.auto) this.spin(); }
-
-  spin() {
-    if (!this.auto) return;
-    if (!this._spinAt || performance.now() - this._spinAt > 32) {
-      this._spinAt = performance.now();
-      this.yaw += 0.004;
-      this.render();
-    }
-    requestAnimationFrame(() => this.spin());
-  }
-
-  resize() {
-    const rect = this.canvas.getBoundingClientRect();
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = Math.max(320, Math.round(rect.width * dpr));
-    const h = Math.max(220, Math.round((rect.height || rect.width * 0.62) * dpr));
-    if (this.canvas.width !== w || this.canvas.height !== h) {
-      this.canvas.width = w; this.canvas.height = h;
-    }
-  }
-
-  async load(sourceUrl, depthUrl) {
-    if (!this.gl) throw new Error(t("openworld.noWebgl") || "WebGL 不可用");
-    const [src, dep] = await Promise.all([loadImage(sourceUrl), loadImage(depthUrl)]);
-    const n = 322;
-    const sc = document.createElement("canvas");
-    sc.width = n; sc.height = n;
-    const sctx = sc.getContext("2d", { willReadFrequently: true });
-    sctx.drawImage(src, 0, 0, n, n);
-    const rgb = sctx.getImageData(0, 0, n, n).data;
-
-    const dc = document.createElement("canvas");
-    dc.width = n; dc.height = n;
-    const dctx = dc.getContext("2d", { willReadFrequently: true });
-    dctx.drawImage(dep, 0, 0, n, n);
-    const depData = dctx.getImageData(0, 0, n, n).data;
-
-    const total = n * n;
-    const pos = new Float32Array(total * 3);
-    const col = new Float32Array(total * 3);
-    let k = 0;
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        const i = (y * n + x) * 4;
-        const d = depData[i] / 255;
-        // 低置信/纯白天空尽量保留，但把极端亮部稍微压暗，避免点云糊成一片。
-        const sx = (x / (n - 1) - 0.5) * 1.9;
-        const sy = (0.5 - y / (n - 1)) * 1.9;
-        const sz = 1.35 - d * 1.15;
-        pos[k * 3] = sx; pos[k * 3 + 1] = sy; pos[k * 3 + 2] = sz;
-        const shade = 0.58 + 0.42 * (1 - d);
-        col[k * 3] = (rgb[i] / 255) * shade;
-        col[k * 3 + 1] = (rgb[i + 1] / 255) * shade;
-        col[k * 3 + 2] = (rgb[i + 2] / 255) * shade;
-        k += 1;
-      }
-    }
-    return this.loadPoints(pos, col);
-  }
-
-  loadPoints(pos, col) {
-    if (!this.gl) throw new Error(t("openworld.noWebgl") || "WebGL 不可用");
-    const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufPos);
-    gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufColor);
-    gl.bufferData(gl.ARRAY_BUFFER, col, gl.STATIC_DRAW);
-    this.points = Math.floor(pos.length / 3);
-    let minX = Infinity, minY = Infinity, minZ = Infinity;
-    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-    for (let i = 0; i < pos.length; i += 3) {
-      if (pos[i] < minX) minX = pos[i]; if (pos[i] > maxX) maxX = pos[i];
-      if (pos[i + 1] < minY) minY = pos[i + 1]; if (pos[i + 1] > maxY) maxY = pos[i + 1];
-      if (pos[i + 2] < minZ) minZ = pos[i + 2]; if (pos[i + 2] > maxZ) maxZ = pos[i + 2];
-    }
-    this.boundsSpan = Math.max(maxX - minX, maxY - minY, maxZ - minZ) || 2.6;
-    this.groundY = minY + (maxY - minY) * 0.02;
-    this.setGrid(this.groundY, this.boundsSpan);
-    this.ready = true;
-    this.resize();
-    this.render();
-    return { points: this.points };
-  }
-
-  loadPly(bytes) {
-    const cloud = parseBinaryPly(bytes);
-    if (!this.gl) {
-      return { points: cloud.positions.length / 3, bbox: cloud.bbox, rendered: false };
-    }
-    const stats = this.loadPoints(cloud.positions, cloud.colors);
-    return { ...stats, bbox: cloud.bbox, rendered: true };
-  }
-
-  render() {
-    if (!this.gl || (!this.ready && !this.avatar)) return;
-    const gl = this.gl;
-    const w = this.canvas.width, h = this.canvas.height;
-    gl.viewport(0, 0, w, h);
-    gl.clearColor(0.025, 0.033, 0.055, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);
-    gl.useProgram(this.prog);
-    const proj = perspective(1.0, w / h, 0.1, 30);
-    let view;
-    if (this.play) {
-      const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-      const eye = [
-        this.player.x + Math.sin(this.yaw) * cp * this.dist,
-        this.groundY + 0.95 + sp * this.dist,
-        this.player.z + Math.cos(this.yaw) * cp * this.dist,
-      ];
-      view = lookAt(eye, [this.player.x, this.groundY + 0.9, this.player.z]);
-    } else {
-      view = mul(translate(0, 0, -this.dist), mul(rotX(this.pitch), rotY(this.yaw)));
-    }
-    gl.uniformMatrix4fv(this.uMatrix, false, mul(proj, view));
-    gl.uniformMatrix4fv(this.uModel, false, identity());
-    gl.uniform1f(this.uSize, 2.0 * Math.min(2, window.devicePixelRatio || 1));
-    gl.uniform3f(this.uTint, 0.02, 0.02, 0.03);
-    gl.uniform1f(this.uTintMix, 0);
-    if (this.gridCount) {
-      gl.uniform1f(this.uSize, 1.3 * Math.min(2, window.devicePixelRatio || 1));
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.gridPosBuf);
-      gl.enableVertexAttribArray(this.aPos);
-      gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, 0, 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.gridColBuf);
-      gl.enableVertexAttribArray(this.aColor);
-      gl.vertexAttribPointer(this.aColor, 3, gl.FLOAT, false, 0, 0);
-      gl.drawArrays(gl.POINTS, 0, this.gridCount);
-      gl.uniform1f(this.uSize, 2.0 * Math.min(2, window.devicePixelRatio || 1));
-    }
-    if (this.ready) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.bufPos);
-      gl.enableVertexAttribArray(this.aPos);
-      gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, 0, 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.bufColor);
-      gl.enableVertexAttribArray(this.aColor);
-      gl.vertexAttribPointer(this.aColor, 3, gl.FLOAT, false, 0, 0);
-      gl.drawArrays(gl.POINTS, 0, this.points);
-    }
-    if (this.avatar && this.avatar.count) {
-      const px = this.play ? this.player.x : 0;
-      const pz = this.play ? this.player.z : 0;
-      const model = this.play
-        ? mul(translate(px, this.groundY, pz), rotY(this.yaw + Math.PI))
-        : translate(px, this.groundY, pz);
-      // The avatar is a UI-level guide: keep it readable even when the raw
-      // reconstruction shell is between the camera and the figure.
-      gl.disable(gl.DEPTH_TEST);
-      gl.uniformMatrix4fv(this.uModel, false, model);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.avatarPosBuf);
-      gl.enableVertexAttribArray(this.aPos);
-      gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, 0, 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.avatarColBuf);
-      gl.enableVertexAttribArray(this.aColor);
-      gl.vertexAttribPointer(this.aColor, 3, gl.FLOAT, false, 0, 0);
-      // dark halo pass: keeps the guide readable against bright point clouds
-      gl.uniform1f(this.uSize, 9.0 * Math.min(2, window.devicePixelRatio || 1));
-      gl.uniform1f(this.uTintMix, 1);
-      gl.drawArrays(gl.POINTS, 0, this.avatar.count);
-      gl.uniform1f(this.uSize, 4.6 * Math.min(2, window.devicePixelRatio || 1));
-      gl.uniform1f(this.uTintMix, 0);
-      gl.drawArrays(gl.POINTS, 0, this.avatar.count);
-      gl.enable(gl.DEPTH_TEST);
-    }
-  }
-}
-
-class PanoViewer {
-  constructor(canvas) {
-    this.canvas = canvas;
-    this.gl = createGL(canvas);
-    this.yaw = 0; this.pitch = 0; this.fov = 1.22; this.drag = null;
-    if (!this.gl) return;
-    const gl = this.gl;
-    this.prog = program(gl, `
-      attribute vec2 aPos; varying vec2 vUv;
-      void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`,
-    `
-      precision mediump float;
-      varying vec2 vUv;
-      uniform sampler2D uTex;
-      uniform float uYaw, uPitch, uFov, uAspect;
-      const float PI = 3.141592653589793;
-      mat3 rotY(float a){ float c=cos(a), s=sin(a); return mat3(c,0.,-s, 0.,1.,0., s,0.,c); }
-      mat3 rotX(float a){ float c=cos(a), s=sin(a); return mat3(1.,0.,0., 0.,c,s, 0.,-s,c); }
-      void main() {
-        vec2 p = vUv * 2.0 - 1.0;
-        vec3 dir = normalize(vec3(p.x * uAspect * tan(uFov*0.5), p.y * tan(uFov*0.5), -1.0));
-        dir = rotY(uYaw) * rotX(uPitch) * dir;
-        float lon = atan(dir.x, -dir.z) / (2.0*PI) + 0.5;
-        float lat = asin(clamp(dir.y, -1.0, 1.0)) / PI + 0.5;
-        vec3 col = texture2D(uTex, vec2(fract(lon), clamp(1.0-lat, 0.001, 0.999))).rgb;
-        gl_FragColor = vec4(col, 1.0);
-      }`);
-    this.aPos = gl.getAttribLocation(this.prog, "aPos");
-    this.uTex = gl.getUniformLocation(this.prog, "uTex");
-    this.uYaw = gl.getUniformLocation(this.prog, "uYaw");
-    this.uPitch = gl.getUniformLocation(this.prog, "uPitch");
-    this.uFov = gl.getUniformLocation(this.prog, "uFov");
-    this.uAspect = gl.getUniformLocation(this.prog, "uAspect");
-    this.buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
-    this.tex = gl.createTexture();
-    this.wireInteraction();
-    this.resize();
-  }
-
-  wireInteraction() {
-    const c = this.canvas;
-    c.addEventListener("pointerdown", (e) => {
-      this.drag = { x: e.clientX, y: e.clientY, yaw: this.yaw, pitch: this.pitch };
-      c.setPointerCapture(e.pointerId);
-    });
-    c.addEventListener("pointermove", (e) => {
-      if (!this.drag) return;
-      this.yaw = this.drag.yaw - (e.clientX - this.drag.x) * 0.005;
-      this.pitch = Math.max(-1.35, Math.min(1.35,
-        this.drag.pitch - (e.clientY - this.drag.y) * 0.005));
-      this.render();
-    });
-    c.addEventListener("pointerup", () => { this.drag = null; });
-    c.addEventListener("pointercancel", () => { this.drag = null; });
-    c.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      this.fov = Math.max(0.55, Math.min(1.85, this.fov + Math.sign(e.deltaY) * 0.08));
-      this.render();
-    }, { passive: false });
-    c.addEventListener("dblclick", () => { this.yaw = 0; this.pitch = 0; this.fov = 1.22; this.render(); });
-    window.addEventListener("resize", () => { this.resize(); this.render(); });
-  }
-
-  resize() {
-    const rect = this.canvas.getBoundingClientRect();
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.canvas.width = Math.max(320, Math.round(rect.width * dpr));
-    this.canvas.height = Math.max(240, Math.round((rect.height || rect.width * 0.58) * dpr));
-  }
-
-  async load(url) {
-    if (!this.gl) throw new Error(t("openworld.noWebgl") || "WebGL 不可用");
-    const img = await loadImage(url);
-    const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-    this.resize();
-    this.render();
-  }
-
-  render() {
-    if (!this.gl) return;
-    const gl = this.gl;
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearColor(0.02, 0.025, 0.04, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.useProgram(this.prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-    gl.enableVertexAttribArray(this.aPos);
-    gl.vertexAttribPointer(this.aPos, 2, gl.FLOAT, false, 0, 0);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.uniform1i(this.uTex, 0);
-    gl.uniform1f(this.uYaw, this.yaw);
-    gl.uniform1f(this.uPitch, this.pitch);
-    gl.uniform1f(this.uFov, this.fov);
-    gl.uniform1f(this.uAspect, this.canvas.width / this.canvas.height);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  }
-}
 
 // ---------------------------------------------------------------------------
 // World Lab
@@ -651,23 +77,24 @@ export async function initOpenWorld() {
   if (worldInited) return;
   worldInited = true;
   wireSubtabs("#pane-openworld", "ow-tab", "ow-view");
-  const canvas = $("#ow-world-canvas");
-  if (canvas) {
-    worldViewer = new PointCloudViewer(canvas);
-    try {
-      if (localStorage.getItem("kevrai:openworld-debug") === "1") {
-        window.__owViewer = worldViewer;
-      }
-    } catch (_) { /* private mode */ }
-  }
+  await ensureWorldStage();
+  moveWorldCanvas("world");
+  setSourceState("world");
+  if (worldViewer?.webgl) $("#ow-world-empty").hidden = true;
   $("#ow-world-reset")?.addEventListener("click", () => worldViewer?.reset());
   $("#ow-world-spin")?.addEventListener("click", (e) => {
     const on = e.currentTarget.classList.toggle("active");
-    worldViewer?.setAuto(on);
+    worldViewer?.setAutoRotate(on);
   });
   $("#ow-avatar-apply")?.addEventListener("click", applyAvatarFromText);
   $("#ow-enter-play")?.addEventListener("click", enterPlay);
   $("#ow-exit-play")?.addEventListener("click", exitPlay);
+  $$("#pane-openworld [data-ow-src]").forEach((btn) => {
+    btn.addEventListener("click", () => switchWorldSource(btn.dataset.owSrc));
+  });
+  window.addEventListener("ow-tab-change", (ev) => {
+    if (ev.detail?.root === "#pane-openworld") onWorldTab(ev.detail.target);
+  });
   wireRigTab();
   $("#ow-pick-image")?.addEventListener("click", async () => {
     try {
@@ -691,8 +118,73 @@ export async function initOpenWorld() {
   $("#ow-run-depth")?.addEventListener("click", buildWorld);
   $("#ow-download-depth")?.addEventListener("click", downloadDepthModel);
   $("#ow-download-ply")?.addEventListener("click", downloadPly);
-  initStreet();
+  await initStreet();
   await refreshStatus();
+}
+
+function moveWorldCanvas(hostName) {
+  const canvas = $("#ow-stage-canvas");
+  const host = $(`#ow-host-${hostName}`);
+  if (!canvas || !host) return;
+  if (canvas.parentElement !== host) host.appendChild(canvas);
+  worldViewer?.resize();
+  worldViewer?.render();
+}
+
+const SOURCE_LABEL = {
+  world: "openworld.srcWorld",
+  cloud: "openworld.srcCloud",
+  scene: "openworld.srcScene",
+  pano: "openworld.srcPano",
+};
+
+function setSourceState(mode) {
+  const el = $("#ow-src-state");
+  if (el) el.textContent = SOURCE_LABEL[mode] ? t(SOURCE_LABEL[mode]) : mode;
+  $$("#pane-openworld [data-ow-src]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.owSrc === mode);
+  });
+}
+
+function onWorldTab(target) {
+  moveWorldCanvas(target);
+  if (!worldViewer) return;
+  if (target === "street") {
+    worldViewer.setPresentation("pano");
+    setSourceState("pano");
+  } else if (target === "rig") {
+    worldViewer.setPresentation(worldViewer.sceneGroup ? "scene" : "world");
+    setSourceState(worldViewer.sceneGroup ? "scene" : "world");
+  } else {
+    worldViewer.setPresentation(worldViewer.cloud ? "cloud" : "world");
+    setSourceState(worldViewer.cloud ? "cloud" : "world");
+  }
+  worldViewer.resize();
+}
+
+async function switchWorldSource(mode) {
+  const stage = await ensureWorldStage();
+  if (!stage) return;
+  if (mode === "cloud") {
+    if (!stage.cloud) { toast(t("openworld.needPhotos"), { kind: "warn" }); return; }
+    const subtab = $(`#pane-openworld [data-ow-tab="world"]`);
+    subtab?.click();
+    stage.setPresentation("cloud");
+  } else if (mode === "scene") {
+    const subtab = $(`#pane-openworld [data-ow-tab="rig"]`);
+    subtab?.click();
+    if (!stage.sceneGroup) await loadRigScene("sample");
+    else stage.setPresentation("scene");
+  } else if (mode === "pano") {
+    const subtab = $(`#pane-openworld [data-ow-tab="street"]`);
+    subtab?.click();
+    stage.setPresentation("pano");
+  } else {
+    const subtab = $(`#pane-openworld [data-ow-tab="rig"]`);
+    subtab?.click();
+    stage.setPresentation("world");
+  }
+  setSourceState(mode);
 }
 
 async function refreshStatus() {
@@ -723,6 +215,11 @@ function wireSubtabs(rootSel, dataKey, viewKey) {
       });
       if (rootSel === "#pane-openworld" && target !== "world") exitPlay();
       if (rootSel === "#pane-openworld" && target !== "rig") exitRigPlay();
+      if (rootSel === "#pane-openworld") {
+        window.dispatchEvent(new CustomEvent("ow-tab-change", {
+          detail: { root: rootSel, target },
+        }));
+      }
       if (rootSel === "#pane-openworld" && target === "rig") {
         ensureRigStage().then(() => {
           rigStage?.resize();
@@ -747,17 +244,25 @@ function toArrayBuffer(bytes) {
 }
 
 async function ensureRigStage() {
+  return ensureWorldStage();
+}
+
+// 整页唯一的 3D 世界运行时：程序化地形、外部 Mesh、点云和街景全景
+// 都挂在同一个 WorldStage / WebGLRenderer / canvas 上，子页只切换可见性。
+async function ensureWorldStage() {
   if (rigStage) return rigStage;
-  const canvas = $("#ow-rig-canvas");
+  const canvas = $("#ow-stage-canvas");
   if (!canvas) return null;
   rigMod = rigMod || await import("./openworld-world3d.js");
   rigStage = new rigMod.WorldStage(canvas);
+  worldViewer = rigStage;
   if (!rigStage.webgl) {
     toast(t("openworld.noWebgl") || "当前环境不支持 WebGL", { kind: "err" });
   }
   try {
     if (localStorage.getItem("kevrai:openworld-debug") === "1") {
       window.__rigStage = rigStage;
+      window.__owViewer = rigStage;
     }
   } catch (_) { /* private mode */ }
   updateWorldInfo();
@@ -840,7 +345,7 @@ function enterRigPlay() {
     return;
   }
   setRigPlayUI(true);
-  $("#ow-rig-canvas")?.focus();
+  $("#ow-stage-canvas")?.focus();
   toast(t("openworld.rigStarted") || "开始游玩：WASD 移动", { kind: "ok" });
 }
 
@@ -1038,17 +543,17 @@ function applyAvatarFromText() {
     }) || `${characterSummary(spec)} · ${points.count} 点`;
   }
   if (!worldViewer) return;
-  if (!worldViewer.gl) {
+  if (!worldViewer.webgl) {
     if (state) state.textContent = t("openworld.avatarNoWebgl") || "角色已生成，但当前环境没有 WebGL，无法显示。";
     return;
   }
-  worldViewer.setAvatar(points);
+  worldViewer.setPointAvatar(points.positions, points.colors);
   $("#ow-world-empty").hidden = true;
 }
 
 function enterPlay() {
   if (!worldViewer) return;
-  if (!worldViewer.gl) {
+  if (!worldViewer.webgl) {
     toast(t("openworld.noWebgl") || "当前环境不支持 WebGL", { kind: "err" });
     return;
   }
@@ -1056,7 +561,7 @@ function enterPlay() {
   if (!ok) return;
   setPlayUI(true);
   $("#ow-world-empty").hidden = true;
-  $("#ow-world-canvas")?.focus();
+  $("#ow-stage-canvas")?.focus();
   toast(t("openworld.playStarted") || "已进入世界：WASD 移动", { kind: "ok" });
 }
 
@@ -1113,6 +618,41 @@ async function downloadDepthModel() {
   } finally { setBusy(btn, false); }
 }
 
+/** 单图 2.5D：把照片 + 深度图展开成 Three.js 点云数组，交给统一世界舞台。 */
+async function depthImagesToPoints(sourceUrl, depthUrl) {
+  const [src, dep] = await Promise.all([loadImage(sourceUrl), loadImage(depthUrl)]);
+  const n = 322;
+  const sc = document.createElement("canvas");
+  sc.width = n; sc.height = n;
+  const sctx = sc.getContext("2d", { willReadFrequently: true });
+  sctx.drawImage(src, 0, 0, n, n);
+  const rgb = sctx.getImageData(0, 0, n, n).data;
+  const dc = document.createElement("canvas");
+  dc.width = n; dc.height = n;
+  const dctx = dc.getContext("2d", { willReadFrequently: true });
+  dctx.drawImage(dep, 0, 0, n, n);
+  const depData = dctx.getImageData(0, 0, n, n).data;
+  const total = n * n;
+  const positions = new Float32Array(total * 3);
+  const colors = new Float32Array(total * 3);
+  let k = 0;
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = (y * n + x) * 4;
+      const d = depData[i] / 255;
+      positions[k * 3] = (x / (n - 1) - 0.5) * 1.9;
+      positions[k * 3 + 1] = (0.5 - y / (n - 1)) * 1.9;
+      positions[k * 3 + 2] = 1.35 - d * 1.15;
+      const shade = 0.58 + 0.42 * (1 - d);
+      colors[k * 3] = (rgb[i] / 255) * shade;
+      colors[k * 3 + 1] = (rgb[i + 1] / 255) * shade;
+      colors[k * 3 + 2] = (rgb[i + 2] / 255) * shade;
+      k += 1;
+    }
+  }
+  return { positions, colors };
+}
+
 async function buildWorld() {
   const btn = $("#ow-run-depth");
   if (!selectedImages.length) {
@@ -1130,7 +670,7 @@ async function buildWorld() {
       });
       lastSceneId = r.id || "";
       const bytes = await api.openworldSceneFile(r.id);
-      const stats = await worldViewer.loadPly(bytes);
+      const stats = await worldViewer.loadCloud(bytes);
       const img = $("#ow-source-preview");
       if (r.source_data_url) { img.src = r.source_data_url; img.hidden = false; }
       $("#ow-depth-preview").hidden = true;
@@ -1140,15 +680,14 @@ async function buildWorld() {
       });
       const note = $("#ow-scene-note");
       note.hidden = false;
-      note.textContent = stats.rendered === false
-        ? t("openworld.plyOnly")
-        : r.warning
-          ? t("openworld.fusionWarning", { msg: r.warning })
-          : t("openworld.plyReady", {
-            views: r.view_count, points: r.points.toLocaleString(),
-            mb: Math.max(0.1, (r.size_bytes || 0) / 1048576).toFixed(1),
-          });
+      note.textContent = r.warning
+        ? t("openworld.fusionWarning", { msg: r.warning })
+        : t("openworld.plyReady", {
+          views: r.view_count, points: r.points.toLocaleString(),
+          mb: Math.max(0.1, (r.size_bytes || 0) / 1048576).toFixed(1),
+        });
       $("#ow-download-ply").hidden = !lastSceneId;
+      setSourceState("cloud");
     } else {
       const r = await api.openworldDepth({ image_path: selectedImages[0], max_side: 1024 });
       const img = $("#ow-source-preview");
@@ -1161,10 +700,12 @@ async function buildWorld() {
       dp.hidden = false;
       $("#ow-world-empty").hidden = true;
       $("#ow-download-ply").hidden = true;
-      const stats = await worldViewer.load(r.source_data_url, r.depth_data_url);
+      const { positions, colors } = await depthImagesToPoints(r.source_data_url, r.depth_data_url);
+      const stats = worldViewer.loadPoints(positions, colors);
       $("#ow-world-meta").textContent = t("openworld.worldMeta", {
         points: stats.points.toLocaleString(), ms: r.elapsed_ms,
       });
+      setSourceState("cloud");
       toast(t("openworld.buildDone"), { kind: "ok" });
     }
   } catch (e) {
@@ -1198,12 +739,11 @@ let streetCurrent = -1;
 let streetItems = [];
 let streetObjectUrls = [];
 
-export function initStreet() {
+export async function initStreet() {
   if (streetInited) return;
   streetInited = true;
   wireSubtabs("#pane-openworld", "ow-tab", "ow-view");
-  const canvas = $("#ow-street-canvas");
-  if (canvas) streetViewer = new PanoViewer(canvas);
+  streetViewer = await ensureWorldStage();
   $("#ow-street-search")?.addEventListener("click", searchStreet);
   $("#ow-street-locate")?.addEventListener("click", locateMe);
   $("#ow-street-download")?.addEventListener("click", downloadStreet);
@@ -1312,10 +852,10 @@ async function openStreet(index) {
     const res = await api.openworldStreetImage(item.image_url);
     const u = blobUrl(res.bytes, res.contentType || "image/jpeg");
     streetObjectUrls.push(u);
-    if (item.is_360 && streetViewer) {
-      await streetViewer.load(u);
-    } else {
-      drawFlatStreet(u);
+    if (streetViewer) {
+      if (item.is_360) await streetViewer.loadPanorama(u);
+      else await streetViewer.loadFlatImage(u);
+      setSourceState("pano");
     }
   } catch (e) {
     toast(errText(e), { kind: "err" });
@@ -1341,21 +881,6 @@ async function downloadStreet() {
   } catch (e) {
     toast(errText(e), { kind: "err" });
   } finally { setBusy(btn, false); }
-}
-
-async function drawFlatStreet(url) {
-  const canvas = $("#ow-street-canvas");
-  const img = await loadImage(url);
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const rect = canvas.getBoundingClientRect();
-  canvas.width = Math.max(320, Math.round(rect.width * dpr));
-  canvas.height = Math.max(240, Math.round((rect.height || rect.width * 0.58) * dpr));
-  const ctx = canvas.getContext("2d");
-  const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
-  const w = img.width * scale, h = img.height * scale;
-  ctx.fillStyle = "#090b10";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
 }
 
 // ---------------------------------------------------------------------------

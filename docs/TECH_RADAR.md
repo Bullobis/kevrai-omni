@@ -1,0 +1,114 @@
+# 技术雷达 · 2026-12-13
+
+本页记录 2026-12-13 维护时做的一轮外部核实。每条给出结论、证据、接入点与回滚方式。
+只写能追溯到来源的内容；厂商宣传与第三方转述冲突时，以官方仓库 / 官方文档 / 许可证文件为准。
+
+## 结论速览
+
+| 技术 | 结论 | 许可证 | 对 Kevrai 的意义 |
+| --- | --- | --- | --- |
+| Magnitude 0.3.x | adopt / external | Apache-2.0 | GPU/RAM/SSD 专家分层，接超大稀疏 MoE |
+| SparkJS 2.4 | trial | MIT | 真实照片 3DGS 世界的候选渲染器，但要 Three.js r180+ |
+| Panoramax Web Viewer | hold / 参考 | MIT | 街景数据模型与交互参考，不整体引入 |
+| MCP 2026-07-28 规范 | trial | 规范公开 | Agent 运行时需要双协议，不能写死旧 session |
+| A2A v1.0.1 | trial | Apache-2.0 | 多智能体互操作，和 MCP 是两层，不混用 |
+| HY-World 2.0 / WorldMirror 2.0 | hold | 腾讯社区许可 | 只能做外部适配器，不预装权重 |
+| Electron 45 | adopt / maintain | MIT | 当前 45.3.3 在支持期，补 ASAR 完整性检查 |
+| llama.cpp 1.1.0 | adopt | MIT | 本地推理底座已稳定到 1.x，关注 API 破坏性变更 |
+| Mem0 / MemMachine | trial | Apache-2.0 | 长期记忆候选，先做离线评测再接 |
+| Cloudflare Pages `_headers` | adopt | 平台能力 | 官网补 CSP/HSTS 等响应头 |
+
+## 1. SparkJS 2.4（3D Gaussian Splatting）
+
+- 现状：World Labs 开源，MIT，`@sparkjsdev/spark` 2.4.0 于 2026-10-20 发布；WebGL2，不依赖 WebGPU；2.0 引入可流式 LOD，`.RAD` 以 64K 块按字节范围取。
+- 硬门槛：要求 Three.js r180 或更高。本仓库当前是 r170，直接接入需要先升级 Three.js。
+- 性能边界：6.062M splats 时，SparkJS 排序约 172.87 ms、整帧约 176.90 ms（Visionary 论文，PIX 回放）；桌面 5M 流畅、10M 可看，手机 1–2M。官方“100M+ 可流式”指的是数据可流式加载，不等于单帧全量渲染。
+- 接入点：`WorldStage.loadGaussianSplat()`，与现有 `THREE.Points` 点云并列。
+- 失败模式：CPU 排序瓶颈、移动端显存、Three.js 大版本升级带来的着色器/材质回归。
+- 回滚：保留 `loadPoints` / `loadCloud` 路径，3DGS 只作为可选 presentation。
+- 结论：**trial**。先升级 Three.js 的独立分支做 spike，不在本次维护里替换。
+
+来源：<https://radiancefields.com/platforms/spark>、<https://arxiv.org/html/2512.08478>、<https://swyvl.io/blog/best-gaussian-splat-viewers/>
+
+## 2. Panoramax Web Viewer
+
+- 现状：MIT，5.3.1，GitLab `panoramax/clients/web-viewer`；基于 Photo Sphere Viewer + MapLibre，支持等距柱状全景、序列跳转、地图联动。
+- 价值：街景的“序列 + 全景 + 地图”数据模型比单个全景球更完整。
+- 结论：**hold / 参考**。当前 `WorldStage` 的全景球已够用，不引入整个 viewer 及其地图依赖；需要街景序列时再评估。
+
+来源：<https://gitlab.com/panoramax/clients/web-viewer>、<https://panoramax.fr/>
+
+## 3. MCP 2026-07-28 规范
+
+- 变化：核心改为无状态，移除 `initialize` / `initialized` 握手与 `Mcp-Session-Id`；请求自描述，使用 `Mcp-Method` / `Mcp-Name` 头；新增 `server/discover`、MRTR；Tasks 与 MCP Apps 作为扩展；RFC 9207 issuer 校验；CIMD 取代 DCR；旧能力有 12 个月弃用窗口。
+- 影响：Agent 运行时如果硬编码旧 session 生命周期，会在新服务器上失败。
+- 接入点：Agent 的 MCP 客户端层，按 `server/discover` 协商版本，旧协议保留 fallback。
+- 结论：**trial**。先做双协议适配与契约测试，不一次性删旧路径。
+
+来源：<https://blog.modelcontextprotocol.io/posts/2026-07-28/>
+
+## 4. A2A v1.0.1
+
+- 现状：Apache-2.0，Linux Foundation / AAIF 治理，v1.0.0 于 2026-03-12、v1.0.1 于 2026-05-28；官方 SDK 覆盖 Python / Go / Java / JS / C# / Rust；150+ 组织。
+- 边界：A2A 管 agent 与 agent 之间的任务协作；MCP 管 agent 到工具/数据。两者不是替代关系。
+- 结论：**trial**。等多智能体编排需求明确后再接，先不引入第二套消息总线。
+
+来源：<https://agent2agent.info/docs/faq/>、<https://www.linuxfoundation.org/press/a2a-protocol-surpasses-150-organizations-lands-in-major-cloud-platforms-and-sees-enterprise-production-use-in-first-year>
+
+## 5. HY-World 2.0 / WorldMirror 2.0
+
+- 架构：HY-World 2.0 分四阶段（HY-Pano 2.0 全景、WorldNav 轨迹、WorldStereo 2.0 扩展、WorldMirror 2.0 合成），WorldLens 负责 3DGS 渲染、碰撞与角色。
+- 许可证：腾讯社区许可，不是 MIT / Apache-2.0。存在地区排除（欧盟/英国/韩国）、百万 MAU 需单独授权、禁止用输出改进其他 AI 等限制。网上“Apache 2.0、24GB 单卡”的说法与官方及多家来源冲突，按不可信营销页处理。
+- 资源：官方演示使用多卡（报道为 8×H20 级），不是消费级单卡即可复现。
+- 结论：**hold**。只保留 `world_pipeline.py` 的外部适配器与“未安装”状态，不打包权重，不宣传为开箱即用。
+
+来源：<https://arxiv.org/html/2604.14268v1>、<https://www.therundown.ai/tools/hy-world-2-0>、<https://arxiv.org/html/2510.10726>
+
+## 6. Electron 45
+
+- 现状：45.0.0 于 2026-10-21 发布（Chromium 156、Node 24.22、V8 15.6），移除 32 位构建；45.3.0 于 2026-11-11；42.x 已 EOL。本仓库 devDependency 为 45.3.3。
+- 安全：CVE-2026-115570（证书链 SPKI 拦截缺失）在 45.0.0-beta.6 起修复；CVE-2025-55305 是 ASAR 完整性绕过，只影响启用了 `embeddedAsarIntegrityValidation` + `onlyLoadAppFromAsar` 的应用。45.1.0 还修了畸形 asar 尺寸字段与主/子进程路径处理不一致。
+- 结论：**adopt / maintain**。版本无需大升级；打包侧应显式开启 ASAR 完整性 fuse，并确认 `onlyLoadAppFromAsar`，否则该保护不生效。
+
+来源：<https://releases.electronjs.org/release/v45.0.0>、<https://nvd.nist.gov/vuln/detail/cve-2026-115570>、<https://electron.js.cn/docs/latest/tutorial/asar-integrity>
+
+## 7. llama.cpp 1.x
+
+- 现状：2026-11-13 发布 1.0.0，开始语义化版本；1.1.0 于 2026-11-26，带 FP8 E4M3 KV cache、DFlash 投机解码、更多音频/多模态模型、公开 C API 变更；MIT。
+- 影响：本地推理底座的 API 开始有“主版本破坏性变更”的概念，升级需要看 C API 迁移说明。
+- 结论：**adopt**。当前不盲目追 1.1.0；等 sidecar 的绑定层完成兼容测试再升级。
+
+来源：<https://ai-tldr.dev/tools/llama-cpp/>、<https://codebumble.net/insights/llama-cpp-v1-1-0-inference-quantization-speculative-decoding>
+
+## 8. Agent 长期记忆
+
+- 候选：Mem0（Apache-2.0，单遍 ADD-only 抽取，LoCoMo 92.5 / LongMemEval 94.4，官方注明托管版含闭源优化）、MemMachine（Apache-2.0，保留原始对话 episode，减少逐条 LLM 抽取，约 80% token 节省）、Graphiti（Apache-2.0，时序知识图谱）、LangMem（MIT，绑定 LangGraph）。
+- 结论：**trial**。先用本仓库真实会话做离线评测（召回、时态正确性、token 成本），再决定是否替换现有记忆层；不直接引入托管服务。
+
+来源：<https://pypi.org/project/mem0ai/2.0.12/>、<https://arxiv.org/pdf/2604.04853>、<https://evermind.ai/blogs/best-open-source-agent-memory-frameworks-2026>
+
+## 9. Magnitude（GPU / RAM / SSD 专家分层）
+
+- 现状：`magnitudedev/magnitude`，Rust，Apache-2.0，OpenAI 兼容 API 在 `127.0.0.1:10100/inference`；桌面版 / CLI / Docker。
+- 机制：稀疏 MoE 的专家按热度分到 VRAM、RAM、NVMe；每 token 预测并预取下一批专家；SSD 只读，不走系统 swap。
+- 硬门槛：VRAM 必须放得下激活专家；放不下就不能跑。
+- 与 MiniMax MFlashKV 的边界：Magnitude 管权重 + 自己的 KV；本仓库 KV 快照管 llama.cpp slot。两者对同一模型互斥，由 planner 选择。
+- 接入：`python/app/magnitude_runtime.py` + `python/app/tiered_runtime.py` + 引擎页卡片；不打包二进制/权重。
+- 结论：**adopt / external**。先做检测与容量规划，实测由用户在本机完成；厂商 tok/s 数字不作为本项目承诺。
+
+来源：<https://github.com/magnitudedev/magnitude>、<https://magnitude.dev/>、<https://docs.magnitude.dev/api/overview>
+
+## 10. 官网响应头
+
+- Cloudflare Pages 支持在静态目录放 `_headers`，对静态资源生效；Pages Functions 的响应不受其影响。
+- 本次给 `website/_headers` 增加 `X-Frame-Options`、`X-Content-Type-Options`、`Referrer-Policy`、`Permissions-Policy`、HSTS、CSP（`default-src 'self'`），以及静态资源缓存策略。
+- 结论：**adopt**。官网没有内联脚本/样式，严格 CSP 不需要 `unsafe-inline`。
+
+来源：<https://developers.cloudflare.com/pages/configuration/headers>
+
+## 我们落后了吗
+
+- 世界渲染：SparkJS 已经把“可流式 3DGS 世界”做成 MIT 组件，我们仍是 `THREE.Points` + 自建 LOD 缺失。差距在真实感与大场景，不在“有没有世界”。
+- Agent 协议：MCP 已进入无状态核心，我们仍以旧 session 语义为主；这是需要补的兼容层。
+- 本地推理：llama.cpp 进入 1.x，我们跟随升级即可，没有代际差距。
+- 产品形态：Ollama / LM Studio / Jan 都在做“本地模型 + 聊天”，我们的差异仍是模型市场、Agent、3D 世界、本地优先的一体化；这条差异成立，但不能用“世界模型”替代工程验收。

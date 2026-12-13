@@ -87,6 +87,7 @@ export function renderEngines() {
     })
   );
   mountExternalRuntimeCard();
+  mountMagnitudeCard();
   el.querySelectorAll("button[data-action=uninstall]").forEach((b) =>
     b.addEventListener("click", async () => {
       const id = b.dataset.id;
@@ -261,6 +262,139 @@ function mountExternalRuntimeCard() {
   });
 
   api.vllmStatus().then((r) => paint((r && r.body) || r)).catch(() => {});
+}
+
+
+// 4.19.x — Magnitude: weights on GPU/RAM/SSD, KV owned by its runtime.
+// The card is detection + a capacity planner, not an installer: Magnitude is a
+// separate Apache-2.0 project and must be installed by the user.
+let magnitudeMounted = false;
+function mountMagnitudeCard() {
+  if (magnitudeMounted) return;
+  const pane = document.querySelector("#pane-engines");
+  if (!pane) return;
+  magnitudeMounted = true;
+
+  const card = document.createElement("section");
+  card.className = "card external-runtime-card";
+  card.id = "magnitude-runtime-card";
+  card.innerHTML = `
+    <div class="card-head">
+      <div>
+        <div class="card-title">${t("engines.magnitudeTitle")}</div>
+        <p class="hint">${t("engines.magnitudeHint")}</p>
+      </div>
+      <span class="pill" id="magnitude-state">${t("app.detecting")}</span>
+    </div>
+    <div class="form-grid">
+      <div class="form-row">
+        <label for="magnitude-url">${t("engines.magnitudeUrl")}</label>
+        <input id="magnitude-url" type="text" placeholder="http://127.0.0.1:10100/inference">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="secondary" id="magnitude-test" type="button">${t("engines.magnitudeTest")}</button>
+      <button class="primary" id="magnitude-use-external" type="button">${t("engines.magnitudeUseExternal")}</button>
+    </div>
+    <p class="mut tiny" id="magnitude-detail" aria-live="polite"></p>
+    <details class="magnitude-plan">
+      <summary>${t("engines.magnitudePlanTitle")}</summary>
+      <p class="hint">${t("engines.magnitudePlanHint")}</p>
+      <div class="form-grid">
+        <div class="form-row"><label for="mag-total">${t("engines.magnitudeTotal")}</label><input id="mag-total" type="number" min="0" step="0.1" value="138"></div>
+        <div class="form-row"><label for="mag-active">${t("engines.magnitudeActive")}</label><input id="mag-active" type="number" min="0" step="0.1" value="4"></div>
+        <div class="form-row"><label for="mag-vram">${t("engines.magnitudeVram")}</label><input id="mag-vram" type="number" min="0" step="1" value="24"></div>
+        <div class="form-row"><label for="mag-ram">${t("engines.magnitudeRam")}</label><input id="mag-ram" type="number" min="0" step="1" value="64"></div>
+        <div class="form-row"><label for="mag-ssd">${t("engines.magnitudeSsd")}</label><input id="mag-ssd" type="number" min="0" step="1" value="400"></div>
+        <div class="form-row"><label for="mag-kv">${t("engines.magnitudeKv")}</label><input id="mag-kv" type="number" min="0" step="0.5" value="0"></div>
+      </div>
+      <div class="form-actions">
+        <button class="secondary" id="magnitude-plan-btn" type="button">${t("engines.magnitudePlan")}</button>
+      </div>
+      <p class="mut tiny" id="magnitude-plan-out" aria-live="polite"></p>
+    </details>
+  `;
+  const grid = pane.querySelector(".engine-grid");
+  if (grid) grid.insertAdjacentElement("afterend", card);
+  else pane.appendChild(card);
+
+  const url = card.querySelector("#magnitude-url");
+  const statePill = card.querySelector("#magnitude-state");
+  const detail = card.querySelector("#magnitude-detail");
+  const planOut = card.querySelector("#magnitude-plan-out");
+
+  function paint(status) {
+    if (!status) return;
+    if (!url.value) url.value = status.base_url || "";
+    statePill.textContent = status.running
+      ? t("engines.magnitudeOnline")
+      : status.installed ? t("engines.magnitudeInstalled") : t("engines.magnitudeMissing");
+    statePill.className = "pill " + (status.running ? "ok" : "warn");
+    const models = Array.isArray(status.models) ? status.models : [];
+    detail.textContent = models.length
+      ? t("engines.magnitudeModels", { n: models.length, list: models.slice(0, 4).map((m) => m.id || m).join(" / ") })
+      : status.running ? t("engines.magnitudeNoModels") : t("engines.magnitudeUnreachable");
+  }
+
+  function paintError(e) {
+    statePill.textContent = t("engines.magnitudeMissing");
+    statePill.className = "pill warn";
+    detail.textContent = String((e && e.message) || e);
+  }
+
+  async function probe() {
+    try {
+      const r = await api.magnitudeStatus(url.value.trim());
+      paint((r && r.body) || r);
+    } catch (e) {
+      paintError(e);
+    }
+  }
+
+  card.querySelector("#magnitude-test").addEventListener("click", probe);
+  card.querySelector("#magnitude-use-external").addEventListener("click", async () => {
+    try {
+      const base = url.value.trim().replace(/\/v1\/?$/, "").replace(/\/$/, "");
+      await api.magnitudeConfig({ base_url: base });
+      const r = await api.vllmConfig({ base_url: base });
+      const body = (r && r.body) || r || {};
+      const first = (body.models && body.models[0]) || "";
+      if (first) await api.vllmConfig({ base_url: base, model: first });
+      toast(first ? t("engines.magnitudeApplied") : `${t("engines.magnitudeApplied")}（${t("engines.magnitudeNoModels")}）`, { kind: "ok" });
+    } catch (e) {
+      toast(`${t("engines.magnitudeApplyFailed")}：${e.message || e}`, { kind: "err" });
+    }
+  });
+
+  card.querySelector("#magnitude-plan-btn").addEventListener("click", async () => {
+    const payload = {
+      total_weights_gb: Number(card.querySelector("#mag-total").value) || 0,
+      active_weights_gb: Number(card.querySelector("#mag-active").value) || 0,
+      vram_gb: Number(card.querySelector("#mag-vram").value) || 0,
+      ram_gb: Number(card.querySelector("#mag-ram").value) || 0,
+      ssd_free_gb: Number(card.querySelector("#mag-ssd").value) || 0,
+      kv_gb: Number(card.querySelector("#mag-kv").value) || 0,
+      is_moe: true,
+    };
+    try {
+      const r = await api.magnitudePlan(payload);
+      const p = (r && r.body) || r || {};
+      planOut.textContent = t("engines.magnitudePlanResult", {
+        engine: p.engine || "?",
+        vram: p.weights?.vram_gb ?? 0,
+        ram: p.weights?.ram_gb ?? 0,
+        ssd: p.weights?.ssd_gb ?? 0,
+        kvv: p.kv?.vram_gb ?? 0,
+        kvs: p.kv?.ssd_gb ?? 0,
+        ssdTotal: p.ssd_total_gb ?? 0,
+      }) + ` ${p.fits ? t("engines.magnitudeFits") : t("engines.magnitudeNoFit")}。`
+        + (Array.isArray(p.notes) && p.notes.length ? " " + p.notes.join(" ") : "");
+    } catch (e) {
+      planOut.textContent = `${t("engines.magnitudePlanFailed")}：${e.message || e}`;
+    }
+  });
+
+  api.magnitudeStatus().then((r) => paint((r && r.body) || r)).catch(paintError);
 }
 
 function engineRow(e) {

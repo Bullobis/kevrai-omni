@@ -29,6 +29,20 @@ export class WorldStage extends RigStage {
     this.worldGroup = null;
     this.cloud = null;
     this.cloudInfo = null;
+    // 同一块画布上的四种世界来源：程序化世界 / 外部 Mesh / 点云 / 全景街景。
+    // presentation 只控制可见性，渲染器、场景、相机和输入始终只有一套。
+    this.presentation = "world";
+    this.panoMesh = null;
+    this.flatMesh = null;
+    this.panoTexture = null;
+    this.panoKind = "";
+    this.avatarPoints = null;
+    this._autoSpin = false;
+    this._spinRaf = 0;
+    this._sceneMeshes = [];
+    this._groundRay = new THREE.Raycaster();
+    this._groundOrigin = new THREE.Vector3();
+    this._groundDir = new THREE.Vector3(0, -1, 0);
     if (!this.webgl) return;
 
     // 世界视角比角色舞台更远：看得见地形起伏和地平线
@@ -480,11 +494,186 @@ export class WorldStage extends RigStage {
   }
 
   groundHeightAt(x, z) {
-    // 外部 Mesh 场景：归一化后最低点 y=0，地面按平地处理。
-    if (this.sceneGroup) return 0;
+    // 外部 Mesh 场景：真正向下打一条射线，取脚下最高的表面。
+    // 以前这里固定返回 0，二楼、台阶和坡道都会穿模；现在至少尊重真实几何。
+    if (this.sceneGroup && this._sceneMeshes.length) {
+      this._groundOrigin.set(x, 80, z);
+      this._groundRay.set(this._groundOrigin, this._groundDir);
+      this._groundRay.far = 160;
+      const hits = this._groundRay.intersectObjects(this._sceneMeshes, false);
+      if (hits.length) return hits[0].point.y;
+      return 0;
+    }
     // 木栈道是可走的地面，否则角色会在岸边被深水挡住。
     if (x <= -8.45 && x >= -15.55 && Math.abs(z) <= 1.2) return -0.14;
     return terrainHeight(x, z);
+  }
+
+  /** 切换世界来源；所有来源共用同一个 WebGLRenderer、Scene、Camera 和 canvas。 */
+  setPresentation(mode) {
+    this.presentation = mode;
+    const pano = mode === "pano";
+    if (this.worldGroup) this.worldGroup.visible = mode === "world" || mode === "cloud";
+    if (this.sceneGroup) this.sceneGroup.visible = mode === "scene";
+    if (this.cloud) this.cloud.visible = mode === "cloud" || mode === "world";
+    if (this.panoMesh) this.panoMesh.visible = pano && this.panoKind === "sphere";
+    if (this.flatMesh) this.flatMesh.visible = pano && this.panoKind === "flat";
+    if (this.model) this.model.visible = !pano;
+    if (this._blob) this._blob.visible = !pano && !!this.model;
+    this.panoMode = pano;
+    this._applyCamera();
+    this.render();
+    return this.presentation;
+  }
+
+  /** 载入全景街景到同一张画布：球体内壁贴图，不再另起一个 2D 查看器。 */
+  async loadPanorama(url) {
+    if (!this.webgl) throw new Error("WebGL 不可用");
+    const tex = await new THREE.TextureLoader().loadAsync(url);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    if (!this.panoMesh) {
+      const geo = new THREE.SphereGeometry(240, 64, 40);
+      const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthWrite: false, fog: false });
+      this.panoMesh = new THREE.Mesh(geo, mat);
+      this.panoMesh.renderOrder = -10;
+      this.scene.add(this.panoMesh);
+    } else {
+      this.panoTexture?.dispose();
+      this.panoMesh.material.map = tex;
+      this.panoMesh.material.needsUpdate = true;
+    }
+    this.panoTexture = tex;
+    this.panoKind = "sphere";
+    if (this.flatMesh) this.flatMesh.visible = false;
+    this.player = { x: 0, z: 0, yaw: 0, facing: 0 };
+    this.camera.pitch = 0;
+    this.setPresentation("pano");
+    return { width: tex.image?.width || 0, height: tex.image?.height || 0 };
+  }
+
+  /** 普通透视街景照片：贴在同一场景里的一块平面上，不做球面拉伸。 */
+  async loadFlatImage(url) {
+    if (!this.webgl) throw new Error("WebGL 不可用");
+    const tex = await new THREE.TextureLoader().loadAsync(url);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    const aspect = (tex.image?.width || 16) / (tex.image?.height || 9);
+    const height = 5.2;
+    if (!this.flatMesh) {
+      const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, fog: false });
+      this.flatMesh = new THREE.Mesh(new THREE.PlaneGeometry(height * aspect, height), mat);
+      this.flatMesh.position.set(0, 2.6, 8);
+      this.scene.add(this.flatMesh);
+    } else {
+      this.flatMesh.material.map?.dispose();
+      this.flatMesh.geometry?.dispose();
+      this.flatMesh.geometry = new THREE.PlaneGeometry(height * aspect, height);
+      this.flatMesh.material.map = tex;
+      this.flatMesh.material.needsUpdate = true;
+    }
+    if (this.panoMesh) this.panoMesh.visible = false;
+    this.panoKind = "flat";
+    this.player = { x: 0, z: 0, yaw: 0, facing: 0 };
+    this.camera.pitch = 0;
+    this.setPresentation("pano");
+    return { width: tex.image?.width || 0, height: tex.image?.height || 0 };
+  }
+
+  clearCloud() {
+    if (!this.cloud) return;
+    this.scene.remove(this.cloud);
+    this.cloud.geometry?.dispose();
+    this.cloud.material?.dispose();
+    this.cloud = null;
+    this.cloudInfo = null;
+  }
+
+  /** 载入调用方已经算好的点数组（单图深度视差），与 PLY 走同一套 Three.js 点云。 */
+  loadPoints(positions, colors) {
+    if (!this.webgl) throw new Error("WebGL 不可用");
+    const n = Math.floor(positions.length / 3);
+    if (!n) throw new Error("点云为空");
+    const cloud = { positions: new Float32Array(positions), colors: new Float32Array(colors), count: n };
+    const t = cloudTransform(cloud, { targetSize: 14 });
+    this._installCloud(t, n);
+    return { points: n, size: t.span, height: t.height };
+  }
+
+  _installCloud(t, count) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(t.positions, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(t.colors, 3));
+    geo.computeBoundingSphere();
+    const mat = new THREE.PointsMaterial({
+      size: 0.05,
+      vertexColors: true,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: true,
+    });
+    const points = new THREE.Points(geo, mat);
+    points.position.set(0, 0.06, -9);
+    points.name = "point-cloud";
+    this.clearCloud();
+    this.cloud = points;
+    this.scene.add(points);
+    this.cloudInfo = { points: count, size: t.span, height: t.height };
+    this.setPresentation("cloud");
+  }
+
+  /** 文字捏人的点阵角色：仍在同一个 Three.js 场景里，跟角色一起移动。 */
+  setPointAvatar(positions, colors) {
+    if (!this.webgl) throw new Error("WebGL 不可用");
+    if (this.avatarPoints) {
+      this.scene.remove(this.avatarPoints);
+      this.avatarPoints.geometry?.dispose();
+      this.avatarPoints.material?.dispose();
+      this.avatarPoints = null;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(colors), 3));
+    const mat = new THREE.PointsMaterial({ size: 0.055, vertexColors: true, sizeAttenuation: true });
+    const pts = new THREE.Points(geo, mat);
+    pts.position.set(0, this.groundHeightAt(0, 0), 0);
+    this.avatarPoints = pts;
+    this.scene.add(pts);
+    this.setPresentation("cloud");
+    return { count: Math.floor(positions.length / 3) };
+  }
+
+  setAutoRotate(on) {
+    this._autoSpin = Boolean(on);
+    cancelAnimationFrame(this._spinRaf);
+    if (!this._autoSpin) return;
+    const spin = () => {
+      if (!this._autoSpin || this._disposed) return;
+      this.player.yaw += 0.004;
+      this._applyCamera();
+      this.render();
+      this._spinRaf = requestAnimationFrame(spin);
+    };
+    this._spinRaf = requestAnimationFrame(spin);
+  }
+
+  _applyCamera() {
+    if (!this.cam) return;
+    if (this.panoMode) {
+      const cp = Math.cos(this.camera.pitch);
+      this.cam.position.set(0, 1.65, 0);
+      this.cam.lookAt(
+        Math.sin(this.player.yaw) * cp,
+        1.65 + Math.sin(this.camera.pitch),
+        Math.cos(this.player.yaw) * cp,
+      );
+      return;
+    }
+    super._applyCamera();
   }
 
   reset() {
@@ -512,6 +701,7 @@ export class WorldStage extends RigStage {
     if (this.cloud) {
       this.cloud.position.y = this.groundHeightAt(this.cloud.position.x, this.cloud.position.z) + 0.06;
     }
+    this.setPresentation(this.cloud ? "cloud" : "world");
     this.snapToGround();
     this._applyCamera();
     this.render();
@@ -523,33 +713,7 @@ export class WorldStage extends RigStage {
     if (!this.webgl) throw new Error("WebGL 不可用");
     const cloud = parseBinaryPly(bytes, { normalize: false });
     const t = cloudTransform(cloud, { targetSize: 14 });
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(t.positions, 3));
-    geo.setAttribute("color", new THREE.BufferAttribute(cloud.colors, 3));
-    geo.computeBoundingSphere();
-    const mat = new THREE.PointsMaterial({
-      size: 0.045,
-      vertexColors: true,
-      sizeAttenuation: true,
-      transparent: true,
-      opacity: 0.95,
-      depthWrite: true,
-    });
-    const points = new THREE.Points(geo, mat);
-    const cx = 0;
-    const cz = -15;
-    points.position.set(cx, this.groundHeightAt(cx, cz) + 0.06, cz);
-    points.name = "ply-cloud";
-
-    if (this.cloud) {
-      this.scene.remove(this.cloud);
-      this.cloud.geometry?.dispose();
-      this.cloud.material?.dispose();
-    }
-    this.cloud = points;
-    this.scene.add(points);
-    this.cloudInfo = { points: t.count, size: t.span, height: t.height };
-    this.render();
+    this._installCloud(t, t.count);
     return this.cloudInfo;
   }
 
@@ -582,23 +746,19 @@ export class WorldStage extends RigStage {
     );
     if (!t) throw new Error("场景包围盒非法");
     this._disposeWorld();
-    if (this.cloud) {
-      this.scene.remove(this.cloud);
-      this.cloud.geometry?.dispose();
-      this.cloud.material?.dispose();
-      this.cloud = null;
-      this.cloudInfo = null;
-    }
+    this.clearCloud();
     this._disposeSceneGroup();
     root.scale.setScalar(t.scale);
     root.position.set(t.offset[0], t.offset[1], t.offset[2]);
     let meshes = 0, verts = 0;
+    this._sceneMeshes = [];
     root.traverse((o) => {
       if (o.isMesh) {
         meshes += 1;
         verts += o.geometry?.attributes?.position?.count || 0;
         o.castShadow = true;
         o.receiveShadow = true;
+        this._sceneMeshes.push(o);
       }
     });
     if (!meshes) throw new Error("场景为空（没有网格）");
@@ -606,6 +766,7 @@ export class WorldStage extends RigStage {
     this.sceneMode = kind;
     this.scene.add(root);
     this.player = { x: 0, z: 0, yaw: this.player.yaw, facing: this.player.facing };
+    this.setPresentation("scene");
     this.snapToGround();
     this._applyCamera();
     this.render();
@@ -625,6 +786,7 @@ export class WorldStage extends RigStage {
     });
     this.sceneGroup = null;
     this.sceneMode = "";
+    this._sceneMeshes = [];
   }
 
   _makeBlobShadow() {
@@ -645,6 +807,11 @@ export class WorldStage extends RigStage {
   }
 
   tick(dt) {
+    if (this.panoMode) {
+      this._applyCamera();
+      this.render();
+      return;
+    }
     const prev = this._prevPlayer || { x: this.player.x, z: this.player.z };
     super.tick(dt);
     const p = this.player;
@@ -661,6 +828,10 @@ export class WorldStage extends RigStage {
       }
     }
     this._prevPlayer = { x: p.x, z: p.z };
+    if (this.avatarPoints) {
+      this.avatarPoints.position.set(p.x, this.groundHeightAt(p.x, p.z), p.z);
+      this.avatarPoints.rotation.y = this.player.facing + Math.PI;
+    }
     if (this._blob) {
       const visible = !!this.model;
       this._blob.visible = visible;
@@ -696,19 +867,36 @@ export class WorldStage extends RigStage {
       rocks: this.rockCount || 0,
       bounds: this.bounds,
       cloud: this.cloudInfo ? this.cloudInfo.points : 0,
+      presentation: this.presentation,
     };
     if (this.sceneGroup) out.scene = this.sceneMode;
     return out;
   }
 
   dispose() {
+    this.setAutoRotate(false);
     this._disposeWorld();
-    if (this.cloud) {
-      this.scene.remove(this.cloud);
-      this.cloud.geometry?.dispose();
-      this.cloud.material?.dispose();
-      this.cloud = null;
+    this.clearCloud();
+    if (this.avatarPoints) {
+      this.scene.remove(this.avatarPoints);
+      this.avatarPoints.geometry?.dispose();
+      this.avatarPoints.material?.dispose();
+      this.avatarPoints = null;
     }
+    if (this.panoMesh) {
+      this.scene.remove(this.panoMesh);
+      this.panoMesh.geometry?.dispose();
+      this.panoMesh.material?.dispose();
+      this.panoMesh = null;
+    }
+    if (this.flatMesh) {
+      this.scene.remove(this.flatMesh);
+      this.flatMesh.geometry?.dispose();
+      this.flatMesh.material?.dispose();
+      this.flatMesh = null;
+    }
+    this.panoTexture?.dispose();
+    this.panoTexture = null;
     if (this._blob) {
       this.scene.remove(this._blob);
       this._blob.geometry?.dispose();

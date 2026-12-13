@@ -94,6 +94,7 @@ ROUTE_BY_RUNTIME: dict[str, str] = {
 
 #: Services the user must start separately; a route cannot launch them.
 EXTERNAL_ENGINE_SERVICES: dict[str, str] = {
+    "magnitude": "Magnitude",
     "vllm": "vLLM",
     "sglang": "SGLang",
     "sglang-omni": "SGLang-Omni",

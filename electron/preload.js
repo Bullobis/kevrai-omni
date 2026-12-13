@@ -263,6 +263,11 @@ const api = {
   vllmStatus:    () => invoke("api:vllm:status"),
   vllmConfig:    (payload) => invoke("api:vllm:config", payload || {}),
   vllmModels:    (baseUrl) => invoke("api:vllm:models", baseUrl || ""),
+  // Magnitude 三层推理（权重走 GPU/RAM/SSD，KV 由其运行时管理）
+  magnitudeStatus: (baseUrl) => invoke("api:magnitude:status", baseUrl || ""),
+  magnitudeConfig: (payload) => invoke("api:magnitude:config", payload || {}),
+  magnitudeModels: (baseUrl) => invoke("api:magnitude:models", baseUrl || ""),
+  magnitudePlan:   (payload) => invoke("api:magnitude:plan", payload || {}),
 
   // ----- 通道补全：后端早已实现、此前无桥接的能力 -----
   // 用途槽位

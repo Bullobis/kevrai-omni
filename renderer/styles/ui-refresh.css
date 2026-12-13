@@ -1601,3 +1601,12 @@ html[data-theme="dark"] .agent-actions #agent-new-btn { color: #0b1020; }
 #music-lyrics-row[hidden], #music-model-capability[hidden] { display: none !important; }
 /* 引擎未安装时仍展示表单与模型能力，用户可以先看字段/模型，再安装引擎。 */
 #pane-music.engine-missing .asr-form { display: flex; }
+
+/* Magnitude: detection + GPU/RAM/SSD planner (separate card from vLLM). */
+#magnitude-runtime-card { margin-top: 14px; }
+#magnitude-runtime-card .form-grid { margin-top: 10px; }
+#magnitude-runtime-card .form-actions { justify-content: flex-end; }
+#magnitude-runtime-card .magnitude-plan { margin-top: 12px; }
+#magnitude-runtime-card .magnitude-plan summary { cursor: pointer; font-weight: 600; }
+#magnitude-runtime-card .magnitude-plan .hint { margin: 8px 0; }
+#magnitude-runtime-card .magnitude-plan .form-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }

@@ -131,6 +131,10 @@ export const api = {
   vllmStatus:  wrap("vllmStatus",  () => k().vllmStatus()),
   vllmConfig:  wrap("vllmConfig",  (p) => k().vllmConfig(p)),
   vllmModels:  wrap("vllmModels",  (u) => k().vllmModels(u)),
+  magnitudeStatus: wrap("magnitudeStatus", (u) => k().magnitudeStatus(u)),
+  magnitudeConfig: wrap("magnitudeConfig", (p) => k().magnitudeConfig(p)),
+  magnitudeModels: wrap("magnitudeModels", (u) => k().magnitudeModels(u)),
+  magnitudePlan:   wrap("magnitudePlan",   (p) => k().magnitudePlan(p)),
   // ----- 通道补全：与 preload 一一对应 -----
   roles:              wrap("roles", (opts) => k().roles(opts)),
   rolesCapabilities:  wrap("rolesCapabilities", () => k().rolesCapabilities()),

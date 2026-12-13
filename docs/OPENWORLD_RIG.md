@@ -50,3 +50,10 @@ node --test renderer/__tests__/openworld-rig.test.js
 # 后端探测单测
 python -m pytest python/tests/test_world_pipeline.py -q
 ```
+
+## 统一运行时
+
+2026-12-13 起，点云世界、可漫游世界、外部 Mesh 场景、开放街景已经合并到同一个
+`WorldStage` 和同一个 `#ow-stage-canvas`。旧的 `PointCloudViewer` / `PanoViewer` /
+独立 `#ow-rig-canvas` 已删除。presentation 切换、地面射线检测、全景球/平面照片和
+点阵角色的实现见 [WORLD_STAGE.md](WORLD_STAGE.md)。
