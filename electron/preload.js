@@ -268,6 +268,12 @@ const api = {
   magnitudeConfig: (payload) => invoke("api:magnitude:config", payload || {}),
   magnitudeModels: (baseUrl) => invoke("api:magnitude:models", baseUrl || ""),
   magnitudePlan:   (payload) => invoke("api:magnitude:plan", payload || {}),
+  // hybrid-engine 联合调度预览（仿真，不是推理服务）
+  hybridStatus:    (engineDir) => invoke("api:hybrid:status", engineDir || ""),
+  hybridConfig:    (payload) => invoke("api:hybrid:config", payload || {}),
+  hybridSimulate:  (payload) => invoke("api:hybrid:simulate", payload || {}),
+  hybridSweep:     (payload) => invoke("api:hybrid:sweep", payload || {}),
+  hybridRecommend: (payload) => invoke("api:hybrid:recommend", payload || {}),
 
   // ----- 通道补全：后端早已实现、此前无桥接的能力 -----
   // 用途槽位

@@ -135,6 +135,11 @@ export const api = {
   magnitudeConfig: wrap("magnitudeConfig", (p) => k().magnitudeConfig(p)),
   magnitudeModels: wrap("magnitudeModels", (u) => k().magnitudeModels(u)),
   magnitudePlan:   wrap("magnitudePlan",   (p) => k().magnitudePlan(p)),
+  hybridStatus:    wrap("hybridStatus",    (u) => k().hybridStatus(u)),
+  hybridConfig:    wrap("hybridConfig",    (p) => k().hybridConfig(p)),
+  hybridSimulate:  wrap("hybridSimulate",  (p) => k().hybridSimulate(p)),
+  hybridSweep:     wrap("hybridSweep",     (p) => k().hybridSweep(p)),
+  hybridRecommend: wrap("hybridRecommend", (p) => k().hybridRecommend(p)),
   // ----- 通道补全：与 preload 一一对应 -----
   roles:              wrap("roles", (opts) => k().roles(opts)),
   rolesCapabilities:  wrap("rolesCapabilities", () => k().rolesCapabilities()),

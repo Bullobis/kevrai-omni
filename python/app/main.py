@@ -73,6 +73,7 @@ from . import (
     comfyui_runtime,
     demucs_runtime,
     embedding_runtime,
+    hybrid_runtime,
     knowledge_base,
     ltx_runtime,
     magnitude_runtime,
@@ -4847,6 +4848,57 @@ class MagnitudePlanReq(BaseModel):
     is_moe: bool = True
 
 
+class HybridSimReq(BaseModel):
+    engine_dir: str | None = None
+    layers: int = 62
+    experts: int = 256
+    topk: int = 8
+    tokens: int = 40
+    draft_len: int = 2
+    prefetch_steps: int = 1
+    predict_accuracy: float = 0.85
+    accept_rate: float = 0.80
+    route_inertia: float = 0.55
+    ssd_bw_gbs: float = 3.5
+    dma_bw_gbs: float = 22.0
+    vram_records: int = 768
+    ram_records: int = 4096
+    expert_bytes: int = 8 * 1024 * 1024
+    policy: str = "uncached"
+    kv_mode: str = "full"
+    kv_quant: str = "fp16"
+
+
+class HybridSweepReq(HybridSimReq):
+    drafts: list[int] | None = None
+    windows: list[int] | None = None
+
+
+class HybridRecommendReq(BaseModel):
+    engine_dir: str | None = None
+    total_weights_gb: float = 0
+    active_weights_gb: float = 0
+    vram_gb: float = 24
+    ram_gb: float = 64
+    ssd_free_gb: float = 500
+    kv_gb: float = 0
+    is_moe: bool = True
+    layers: int = 62
+    experts: int = 256
+    topk: int = 8
+    tokens: int = 40
+    draft_len: int = 2
+    prefetch_steps: int = 1
+    predict_accuracy: float = 0.85
+    accept_rate: float = 0.80
+    route_inertia: float = 0.55
+    ssd_bw_gbs: float = 3.5
+    dma_bw_gbs: float = 22.0
+    policy: str = "uncached"
+    kv_mode: str = "full"
+    kv_quant: str = "fp16"
+
+
 class VllmChatReq(BaseModel):
     messages: list[dict[str, Any]]
     model: str | None = None
@@ -4880,6 +4932,41 @@ def magnitude_models(base_url: str | None = None) -> dict[str, Any]:
 def magnitude_plan(req: MagnitudePlanReq) -> dict[str, Any]:
     """按 GPU / RAM / SSD 做容量分层；不做速度承诺。"""
     return magnitude_runtime.plan(req.model_dump())
+
+
+@app.get("/api/hybrid/status")
+def hybrid_status(engine_dir: str | None = None) -> dict[str, Any]:
+    """检测 hybrid-engine 仓库与 python3（仿真需要本机解释器）。"""
+    return hybrid_runtime.status(base_url=engine_dir)
+
+
+@app.post("/api/hybrid/config")
+def hybrid_config(req: HybridSimReq) -> dict[str, Any]:
+    """记住用户选的 hybrid-engine 仓库路径。"""
+    if req.engine_dir:
+        hybrid_runtime.save_config(req.engine_dir)
+    return hybrid_runtime.status()
+
+
+@app.post("/api/hybrid/simulate")
+def hybrid_simulate(req: HybridSimReq) -> dict[str, Any]:
+    """单次策略仿真：预取窗口 / MTP 草稿长度下的 tok/s 与命中率。
+
+    这是仿真值，不是真机速度；接口如实带上 ``simulated=true``。
+    """
+    return hybrid_runtime.simulate(req.model_dump())
+
+
+@app.post("/api/hybrid/sweep")
+def hybrid_sweep(req: HybridSweepReq) -> dict[str, Any]:
+    """扫 K × W，回答"MTP 扩窗在这台机器上是否值得"。"""
+    return hybrid_runtime.sweep(req.model_dump())
+
+
+@app.post("/api/hybrid/recommend")
+def hybrid_recommend(req: HybridRecommendReq) -> dict[str, Any]:
+    """容量规划 + 调度预览：先判断放不放得下，再估算这套调度跑多快。"""
+    return hybrid_runtime.recommend(req.model_dump())
 
 
 @app.get("/api/vllm/status")

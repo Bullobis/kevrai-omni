@@ -1,6 +1,6 @@
-# 技术雷达 · 2026-12-13
+# 技术雷达 · 2026-12-14
 
-本页记录 2026-12-13 维护时做的一轮外部核实。每条给出结论、证据、接入点与回滚方式。
+本页记录 2026-12-13 起、2026-12-14 补充的一轮外部核实。每条给出结论、证据、接入点与回滚方式。
 只写能追溯到来源的内容；厂商宣传与第三方转述冲突时，以官方仓库 / 官方文档 / 许可证文件为准。
 
 ## 结论速览
@@ -8,6 +8,7 @@
 | 技术 | 结论 | 许可证 | 对 Kevrai 的意义 |
 | --- | --- | --- | --- |
 | Magnitude 0.3.x | adopt / external | Apache-2.0 | GPU/RAM/SSD 专家分层，接超大稀疏 MoE |
+| hybrid-engine 0.2.0 | adopt / 仿真 | MIT | 三项目结合的调度策略层，回答「这套组合在这台机器上成不成立」 |
 | SparkJS 2.4 | trial | MIT | 真实照片 3DGS 世界的候选渲染器，但要 Three.js r180+ |
 | Panoramax Web Viewer | hold / 参考 | MIT | 街景数据模型与交互参考，不整体引入 |
 | MCP 2026-07-28 规范 | trial | 规范公开 | Agent 运行时需要双协议，不能写死旧 session |
@@ -98,7 +99,18 @@
 
 来源：<https://github.com/magnitudedev/magnitude>、<https://magnitude.dev/>、<https://docs.magnitude.dev/api/overview>
 
-## 10. 官网响应头
+## 10. hybrid-engine（三项目结合的调度策略层）
+
+- 现状：`Bullobis/hybrid-engine`，MIT，v0.2.0；纯 Python 标准库，`hybrid_engine/` 15 个模块约 2.3k 行，33 条不变量/行为测试。
+- 做的事：把 MiniMax 的模型形态（稀疏 MoE + MTP + GQA）、Magnitude 的权重三级驻留、MNN 的执行层放进同一个仿真里，测「预取命中率 vs 投机读放大」。
+- 关键结论（v0.2.0 口径）：预取字节要到 DMA 完成才到账，所以最优窗口是 **W=1**；MTP 与窗口宽度必须解耦，解耦后 MTP 在惯性 >0 时净正收益。
+- 边界：仿真不是基准，`compute_ms` 是参数化估算，`predict_accuracy` 是外生旋钮；不含权重、不含 GPU kernel，不能当推理服务。
+- 接入：`python/app/hybrid_runtime.py` + `/api/hybrid/*` + 引擎页第三张卡片；子进程调用、不 import 包里代码、输出一律带 `simulated=true`。
+- 结论：**adopt / 仿真**。补上容量规划缺的「吞吐维度」，但不承诺真机 tok/s。
+
+来源：<https://github.com/Bullobis/hybrid-engine>（README、架构设计、CHANGELOG-v0.2.0）
+
+## 11. 官网响应头
 
 - Cloudflare Pages 支持在静态目录放 `_headers`，对静态资源生效；Pages Functions 的响应不受其影响。
 - 本次给 `website/_headers` 增加 `X-Frame-Options`、`X-Content-Type-Options`、`Referrer-Policy`、`Permissions-Policy`、HSTS、CSP（`default-src 'self'`），以及静态资源缓存策略。

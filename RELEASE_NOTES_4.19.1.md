@@ -61,6 +61,25 @@
 
 详见 `docs/MAGNITUDE.md`。
 
+### 7. hybrid-engine：三项目结合的调度预览（仿真）
+
+接入开源策略原型 [hybrid-engine](https://github.com/Bullobis/hybrid-engine)（MIT, v0.2.0），
+把 MiniMax 的模型形态、Magnitude 的权重三级驻留、MNN 的低比特执行层放进同一个仿真里，
+回答「这套组合在这台机器上成不成立」：
+
+- 引擎页新增第三张卡片「hybrid-engine · 联合调度预览（仿真）」，与 Magnitude 卡片并列；
+- 新增 `GET /api/hybrid/status`、`POST /api/hybrid/config|simulate|sweep|recommend`；
+- 一次仿真给出 tok/s、严格命中率、每 token 从 SSD 读多少字节、无复用上界；
+- K×W 扫描（K=0..3、W=1，格点上限 16）回答 MTP 扩窗在这里是否净正收益；
+- 「容量规划 → 预览」把 Magnitude 的分层结果换算成「单条专家记录多大、显存能放几条」再仿真；
+- 该引擎不含权重、不含 GPU kernel，**不产 token**；卡片、接口、文档三处都标注仿真值；
+- 通过子进程调用、不把它的包 import 进主进程；冻结 sidecar 不打包它，路径由用户提供。
+
+本机实测（40 tokens、K=2、W=1）：10.73 tok/s、严格命中 89.1%、0.53 GB/token；
+K=0 对照 8.37 tok/s，MTP 净收益 ×1.28。以上为仿真，不是真机 tok/s。
+
+详见 `docs/HYBRID_ENGINE.md`。
+
 ## 兼容性
 
 - 版本号：`package.json`、`package-lock.json`、`pyproject.toml`、`app/__init__.py`
@@ -94,4 +113,6 @@
 - 外部 Mesh 碰撞体仍是包围盒近似，不是精确三角网碰撞。
 - Magnitude 只做了服务探测与容量规划：本机未安装其 CLI、未下载真实权重，
   因此没有实测 tokens/s；在线状态用本地假 OpenAI 服务验证。
+- hybrid-engine 只有 CPU 仿真：`compute_ms` 是参数化估算，预测精度是外生旋钮，
+  因此卡片上的 tok/s 只能横向比较配置，不能与厂商数字对比；需要本机 Python 3.10+。
 - Windows / macOS 安装包由 tag 触发的 GitHub Actions 构建；本机只实测 Linux。

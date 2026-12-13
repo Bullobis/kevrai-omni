@@ -2010,6 +2010,22 @@ function registerIpc() {
   ipcMain.handle("api:magnitude:plan", async (_e, payload) =>
     sidecarFetch("/api/magnitude/plan", { method: "POST", body: payload || {} }));
 
+  // hybrid-engine：联合调度预览（仿真，不是推理服务）。
+  // 单次仿真在本机约 6–10s、K×W 扫描约 30–60s，因此这一类调用必须显式放宽
+  // 超时；默认 30s 会把它当成故障。
+  ipcMain.handle("api:hybrid:status", async (_e, engineDir) => {
+    const qs = isString(engineDir, 1024) ? `?engine_dir=${encodeURIComponent(engineDir)}` : "";
+    return sidecarFetch(`/api/hybrid/status${qs}`, { timeoutMs: 60_000 });
+  });
+  ipcMain.handle("api:hybrid:config", async (_e, payload) =>
+    sidecarFetch("/api/hybrid/config", { method: "POST", body: payload || {} }));
+  ipcMain.handle("api:hybrid:simulate", async (_e, payload) =>
+    sidecarFetch("/api/hybrid/simulate", { method: "POST", body: payload || {}, timeoutMs: 180_000 }));
+  ipcMain.handle("api:hybrid:sweep", async (_e, payload) =>
+    sidecarFetch("/api/hybrid/sweep", { method: "POST", body: payload || {}, timeoutMs: 600_000 }));
+  ipcMain.handle("api:hybrid:recommend", async (_e, payload) =>
+    sidecarFetch("/api/hybrid/recommend", { method: "POST", body: payload || {}, timeoutMs: 180_000 }));
+
   // 3D 生成
   ipcMain.handle("api:3d:capabilities", async () =>
     sidecarFetch("/api/3d/capabilities"));

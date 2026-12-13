@@ -88,6 +88,7 @@ export function renderEngines() {
   );
   mountExternalRuntimeCard();
   mountMagnitudeCard();
+  mountHybridCard();
   el.querySelectorAll("button[data-action=uninstall]").forEach((b) =>
     b.addEventListener("click", async () => {
       const id = b.dataset.id;
@@ -395,6 +396,216 @@ function mountMagnitudeCard() {
   });
 
   api.magnitudeStatus().then((r) => paint((r && r.body) || r)).catch(paintError);
+}
+
+// 4.19.x — hybrid-engine: the policy prototype that decides whether the
+// three-project join is worth doing on this machine (prefetch window, MTP draft
+// length, strict hit rate, SSD bytes per token).
+// It is NOT an inference service: no weights, no token loop, no GPU kernel. The
+// card therefore runs a *simulation* and labels every number as one.
+let hybridMounted = false;
+function mountHybridCard() {
+  if (hybridMounted) return;
+  const pane = document.querySelector("#pane-engines");
+  if (!pane) return;
+  hybridMounted = true;
+
+  const card = document.createElement("section");
+  card.className = "card external-runtime-card";
+  card.id = "hybrid-runtime-card";
+  card.innerHTML = `
+    <div class="card-head">
+      <div>
+        <div class="card-title">${t("engines.hybridTitle")}</div>
+        <p class="hint">${t("engines.hybridHint")}</p>
+      </div>
+      <span class="pill" id="hybrid-state">${t("app.detecting")}</span>
+    </div>
+    <div class="form-grid">
+      <div class="form-row wide">
+        <label for="hybrid-dir">${t("engines.hybridDir")}</label>
+        <input id="hybrid-dir" type="text" placeholder="/path/to/hybrid-engine">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="secondary" id="hybrid-save-dir" type="button">${t("engines.hybridSaveDir")}</button>
+      <button class="primary" id="hybrid-simulate" type="button">${t("engines.hybridRun")}</button>
+      <button class="secondary" id="hybrid-sweep" type="button">${t("engines.hybridSweep")}</button>
+      <button class="secondary" id="hybrid-recommend" type="button">${t("engines.hybridRecommend")}</button>
+    </div>
+    <p class="mut tiny" id="hybrid-detail" aria-live="polite"></p>
+    <details class="magnitude-plan">
+      <summary>${t("engines.hybridParams")}</summary>
+      <p class="hint">${t("engines.hybridParamsHint")}</p>
+      <div class="form-grid">
+        <div class="form-row"><label for="hyb-tokens">${t("engines.hybridTokens")}</label><input id="hyb-tokens" type="number" min="4" max="400" value="40"></div>
+        <div class="form-row"><label for="hyb-k">${t("engines.hybridK")}</label><input id="hyb-k" type="number" min="0" max="6" value="2"></div>
+        <div class="form-row"><label for="hyb-w">${t("engines.hybridW")}</label><input id="hyb-w" type="number" min="1" max="8" value="1"></div>
+        <div class="form-row"><label for="hyb-acc">${t("engines.hybridAcc")}</label><input id="hyb-acc" type="number" min="0" max="1" step="0.01" value="0.85"></div>
+        <div class="form-row"><label for="hyb-inertia">${t("engines.hybridInertia")}</label><input id="hyb-inertia" type="number" min="0" max="1" step="0.01" value="0.55"></div>
+        <div class="form-row"><label for="hyb-bw">${t("engines.hybridSsdBw")}</label><input id="hyb-bw" type="number" min="0.1" max="100" step="0.1" value="3.5"></div>
+        <div class="form-row"><label for="hyb-vram">${t("engines.hybridVramRecords")}</label><input id="hyb-vram" type="number" min="1" value="768"></div>
+        <div class="form-row"><label for="hyb-ram">${t("engines.hybridRamRecords")}</label><input id="hyb-ram" type="number" min="0" value="4096"></div>
+        <div class="form-row"><label for="hyb-expert">${t("engines.hybridExpertMib")}</label><input id="hyb-expert" type="number" min="0.1" step="0.1" value="8"></div>
+      </div>
+      <div class="form-grid">
+        <div class="form-row"><label for="hyb-total">${t("engines.magnitudeTotal")}</label><input id="hyb-total" type="number" min="0" step="0.1" value="138"></div>
+        <div class="form-row"><label for="hyb-active">${t("engines.magnitudeActive")}</label><input id="hyb-active" type="number" min="0" step="0.1" value="4"></div>
+        <div class="form-row"><label for="hyb-vramgb">${t("engines.magnitudeVram")}</label><input id="hyb-vramgb" type="number" min="0" step="1" value="24"></div>
+        <div class="form-row"><label for="hyb-ramgb">${t("engines.magnitudeRam")}</label><input id="hyb-ramgb" type="number" min="0" step="1" value="64"></div>
+        <div class="form-row"><label for="hyb-ssd">${t("engines.magnitudeSsd")}</label><input id="hyb-ssd" type="number" min="0" step="1" value="400"></div>
+      </div>
+      <p class="hint">${t("engines.hybridRecommendHint")}</p>
+    </details>
+    <p class="mut tiny hybrid-out" id="hybrid-out" aria-live="polite"></p>
+  `;
+  const grid = pane.querySelector(".engine-grid");
+  if (grid) grid.insertAdjacentElement("afterend", card);
+  else pane.appendChild(card);
+
+  const dir = card.querySelector("#hybrid-dir");
+  const statePill = card.querySelector("#hybrid-state");
+  const detail = card.querySelector("#hybrid-detail");
+  const out = card.querySelector("#hybrid-out");
+  const num = (sel) => Number(card.querySelector(sel).value) || 0;
+
+  function paint(status) {
+    if (!status) return;
+    if (!dir.value && status.engine_dir) dir.value = status.engine_dir;
+    statePill.textContent = status.available
+      ? `${t("engines.hybridFound")}${status.version ? " v" + status.version : ""}`
+      : t("engines.hybridMissing");
+    statePill.className = "pill " + (status.available ? "ok" : "warn");
+    detail.textContent = status.available
+      ? `${status.engine_dir}${status.python ? " · " + status.python : ""}`
+      : (status.missing || []).join("；") || t("engines.hybridMissing");
+  }
+
+  function paintError(e) {
+    statePill.textContent = t("engines.hybridMissing");
+    statePill.className = "pill warn";
+    detail.textContent = String((e && e.message) || e);
+  }
+
+  function payload() {
+    return {
+      engine_dir: dir.value.trim(),
+      tokens: num("#hyb-tokens"),
+      draft_len: num("#hyb-k"),
+      prefetch_steps: num("#hyb-w"),
+      predict_accuracy: num("#hyb-acc"),
+      route_inertia: num("#hyb-inertia"),
+      ssd_bw_gbs: num("#hyb-bw"),
+      vram_records: num("#hyb-vram"),
+      ram_records: num("#hyb-ram"),
+      expert_bytes: Math.round(num("#hyb-expert") * 1024 * 1024),
+    };
+  }
+
+  async function probe(path) {
+    const r = await api.hybridStatus(path || "");
+    paint((r && r.body) || r);
+  }
+
+  card.querySelector("#hybrid-save-dir").addEventListener("click", async () => {
+    try {
+      const r = await api.hybridConfig({ engine_dir: dir.value.trim() });
+      paint((r && r.body) || r);
+      toast(t("engines.hybridSaved"), { kind: "ok" });
+    } catch (e) {
+      toast(`${t("engines.hybridSaveFailed")}：${e.message || e}`, { kind: "err" });
+    }
+  });
+
+  card.querySelector("#hybrid-simulate").addEventListener("click", async (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    out.textContent = t("engines.hybridRunning");
+    try {
+      const r = await api.hybridSimulate(payload());
+      const p = (r && r.body) || r || {};
+      if (!p.ok) { out.textContent = `${t("engines.hybridFailed")}：${p.error || "?"}`; return; }
+      const cfg = p.config || {};
+      out.textContent = t("engines.hybridSimResult", {
+        toks: p.toks_per_s, hit: (Number(p.hit_rate) * 100).toFixed(1),
+        ssd: p.ssd_gb_per_token, k: cfg.draft_len, w: cfg.prefetch_steps,
+        best: p.worst_case_toks_per_s,
+      }) + (p.cached ? ` ${t("engines.hybridCached")}` : "");
+    } catch (e) {
+      out.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
+    } finally {
+      b.disabled = false;
+    }
+  });
+
+  card.querySelector("#hybrid-sweep").addEventListener("click", async (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    out.textContent = t("engines.hybridSweepRunning");
+    try {
+      const r = await api.hybridSweep({ ...payload(), drafts: [0, 1, 2, 3], windows: [1] });
+      const p = (r && r.body) || r || {};
+      if (!p.ok) { out.textContent = `${t("engines.hybridFailed")}：${p.error || "?"}`; return; }
+      const lines = p.rows.map((r2) =>
+        `K=${r2.draft_len} W=${r2.prefetch_steps} → ${r2.toks_per_s} tok/s · ` +
+        `${t("engines.hybridHit")} ${(Number(r2.hit_rate) * 100).toFixed(1)}% · ` +
+        `${r2.ssd_gb_per_token} GB/token`);
+      const verdict = p.mtp_pays_off
+        ? t("engines.hybridMtpYes", { x: p.mtp_gain })
+        : t("engines.hybridMtpNo", { x: p.mtp_gain || 1 });
+      out.textContent = `${lines.join("\n")}\n${t("engines.hybridBest", {
+        k: p.best.draft_len, w: p.best.prefetch_steps, toks: p.best.toks_per_s,
+      })}\n${verdict}`;
+    } catch (e) {
+      out.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
+    } finally {
+      b.disabled = false;
+    }
+  });
+
+  card.querySelector("#hybrid-recommend").addEventListener("click", async (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    out.textContent = t("engines.hybridRunning");
+    try {
+      const r = await api.hybridRecommend({
+        engine_dir: dir.value.trim(),
+        total_weights_gb: num("#hyb-total"),
+        active_weights_gb: num("#hyb-active"),
+        vram_gb: num("#hyb-vramgb"),
+        ram_gb: num("#hyb-ramgb"),
+        ssd_free_gb: num("#hyb-ssd"),
+        tokens: num("#hyb-tokens"),
+        draft_len: num("#hyb-k"),
+        prefetch_steps: num("#hyb-w"),
+        ssd_bw_gbs: num("#hyb-bw"),
+        predict_accuracy: num("#hyb-acc"),
+        route_inertia: num("#hyb-inertia"),
+      });
+      const p = (r && r.body) || r || {};
+      const plan = p.plan || {};
+      const d = p.derived || {};
+      const v = p.preview || null;
+      const head = t("engines.hybridRecommendHead", {
+        engine: plan.engine || "?", vram: plan.weights?.vram_gb ?? 0,
+        ram: plan.weights?.ram_gb ?? 0, ssd: plan.weights?.ssd_gb ?? 0,
+      });
+      const body = v
+        ? t("engines.hybridSimResult", {
+            toks: v.toks_per_s, hit: (Number(v.hit_rate) * 100).toFixed(1),
+            ssd: v.ssd_gb_per_token, k: v.config?.draft_len ?? 0,
+            w: v.config?.prefetch_steps ?? 1, best: v.worst_case_toks_per_s,
+          }) + ` · ${t("engines.hybridExpert", { mib: d.expert_mib ?? 0, n: d.vram_records ?? 0 })}`
+        : (p.note || "");
+      out.textContent = `${head}\n${body}`;
+    } catch (e) {
+      out.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
+    } finally {
+      b.disabled = false;
+    }
+  });
+
+  api.hybridStatus().then((r) => paint((r && r.body) || r)).catch(paintError);
 }
 
 function engineRow(e) {

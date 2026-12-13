@@ -1610,3 +1610,23 @@ html[data-theme="dark"] .agent-actions #agent-new-btn { color: #0b1020; }
 #magnitude-runtime-card .magnitude-plan summary { cursor: pointer; font-weight: 600; }
 #magnitude-runtime-card .magnitude-plan .hint { margin: 8px 0; }
 #magnitude-runtime-card .magnitude-plan .form-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+
+/* hybrid-engine: schedule preview card (simulation, next to Magnitude). */
+#hybrid-runtime-card { margin-top: 14px; }
+#hybrid-runtime-card .form-grid { margin-top: 10px; }
+#hybrid-runtime-card .form-actions { justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+/* The checkout path is a single long string; let it use the whole row. */
+#hybrid-runtime-card .form-row.wide { grid-column: 1 / -1; }
+#hybrid-runtime-card .magnitude-plan { margin-top: 12px; }
+#hybrid-runtime-card .magnitude-plan summary { cursor: pointer; font-weight: 600; }
+#hybrid-runtime-card .magnitude-plan .hint { margin: 8px 0; }
+#hybrid-runtime-card .magnitude-plan .form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+/* Multi-line results (one sweep cell per line) and a long path must not clip. */
+#hybrid-runtime-card .hybrid-out {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-variant-numeric: tabular-nums;
+}
+#hybrid-runtime-card #hybrid-dir { font-family: var(--font-mono, ui-monospace, monospace); }
