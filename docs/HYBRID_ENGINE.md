@@ -1,9 +1,50 @@
 # hybrid-engine × Kevrai：把两层结合变成可测的一件事
 
 2026-12-14 起，Kevrai 接入 [hybrid-engine](https://github.com/Bullobis/hybrid-engine)
-（MIT，v0.2.0）作为**调度预览**，接在已有的 Magnitude 卡片之后。
+（MIT），接在已有的 Magnitude 卡片之后。**2026-12-15 该仓库发布 v1.0.0：从公式仿真变成真引擎**，
+所以这一页现在讲两半：
 
-## 它是什么（已核实）
+| 半 | 目录 | 它是什么 | 本项目怎么用 |
+| --- | --- | --- | --- |
+| 真引擎 | `runtime/` | 真权重点盘、真 `pread`、int8 反量化、token 循环、投机回滚 | 「生成」「同机基准」按钮，**真出 token** |
+| 策略仿真 | `hybrid_engine/` | 用公式代替硬件的调度仿真 | 「运行仿真」「扫 K×W」「容量→预览」 |
+
+**两半的 tok/s 不可互相引用**：真引擎是 3 层 / 8 专家 / 2.6 M 参数的字符级模型，
+仿真是 62 层 / 256 专家 / 230 B 的形态估算。前者回答「能不能跑、跑多快」，后者回答「这套调度成不成立」。
+
+## 真引擎这一半（v1.0.0，2026-12-15 发布）
+
+- `runtime/` 9 个模块：`format.py`（HBEM 容器，4096 对齐、头部在尾）、`quant.py`（块 64 非对称
+  int8）、`store.py`（DEVICE arena / HOST / SSD 三级，`pread` + 层内合并）、`model.py`（RMSNorm /
+  RoPE / 因果注意力 / top-k 路由 / SwiGLU，前向与反传手写）、`engine.py`（token 循环、投机验证、
+  KV 回滚）、`train.py`（Adam + 余弦退火，训完直接导出 `.hbe`）、`cli.py`、`bench_runtime.py`、
+  `tokenizer.py`（字符级）。
+- 随仓库分发两个真训过的容器：`models/tiny_moe.hbe`（3.58 MB，3 层 / 8 专家 / 128 维 /
+  词表 159 / 训过 2.66 M token）、`models/draft.hbe`（0.17 MB 草稿）。
+- 需 numpy；**不需要 GPU、不需要 PyTorch**。「DEVICE 层」是 numpy arena，是 VRAM 的容量模型。
+- 自带 9 条运行时测试，其中两条是硬约束：流式与常驻 logits 偏差 < 1e-4（实测 0.0）；
+  贪心采样下投机与纯贪心逐字符相同。
+
+本机实测（2 核云主机，2026-12-15）：
+
+| 配置 | tok/s | 接受率 | SSD 读 |
+| --- | --- | --- | --- |
+| resident（全常驻） | ~1170 | — | 0 |
+| stream | ~1230 | — | 2.10 MB / 14 次 pread |
+| stream + spec2 | ~1130–1280 | 0.70 | 2.21 MB / 15 次 |
+| stream + spec4 | ~795–863 | 0.35 | 2.65 MB / 18 次 |
+
+三件事必须说清楚：
+
+1. **这里 spec2 只有约 1.03×，spec4 反而 0.70×**。和仿真层的「MTP ×1.28」不矛盾：仿真里每轮
+   读一整个窗口（62 层 × top-8），摊薄收益大；真引擎模型小、算力占主导，草稿的额外前向就不再白送。
+2. **resident 与 stream 几乎相同**，因为默认 `dev_records=24` 恰好装得下全部 24 条专家记录
+   （3 层 × 8 专家），没有发生驱逐。把 arena 调小才看得到代价：24 → 3 条时 1095 → 514 tok/s，
+   而 SSD 字节数一直是 2.21 MB（合并读没变）——**慢在换入换出，不在读盘**。这正是仿真层
+   建模的那件事，现在可以在真引擎上复现。
+3. 2 核机器上噪声大（同一配置三次差 ±10%），所以卡片显示单次实测值，不做平滑。
+
+## 仿真这一半（v0.2.0，未变）
 
 - 纯 Python、只用标准库；`hybrid_engine/` 共 15 个模块、约 2.3k 行。
 - 三层责任人分工：模型形态取 MiniMax（稀疏 MoE + MTP 草稿 + GQA）、权重驻留取
@@ -52,9 +93,12 @@ API：
 ```text
 GET  /api/hybrid/status
 POST /api/hybrid/config       # 记住 checkout 路径
-POST /api/hybrid/simulate
-POST /api/hybrid/sweep
-POST /api/hybrid/recommend
+POST /api/hybrid/simulate     # 仿真
+POST /api/hybrid/sweep        # 仿真
+POST /api/hybrid/recommend    # 仿真
+POST /api/hybrid/models       # 真引擎：读容器头部
+POST /api/hybrid/generate     # 真引擎：真出 token
+POST /api/hybrid/bench        # 真引擎：resident / stream / spec 同机对比
 ```
 
 Electron / 渲染层：`api:hybrid:*` 五个 IPC（simulate 180s、sweep 600s 超时，
@@ -64,11 +108,12 @@ Electron / 渲染层：`api:hybrid:*` 五个 IPC（simulate 180s、sweep 600s �
 ## 怎么用
 
 1. `git clone https://github.com/Bullobis/hybrid-engine.git`（或用环境变量
-   `KEVRAI_HYBRID_ENGINE` 指过去）。
-2. 引擎页 → hybrid 卡片 → 填路径 → 「记住路径」。
-3. 「运行仿真」看单点：tok/s、严格命中率、每 token SSD 字节。
-4. 「扫 K×W」看 K=0..3、W=1 的四行结果与最优配置，以及 MTP 是否净正收益。
-5. 「容量规划 → 预览」把第一组容量数字推导成记录数，再跑一次预览。
+   `KEVRAI_HYBRID_ENGINE` 指过去），`git checkout v1.0.0` 才有 `runtime/`。
+2. 引擎页 → hybrid 卡片 → 填路径 → 「记住路径」。状态会分别显示仿真层版本与真引擎版本。
+3. **真引擎**：选容器 → 填提示词 → 「生成」，看到真 token 与实测 tok/s / 接受率 / SSD 字节；
+   「同机基准对比」跑 resident / stream / stream+spec 三档。
+4. **仿真**：「运行仿真」看单点；「扫 K×W」看 K=0..3、W=1；「容量规划 → 预览」把容量数字
+   推导成记录数再估算吞吐。
 
 ## 实测（本机，2026-12-14）
 
@@ -100,7 +145,11 @@ python3 -c "import cProfile,pstats; ..."   # 40 tokens / K=2
 - **需要本机 Python 3.10+**。冻结的 sidecar 不内置解释器；Windows 上如果没有
   `python3`，状态会显示「未检测到」并给出原因，而不是假装能用。
 - **不自动克隆、不自动安装**：仓库路径由用户提供。
-- **不代替推理**：这里得出的 W/K 只是建议，实际加载仍走 llama.cpp / Magnitude。
+- **真引擎不是聊天模型**：2.6 M 参数、字符级词表 159、语料 2 MB，输出是代码片段风格。
+  它证明的是「这套三级驻留 + 投机在真代码路径上能跑」，不是「能当助手」。
+- **真引擎的 DEVICE 层是 RAM 里的固定 arena**，不是显存；没有 GPU kernel、没有 SIMD、
+  单线程 numpy。绝对 tok/s 只能和它自己比。
+- **仿真仍然不代替推理**：那边得出的 W/K 只是建议，实际加载仍走 llama.cpp / Magnitude。
 - **v0.2.0 结论仍待真机复核**：相图用单 seed，成立条件边界要在真实路由轨迹上验。
 - 与 KV 快照的关系不变：Magnitude 管自己的 KV，llama.cpp 继续用 slot 快照，
   同一模型不同时挂两套。

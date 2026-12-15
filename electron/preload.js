@@ -274,6 +274,9 @@ const api = {
   hybridSimulate:  (payload) => invoke("api:hybrid:simulate", payload || {}),
   hybridSweep:     (payload) => invoke("api:hybrid:sweep", payload || {}),
   hybridRecommend: (payload) => invoke("api:hybrid:recommend", payload || {}),
+  hybridModels: (payload) => invoke("api:hybrid:models", payload || {}),
+  hybridGenerate: (payload) => invoke("api:hybrid:generate", payload || {}),
+  hybridBench: (payload) => invoke("api:hybrid:bench", payload || {}),
 
   // ----- 通道补全：后端早已实现、此前无桥接的能力 -----
   // 用途槽位

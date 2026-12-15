@@ -2025,6 +2025,14 @@ function registerIpc() {
     sidecarFetch("/api/hybrid/sweep", { method: "POST", body: payload || {}, timeoutMs: 600_000 }));
   ipcMain.handle("api:hybrid:recommend", async (_e, payload) =>
     sidecarFetch("/api/hybrid/recommend", { method: "POST", body: payload || {}, timeoutMs: 180_000 }));
+  // v1.0.0 real engine: this spawns python3 and loads weights, so it is the
+  // same 180 s budget as a simulation, not the default 30 s.
+  ipcMain.handle("api:hybrid:models", async (_e, payload) =>
+    sidecarFetch("/api/hybrid/models", { method: "POST", body: payload || {}, timeoutMs: 60_000 }));
+  ipcMain.handle("api:hybrid:generate", async (_e, payload) =>
+    sidecarFetch("/api/hybrid/generate", { method: "POST", body: payload || {}, timeoutMs: 180_000 }));
+  ipcMain.handle("api:hybrid:bench", async (_e, payload) =>
+    sidecarFetch("/api/hybrid/bench", { method: "POST", body: payload || {}, timeoutMs: 180_000 }));
 
   // 3D 生成
   ipcMain.handle("api:3d:capabilities", async () =>

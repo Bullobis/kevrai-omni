@@ -8,7 +8,7 @@
 | 技术 | 结论 | 许可证 | 对 Kevrai 的意义 |
 | --- | --- | --- | --- |
 | Magnitude 0.3.x | adopt / external | Apache-2.0 | GPU/RAM/SSD 专家分层，接超大稀疏 MoE |
-| hybrid-engine 0.2.0 | adopt / 仿真 | MIT | 三项目结合的调度策略层，回答「这套组合在这台机器上成不成立」 |
+| hybrid-engine 1.0.0 | adopt / 真引擎 | MIT | v1.0.0 起带可运行 runtime/：真权重点盘、真 pread、真 token 循环；仿真层保留 |
 | SparkJS 2.4 | trial | MIT | 真实照片 3DGS 世界的候选渲染器，但要 Three.js r180+ |
 | Panoramax Web Viewer | hold / 参考 | MIT | 街景数据模型与交互参考，不整体引入 |
 | MCP 2026-07-28 规范 | trial | 规范公开 | Agent 运行时需要双协议，不能写死旧 session |
@@ -101,11 +101,16 @@
 
 ## 10. hybrid-engine（三项目结合的调度策略层）
 
-- 现状：`Bullobis/hybrid-engine`，MIT，v0.2.0；纯 Python 标准库，`hybrid_engine/` 15 个模块约 2.3k 行，33 条不变量/行为测试。
+- 现状：`Bullobis/hybrid-engine`，MIT；**v1.0.0（2026-12-15）新加 `runtime/`**——9 个模块，真权重、
+  真 `pread`、块 64 int8、token 循环、投机验证与 KV 回滚，随仓库带 3.58 MB 的 2.6 M 参数 MoE 容器；
+  `hybrid_engine/`（v0.2.0 的 15 个模块 / 33 条测试）原样保留，仍只做策略仿真。
 - 做的事：把 MiniMax 的模型形态（稀疏 MoE + MTP + GQA）、Magnitude 的权重三级驻留、MNN 的执行层放进同一个仿真里，测「预取命中率 vs 投机读放大」。
 - 关键结论（v0.2.0 口径）：预取字节要到 DMA 完成才到账，所以最优窗口是 **W=1**；MTP 与窗口宽度必须解耦，解耦后 MTP 在惯性 >0 时净正收益。
 - 边界：仿真不是基准，`compute_ms` 是参数化估算，`predict_accuracy` 是外生旋钮；不含权重、不含 GPU kernel，不能当推理服务。
-- 接入：`python/app/hybrid_runtime.py` + `/api/hybrid/*` + 引擎页第三张卡片；子进程调用、不 import 包里代码、输出一律带 `simulated=true`。
+- 接入：`python/app/hybrid_runtime.py` + `/api/hybrid/*` + 引擎页第三张卡片；子进程调用、不 import 包里代码。
+  仿真接口带 `simulated=true`，真引擎接口带 `real=true`，两边的 tok/s 在文档与 UI 里都不互相引用（2.6 M vs 230 B）。
+- 本机实测（2 核）：真引擎 stream 约 1230 tok/s、spec2 约 1.03×、arena 24→3 条时 1095→514 tok/s
+  而 SSD 字节不变——「慢在换入换出，不在读盘」。
 - 结论：**adopt / 仿真**。补上容量规划缺的「吞吐维度」，但不承诺真机 tok/s。
 
 来源：<https://github.com/Bullobis/hybrid-engine>（README、架构设计、CHANGELOG-v0.2.0）

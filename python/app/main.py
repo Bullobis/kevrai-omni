@@ -4928,6 +4928,32 @@ def magnitude_models(base_url: str | None = None) -> dict[str, Any]:
     return magnitude_runtime.list_models(base_url=base_url)
 
 
+class HybridRunReq(BaseModel):
+    """v1.0.0 real engine: a real token loop, not the policy simulator."""
+
+    engine_dir: str | None = None
+    model: str = "tiny_moe.hbe"
+    prompt: str = "static int "
+    n: int = 64
+    spec: int = 0
+    temp: float = 0.0
+    seed: int = 0
+    resident: bool = False
+    dev_records: int = 24
+    host_mb: int = 12
+
+
+class HybridBenchReq(BaseModel):
+    engine_dir: str | None = None
+    model: str = "tiny_moe.hbe"
+    prompt: str = "static int "
+    n: int = 96
+    specs: list[int] | None = None
+    seed: int = 0
+    dev_records: int = 24
+    host_mb: int = 12
+
+
 @app.post("/api/magnitude/plan")
 def magnitude_plan(req: MagnitudePlanReq) -> dict[str, Any]:
     """按 GPU / RAM / SSD 做容量分层；不做速度承诺。"""
@@ -4967,6 +4993,28 @@ def hybrid_sweep(req: HybridSweepReq) -> dict[str, Any]:
 def hybrid_recommend(req: HybridRecommendReq) -> dict[str, Any]:
     """容量规划 + 调度预览：先判断放不放得下，再估算这套调度跑多快。"""
     return hybrid_runtime.recommend(req.model_dump())
+
+
+@app.post("/api/hybrid/models")
+def hybrid_models(req: HybridRunReq) -> dict[str, Any]:
+    """检查一个容器：层数 / 专家数 / 稠密与专家权重大小。"""
+    return hybrid_runtime.inspect_model(req.model_dump())
+
+
+@app.post("/api/hybrid/generate")
+def hybrid_generate(req: HybridRunReq) -> dict[str, Any]:
+    """真引擎生成：真权重、真 pread、真 token 循环。
+
+    返回 ``real=true``，与仿真接口的 ``simulated=true`` 互不混用：
+    这里是 2.6M 参数的字符级模型，那边是 62 层 230B 的形态估算。
+    """
+    return hybrid_runtime.generate(req.model_dump())
+
+
+@app.post("/api/hybrid/bench")
+def hybrid_bench(req: HybridBenchReq) -> dict[str, Any]:
+    """同机对比 resident / stream / stream+spec（真引擎实测）。"""
+    return hybrid_runtime.bench(req.model_dump())
 
 
 @app.get("/api/vllm/status")

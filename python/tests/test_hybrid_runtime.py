@@ -308,3 +308,191 @@ def test_discovery_walks_up_from_cwd_and_reports_what_it_searched(
     # An empty answer still has to tell the user where we looked.
     assert status["searched"]
     assert "hybrid-engine" in status["missing"][0]
+
+
+# ---------------------------------------------------------------------------
+# v1.0.0: the real engine half (runtime/)
+#
+# Same rule as above: the checkout may be absent in CI, so these fakes expose
+# exactly the surface our drivers import (``runtime.engine.Engine``,
+# ``runtime.format.read_index``) and return deterministic numbers.  What is
+# under test is the glue: prompt/n/spec clamping, prompt stripping, honest
+# ``real=true`` labelling, and refusing model names that are really paths.
+# ---------------------------------------------------------------------------
+
+FAKE_RT_INIT = '__version__ = "1.0.0"\n'
+
+FAKE_RT_ENGINE = textwrap.dedent('''
+class _Store:
+    def report(self):
+        return {"dev_hit": 100, "host_hit": 0, "ssd_read": 20, "ssd_bytes": 2048,
+                "preads": 5, "read_ms": 0.5, "file_read_ms": 0.5}
+
+
+class Engine:
+    def __init__(self, model, tok, draft=None, stream=True, dev_records=24,
+                 host_mb=12):
+        self.model, self.tok, self.draft = model, tok, draft
+        self.stream, self.dev_records, self.host_mb = stream, dev_records, host_mb
+        self.dense_bytes = 1234
+        self.store = _Store() if stream else None
+
+    def generate(self, prompt, max_new=64, temperature=0.0, seed=0, spec_k=0):
+        text = prompt + "x = 0;"
+        st = {"mode": "spec" if spec_k else "plain", "prefill_tokens": len(prompt),
+              "target_tokens": max_new, "target_forwards": 3, "drafted": 4,
+              "accepted": 2, "rejected": 1, "rollbacks": 1, "new_tokens": max_new + 1,
+              "wall_s": 0.01, "tok_per_s": 1000.0 + spec_k,
+              "target_tokens_per_s": 1200.0,
+              "accept_rate": 0.5 if spec_k else 0.0}
+        return text, st
+''')
+
+FAKE_RT_FORMAT = textwrap.dedent('''
+class _T:
+    def __init__(self, n):
+        self.nbytes = n
+
+
+class _Idx:
+    config = {"n_layer": 3, "d_model": 128, "n_expert": 8, "expert_hidden": 256,
+              "vocab": 159, "top_k": 2}
+    file_size = 3576064
+    tensors = {"a.weight": _T(1000), "blk.0.expert.0.w": _T(2000)}
+
+
+def read_index(path):
+    return _Idx()
+''')
+
+
+@pytest.fixture()
+def fake_real_engine(tmp_path, monkeypatch):
+    d = tmp_path / "hybrid-engine"
+    pkg = d / "hybrid_engine"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text(FAKE_INIT, encoding="utf-8")
+    (pkg / "config.py").write_text(FAKE_CONFIG, encoding="utf-8")
+    (pkg / "sim.py").write_text(FAKE_SIM, encoding="utf-8")
+    rt = d / "runtime"
+    rt.mkdir()
+    (rt / "__init__.py").write_text(FAKE_RT_INIT, encoding="utf-8")
+    (rt / "engine.py").write_text(FAKE_RT_ENGINE, encoding="utf-8")
+    (rt / "format.py").write_text(FAKE_RT_FORMAT, encoding="utf-8")
+    models = d / "models"
+    models.mkdir()
+    (models / "tiny_moe.hbe").write_bytes(b"hbe")
+    (models / "tiny_moe.tok.json").write_text("{}", encoding="utf-8")
+    (models / "draft.hbe").write_bytes(b"hbe")
+    (models / "draft.tok.json").write_text("{}", encoding="utf-8")
+    (models / "orphan.hbe").write_bytes(b"hbe")  # no tokenizer beside it
+    monkeypatch.setenv("KEVRAI_HYBRID_ENGINE", str(d))
+    monkeypatch.setattr(hybrid_runtime, "_data_root", lambda: tmp_path / "data")
+    return d
+
+
+def test_status_separates_the_simulator_from_the_real_runtime(fake_real_engine):
+    st = hybrid_runtime.status()
+    assert st["version"] == "9.9.9"          # policy layer
+    assert st["runtime_version"] == "1.0.0"  # real engine
+    assert st["runtime"] is True
+    names = {m["name"]: m for m in st["models"]}
+    assert names["tiny_moe.hbe"]["usable"] is True
+    # A container without its .tok.json cannot run; say so instead of trying.
+    assert names["orphan.hbe"]["usable"] is False
+    assert names["orphan.hbe"]["tokenizer"] == ""
+
+
+def test_generate_returns_real_text_and_strips_the_prompt(fake_real_engine):
+    out = hybrid_runtime.generate({"prompt": "int ", "n": 20, "spec": 3})
+    assert out["ok"] is True and out["real"] is True and out["simulated"] is False
+    assert out["completion"] == "x = 0;"
+    assert out["mode"] == "spec" and out["accept_rate"] == 0.5
+    assert out["residency"]["ssd_bytes"] == 2048
+    assert out["tok_per_s"] == 1003.0
+
+
+def test_generate_clamps_n_and_spec(fake_real_engine):
+    out = hybrid_runtime.generate({"n": 10_000, "spec": 99})
+    assert out["ok"] is True
+    assert out["new_tokens"] == hybrid_runtime.MAX_NEW_TOKENS + 1
+    # spec was clamped to MAX_SPEC, and the fake echoes it in tok/s
+    assert out["tok_per_s"] == 1000.0 + hybrid_runtime.MAX_SPEC
+
+
+def test_generate_refuses_a_path_instead_of_a_model_name(fake_real_engine):
+    for bad in ("../draft.hbe", "sub/tiny_moe.hbe", ".hidden"):
+        out = hybrid_runtime.generate({"model": bad})
+        assert out["ok"] is False
+        assert "models/" in out["error"]
+
+
+def test_generate_says_plainly_when_runtime_is_missing(fake_engine):
+    out = hybrid_runtime.generate({})
+    assert out["ok"] is False
+    assert "runtime/" in out["error"]
+    assert hybrid_runtime.status()["runtime"] is False
+
+
+def test_bench_labels_rows_and_picks_the_best_spec(fake_real_engine):
+    out = hybrid_runtime.bench({"n": 64, "specs": [2, 4]})
+    assert out["ok"] is True and out["real"] is True
+    labels = [r["label"] for r in out["rows"]]
+    assert labels == ["resident", "stream", "stream+spec2", "stream+spec4"]
+    assert out["best"] == "stream+spec4"
+    assert out["spec_gain"] > 1.0
+
+
+def test_inspect_reports_params_and_weight_split(fake_real_engine):
+    out = hybrid_runtime.inspect_model({"model": "tiny_moe.hbe"})
+    assert out["ok"] is True
+    assert out["dense_mb"] == 0.001 and out["expert_mb"] == 0.002
+    assert out["params_m"] > 0
+
+
+def test_api_routes_for_the_real_engine(fake_real_engine):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    c = TestClient(app)
+    m = c.post("/api/hybrid/models", json={"model": "tiny_moe.hbe"}).json()
+    assert m["ok"] is True and m["config"]["n_layer"] == 3
+    g = c.post("/api/hybrid/generate", json={"n": 8, "spec": 2}).json()
+    assert g["real"] is True and g["completion"] == "x = 0;"
+    b = c.post("/api/hybrid/bench", json={"n": 8}).json()
+    assert b["ok"] is True and len(b["rows"]) == 4
+
+
+def test_real_runtime_if_present_emits_tokens():
+    """Optional: on a machine with the v1.0.0 checkout, the real engine must run."""
+    engine = hybrid_runtime.find_engine()
+    if not engine or not hybrid_runtime._python():
+        pytest.skip("no hybrid-engine checkout on this machine")
+    if not hybrid_runtime.runtime_available(engine):
+        pytest.skip("checkout predates v1.0.0 (no runtime/)")
+    models = [m for m in hybrid_runtime.list_models(engine) if m["usable"]]
+    if not models:
+        pytest.skip("no usable container in models/")
+
+    out = hybrid_runtime.generate({"model": models[0]["name"], "n": 8, "spec": 0})
+    assert out["ok"], out.get("error")
+    assert out["real"] is True and out["simulated"] is False
+    assert out["new_tokens"] >= 8
+    assert out["tok_per_s"] > 0
+    # Real counters, not placeholders: byte counts come from os.pread returns.
+    assert out["residency"]["ssd_bytes"] > 0 or out["residency"]["dev_hit"] > 0
+
+    b = hybrid_runtime.bench({"model": models[0]["name"], "n": 16, "specs": [2]})
+    assert b["ok"], b.get("error")
+    assert len(b["rows"]) == 3
+    assert all(r["tok_per_s"] > 0 for r in b["rows"])
+
+
+def test_target_model_sorts_before_the_draft(fake_real_engine):
+    """A <select> that defaults to draft.hbe would benchmark the wrong model."""
+    names = [m["name"] for m in hybrid_runtime.list_models(fake_real_engine)]
+    assert names[0] == "tiny_moe.hbe"          # runnable target first
+    assert names.index("draft.hbe") < names.index("orphan.hbe")
+    roles = {m["name"]: m["role"] for m in hybrid_runtime.status()["models"]}
+    assert roles["draft.hbe"] == "draft"

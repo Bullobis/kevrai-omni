@@ -78,6 +78,17 @@
 本机实测（40 tokens、K=2、W=1）：10.73 tok/s、严格命中 89.1%、0.53 GB/token；
 K=0 对照 8.37 tok/s，MTP 净收益 ×1.28。以上为仿真，不是真机 tok/s。
 
+**2026-12-15 补：该仓库发布 v1.0.0，从仿真变成真引擎。** 卡片因此分为两半，同一张卡、两个标签：
+
+- 真引擎（`runtime/`）：`POST /api/hybrid/models|generate|bench`，真权重、真 `pread`、int8 反量化、
+  token 循环与投机回滚；选容器、填提示词即可真出 token，也可一键跑 resident / stream / stream+spec 同机对比；
+- 仿真（`hybrid_engine/`）：原有五个接口不变，仍标注 `simulated=true`；
+- 两个 tok/s 不互相引用：真引擎 3 层 / 8 专家 / 2.6 M 参数，仿真是 62 层 / 230 B 的形态估算；
+- 模型名只接受 `models/` 下的裸文件名，路径式输入直接拒绝（不做 `basename` 静默纠正）。
+
+本机实测（2 核）：stream 约 1230 tok/s，spec2 约 1.03×、spec4 0.70×；arena 从 24 条降到 3 条时
+1095 → 514 tok/s，而 SSD 字节恒为 2.21 MB——真引擎复现了仿真层「容量换速度、读盘不是瓶颈」的判断。
+
 详见 `docs/HYBRID_ENGINE.md`。
 
 ## 兼容性
@@ -113,6 +124,8 @@ K=0 对照 8.37 tok/s，MTP 净收益 ×1.28。以上为仿真，不是真机 to
 - 外部 Mesh 碰撞体仍是包围盒近似，不是精确三角网碰撞。
 - Magnitude 只做了服务探测与容量规划：本机未安装其 CLI、未下载真实权重，
   因此没有实测 tokens/s；在线状态用本地假 OpenAI 服务验证。
-- hybrid-engine 只有 CPU 仿真：`compute_ms` 是参数化估算，预测精度是外生旋钮，
-  因此卡片上的 tok/s 只能横向比较配置，不能与厂商数字对比；需要本机 Python 3.10+。
+- hybrid-engine 的仿真层只有 CPU 公式：`compute_ms` 是参数化估算，预测精度是外生旋钮，
+  因此仿真 tok/s 只能横向比较配置，不能与厂商数字对比；需要本机 Python 3.10+。
+- 真引擎是 2.6 M 参数、字符级词表 159 的原型，输出为代码片段风格；DEVICE 层是 RAM 中的固定
+  arena（VRAM 的容量模型），无 GPU kernel / SIMD，绝对 tok/s 只能与它自己比。
 - Windows / macOS 安装包由 tag 触发的 GitHub Actions 构建；本机只实测 Linux。

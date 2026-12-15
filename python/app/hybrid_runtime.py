@@ -51,6 +51,13 @@ MAX_SWEEP_CELLS = 16
 RUN_TIMEOUT_S = 120
 SWEEP_TIMEOUT_S = 600
 
+#: v1.0.0 added ``runtime/``: a real token loop, not a simulation.  These bound
+#: the *real* run so one click cannot occupy the CPU for a minute.
+MAX_NEW_TOKENS = 256
+MAX_SPEC = 8
+MAX_PROMPT = 200
+GEN_TIMEOUT_S = 180
+
 _DRIVER = r"""
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -70,9 +77,83 @@ print(json.dumps(Simulation(m, hw, s).run().as_dict()))
 """
 
 _VERSION_DRIVER = (
-    "import sys; sys.path.insert(0, sys.argv[1]);"
-    "import hybrid_engine; print(hybrid_engine.__version__)"
+    "import sys, json, os; sys.path.insert(0, sys.argv[1]);"
+    "import hybrid_engine; out = {'policy': hybrid_engine.__version__};"
+    "p = os.path.join(sys.argv[1], 'runtime', '__init__.py');"
+    "out['runtime'] = (__import__('importlib.util', fromlist=['x'])"
+    ".spec_from_file_location('_rt_ver', p).loader"
+    ".get_data(p).decode().split('__version__ = ')[1].split('\\n')[0].strip('\" '))"
+    " if os.path.isfile(p) else '';"
+    "print(json.dumps(out))"
 )
+
+#: Real inference driver.  ``runtime`` needs numpy, which the frozen sidecar
+#: bundles but a plain ``python3`` may or may not have -- so this is a separate
+#: probe and a missing numpy is reported as such, not as "engine broken".
+_RT_DRIVER = r"""
+import json, sys, time
+sys.path.insert(0, sys.argv[1])
+cfg = json.loads(sys.argv[2])
+from runtime.engine import Engine
+t0 = time.perf_counter()
+eng = Engine(cfg["model"], cfg["tok"], cfg["draft"],
+             stream=not cfg["resident"], dev_records=cfg["dev_records"],
+             host_mb=cfg["host_mb"])
+load_s = time.perf_counter() - t0
+text, st = eng.generate(cfg["prompt"], max_new=cfg["n"],
+                        temperature=cfg["temp"], seed=cfg["seed"],
+                        spec_k=cfg["spec"])
+st["load_s"] = round(load_s, 6)
+st["dense_bytes"] = eng.dense_bytes
+if eng.store is not None:
+    st["store"] = eng.store.report()
+print(json.dumps({"text": text, "stats": st}))
+"""
+
+#: Inspect driver: reads the container index only, no forward pass.
+_RT_INSPECT_DRIVER = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+cfg = json.loads(sys.argv[2])
+from runtime.format import read_index
+idx = read_index(cfg["model"])
+kinds = {}
+for name, t in idx.tensors.items():
+    kind = "expert" if ".expert." in name else "dense"
+    kinds[kind] = kinds.get(kind, 0) + t.nbytes
+print(json.dumps({"config": idx.config, "file_bytes": idx.file_size,
+                  "tensors": len(idx.tensors), "bytes": kinds}))
+"""
+
+#: Bench driver: the engine's own resident / stream / stream+spec comparison.
+_RT_BENCH_DRIVER = r"""
+import json, sys, time
+sys.path.insert(0, sys.argv[1])
+cfg = json.loads(sys.argv[2])
+from runtime.engine import Engine
+
+def one(resident, spec):
+    t0 = time.perf_counter()
+    eng = Engine(cfg["model"], cfg["tok"], None if resident else cfg["draft"],
+                 stream=not resident, dev_records=cfg["dev_records"],
+                 host_mb=cfg["host_mb"])
+    load_s = time.perf_counter() - t0
+    text, st = eng.generate(cfg["prompt"], max_new=cfg["n"], seed=cfg["seed"],
+                            spec_k=spec)
+    store = eng.store.report() if eng.store is not None else None
+    return {"label": ("resident" if resident else "stream") + (f"+spec{spec}" if spec else ""),
+            "text": text[len(cfg["prompt"]):][:80], "load_s": round(load_s, 6),
+            "tok_per_s": st.get("tok_per_s"), "target_tokens_per_s": st.get("target_tokens_per_s"),
+            "accept_rate": st.get("accept_rate"), "target_forwards": st.get("target_forwards"),
+            "wall_s": st.get("wall_s"),
+            "ssd_MB": round((store or {}).get("ssd_bytes", 0) / 1e6, 3),
+            "preads": (store or {}).get("preads")}
+
+rows = [one(True, 0), one(False, 0)]
+for k in cfg["spec"]:
+    rows.append(one(False, k))
+print(json.dumps({"rows": rows}))
+"""
 
 
 def _data_root() -> Path:
@@ -208,13 +289,14 @@ def _python() -> str:
     return ""
 
 
-def _run(python: str, engine: Path, cfg: dict[str, Any],
-         timeout: float) -> tuple[dict[str, Any] | None, str]:
-    """Run one simulation in a subprocess; never import the package in-process."""
+def _run(python: str, engine: Path, cfg: dict[str, Any], timeout: float,
+         driver: str = _DRIVER,
+         label: str = "仿真") -> tuple[dict[str, Any] | None, str]:
+    """Run one pass in a subprocess; never import the package in-process."""
     payload = json.dumps(cfg, ensure_ascii=False)
     try:
         proc = subprocess.run(  # noqa: S603 - list argv, no shell, paths validated
-            [python, "-c", _DRIVER, str(engine), payload],
+            [python, "-c", driver, str(engine), payload],
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -222,7 +304,7 @@ def _run(python: str, engine: Path, cfg: dict[str, Any],
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return None, f"仿真超时（>{int(timeout)}s）"
+        return None, f"{label}超时（>{int(timeout)}s）"
     except OSError as e:
         return None, f"无法启动 {python}：{e}"
     if proc.returncode != 0:
@@ -230,13 +312,13 @@ def _run(python: str, engine: Path, cfg: dict[str, Any],
         return None, (tail[-1][:300] if tail else f"退出码 {proc.returncode}")
     out = (proc.stdout or "").strip().splitlines()
     if not out:
-        return None, "仿真没有输出"
+        return None, f"{label}没有输出"
     try:
         data = json.loads(out[-1])
     except ValueError:
-        return None, "仿真输出不是 JSON"
+        return None, f"{label}输出不是 JSON"
     if not isinstance(data, dict):
-        return None, "仿真输出结构异常"
+        return None, f"{label}输出结构异常"
     return data, ""
 
 
@@ -249,6 +331,7 @@ def status(base_url: str | None = None) -> dict[str, Any]:
     engine = find_engine(base_url)
     python = _python()
     version = ""
+    runtime_version = ""
     if engine and python:
         try:
             proc = subprocess.run(  # noqa: S603 - validated path + list argv
@@ -260,7 +343,13 @@ def status(base_url: str | None = None) -> dict[str, Any]:
                 check=False,
             )
             if proc.returncode == 0:
-                version = (proc.stdout or "").strip().splitlines()[-1][:40]
+                line = (proc.stdout or "").strip().splitlines()[-1] if proc.stdout else ""
+                try:
+                    vers = json.loads(line)
+                    version = str(vers.get("policy") or "")[:40]
+                    runtime_version = str(vers.get("runtime") or "")[:40]
+                except ValueError:
+                    version = line[:40]
         except (subprocess.SubprocessError, OSError):
             version = ""
     missing = []
@@ -276,6 +365,8 @@ def status(base_url: str | None = None) -> dict[str, Any]:
         )
     if not python:
         missing.append("未找到 python3（仿真需要本机 Python 3.10+）")
+    rt = runtime_available(engine)
+    models = list_models(engine) if engine and rt else []
     return {
         "ok": True,
         "available": bool(engine and python),
@@ -283,15 +374,265 @@ def status(base_url: str | None = None) -> dict[str, Any]:
         "config_path": str(_config_path()),
         "python": python,
         "version": version,
+        "runtime_version": runtime_version,
         "license": "MIT",
         "simulated": True,
+        # v1.0.0 half: real weights, real pread, real token loop.
+        "runtime": rt,
+        "models": models,
         "missing": missing,
         "searched": searched,
         "note": (
-            "hybrid-engine 是调度策略原型（仿真），不是推理服务；"
-            "真实模型仍由 llama.cpp 或 Magnitude 运行。"
+            "仿真（hybrid_engine/）回答「这套调度成不成立」；"
+            "真引擎（runtime/）会真的加载权重、读盘并输出 token。"
+            "两边的 tok/s 不可互相引用。"
         ),
         "defaults": defaults(),
+    }
+
+
+# ---------------------------------------------------------------------------
+# v1.0.0: the real engine (runtime/)
+#
+# Until v0.2.0 this module could only *simulate*.  v1.0.0 added ``runtime/``:
+# real weights, real pread, real int8 dequant, a real token loop and real
+# speculative rollback -- a 2.6M-parameter char-level MoE that actually emits
+# tokens.  So the connector now has two halves and never mixes their numbers:
+#
+#   simulate()/sweep()   -> policy layer, 62 layers / 256 experts, formula-based
+#   generate()/bench()   -> real engine, 3 layers / 8 experts, measured
+#
+# The two tok/s figures are not comparable (2.6M vs 230B parameters); every
+# payload carries ``real: true`` or ``simulated: true`` so the UI can label them.
+# ---------------------------------------------------------------------------
+
+def runtime_available(engine: Path | None) -> bool:
+    if engine is None:
+        return False
+    return (engine / "runtime" / "engine.py").is_file() and (
+        engine / "runtime" / "__init__.py"
+    ).is_file()
+
+
+def list_models(engine: Path) -> list[dict[str, Any]]:
+    """Containers shipped inside the checkout's ``models/`` directory.
+
+    Only ``*.hbe`` files inside that directory are advertised; the runtime needs
+    a matching ``.tok.json`` beside it, so a container without one is listed as
+    unusable rather than silently attempted.
+    """
+    out: list[dict[str, Any]] = []
+    mdir = engine / "models"
+    if not mdir.is_dir():
+        return out
+    for f in mdir.glob("*.hbe"):
+        tok = f.with_suffix("").with_suffix(".tok.json")
+        out.append({
+            "name": f.name,
+            "size_mb": round(f.stat().st_size / 1e6, 2),
+            "tokenizer": tok.name if tok.is_file() else "",
+            "usable": tok.is_file(),
+            # The draft model is 20x smaller than the target; putting it first in
+            # a <select> would silently benchmark the wrong thing.
+            "role": "draft" if f.stem.startswith("draft") else "target",
+        })
+    # Runnable first, target before draft, biggest first -- so the <select>
+    # opens on something that actually works and is actually the model.
+    out.sort(key=lambda m: (not m["usable"], m["role"] == "draft", -m["size_mb"]))
+    return out
+
+
+def _resolve_model(engine: Path, name: Any) -> tuple[Path | None, str]:
+    """Only ``<engine>/models/<something>.hbe`` is reachable from the API."""
+    models_dir = (engine / "models").resolve()
+    wanted = str(name or "tiny_moe.hbe").strip() or "tiny_moe.hbe"
+    # A bare file name only: no separators, no traversal. Taking Path().name
+    # silently would turn "../draft.hbe" into a valid model, which reads as
+    # "the path worked" -- a lie worth refusing instead.
+    if "/" in wanted or "\\" in wanted or wanted.startswith("."):
+        return None, f"模型名只能是 models/ 下的文件名：{wanted}"
+    cand = (models_dir / wanted).resolve()
+    with contextlib.suppress(ValueError):
+        if cand.is_relative_to(models_dir) and cand.suffix == ".hbe" and cand.is_file():
+            return cand, ""
+    return None, f"模型不在 {models_dir} 里：{wanted}"
+
+
+def _rt_cfg(engine: Path, model: Path, src: dict[str, Any]) -> dict[str, Any] | None:
+    tok = model.with_suffix("").with_suffix(".tok.json")
+    if not tok.is_file():
+        return None
+    draft = model.parent / "draft.hbe"
+    draft_tok = draft.with_suffix("").with_suffix(".tok.json")
+    use_draft = draft.is_file() and draft_tok.is_file()
+    return {
+        "model": str(model),
+        "tok": str(tok),
+        "draft": str(draft) if use_draft else None,
+        "prompt": str(src.get("prompt") or "static int ")[:MAX_PROMPT],
+        "n": _int(src, "n", 1, MAX_NEW_TOKENS, 64),
+        "spec": _int(src, "spec", 0, MAX_SPEC, 0),
+        "temp": _num(src, "temp", 0.0, 2.0, 0.0),
+        "seed": _int(src, "seed", 0, 2 ** 31 - 1, 0),
+        "resident": bool(src.get("resident", False)),
+        "dev_records": _int(src, "dev_records", 1, 100000, 24),
+        "host_mb": _int(src, "host_mb", 0, 65536, 12),
+    }
+
+
+def inspect_model(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Read a container's header: layer/expert counts, dense vs expert bytes."""
+    src = payload if isinstance(payload, dict) else {}
+    engine = _engine_from(src)
+    python = _python()
+    if engine is None or not runtime_available(engine):
+        return {"ok": False, "error": "未找到 hybrid-engine 的 runtime/（需要 v1.0.0+）"}
+    if not python:
+        return {"ok": False, "error": "未找到 python3"}
+    model, err = _resolve_model(engine, src.get("model"))
+    if model is None:
+        return {"ok": False, "error": err}
+    data, err = _run(python, engine, {"model": str(model)},
+                     RUN_TIMEOUT_S, driver=_RT_INSPECT_DRIVER, label="检查")
+    if data is None:
+        return {"ok": False, "error": err}
+    cfg = data.get("config") or {}
+    kinds = data.get("bytes") or {}
+    return {
+        "ok": True,
+        "real": True,
+        "model": model.name,
+        "config": cfg,
+        "params_m": round(_param_estimate(cfg), 2),
+        "dense_mb": round(kinds.get("dense", 0) / 1e6, 3),
+        "expert_mb": round(kinds.get("expert", 0) / 1e6, 3),
+        "tensors": data.get("tensors"),
+        "note": "这是 runtime/ 实际可运行的模型；不是仿真层的 62 层 230B 形态。",
+    }
+
+
+def _param_estimate(cfg: dict[str, Any]) -> float:
+    """Rough parameter count from the container config (millions)."""
+    layers = float(cfg.get("n_layer") or 0)
+    d = float(cfg.get("d_model") or 0)
+    experts = float(cfg.get("n_expert") or 0)
+    hid = float(cfg.get("expert_hidden") or 0)
+    vocab = float(cfg.get("vocab") or 0)
+    dense = layers * (4 * d * d + 2 * d * hid) + vocab * d
+    moe = layers * experts * (3 * d * hid)
+    return (dense + moe) / 1e6
+
+
+def generate(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Run the real engine and return the emitted text plus measured counters."""
+    src = payload if isinstance(payload, dict) else {}
+    engine = _engine_from(src)
+    python = _python()
+    if engine is None:
+        return {"ok": False, "error": "未找到 hybrid-engine 仓库"}
+    if not runtime_available(engine):
+        return {"ok": False, "error": "该 checkout 没有 runtime/（需要 v1.0.0+）"}
+    if not python:
+        return {"ok": False, "error": "未找到 python3（真引擎需要本机 Python 3.10+）"}
+    model, err = _resolve_model(engine, src.get("model"))
+    if model is None:
+        return {"ok": False, "error": err}
+    cfg = _rt_cfg(engine, model, src)
+    if cfg is None:
+        return {"ok": False, "error": "模型缺少配套的 .tok.json 词表"}
+    data, err = _run(python, engine, cfg, GEN_TIMEOUT_S,
+                     driver=_RT_DRIVER, label="生成")
+    if data is None:
+        return {"ok": False, "error": err}
+    st = data.get("stats") or {}
+    store = st.get("store") or {}
+    text = str(data.get("text") or "")
+    prompt = cfg["prompt"]
+    return {
+        "ok": True,
+        "real": True,
+        "simulated": False,
+        "model": model.name,
+        "prompt": prompt,
+        "text": text,
+        "completion": text[len(prompt):] if text.startswith(prompt) else text,
+        "mode": st.get("mode"),
+        "tok_per_s": st.get("tok_per_s"),
+        "target_tokens_per_s": st.get("target_tokens_per_s"),
+        "target_forwards": st.get("target_forwards"),
+        "target_tokens": st.get("target_tokens"),
+        "drafted": st.get("drafted"),
+        "accepted": st.get("accepted"),
+        "rejected": st.get("rejected"),
+        "accept_rate": st.get("accept_rate"),
+        "new_tokens": st.get("new_tokens"),
+        "wall_s": st.get("wall_s"),
+        "load_s": st.get("load_s"),
+        "dense_bytes": st.get("dense_bytes"),
+        "residency": {
+            "dev_hit": store.get("dev_hit"),
+            "host_hit": store.get("host_hit"),
+            "ssd_read": store.get("ssd_read"),
+            "ssd_bytes": store.get("ssd_bytes"),
+            "preads": store.get("preads"),
+            "read_ms": store.get("file_read_ms", store.get("read_ms")),
+        } if store else {},
+        "note": "真引擎实测：3 层 / 8 专家 / 2.6M 参数的字符级模型，输出是代码片段风格，不是聊天模型。",
+    }
+
+
+def bench(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Resident vs stream vs stream+spec, measured on this machine."""
+    src = payload if isinstance(payload, dict) else {}
+    engine = _engine_from(src)
+    python = _python()
+    if engine is None or not runtime_available(engine):
+        return {"ok": False, "error": "未找到 hybrid-engine 的 runtime/（需要 v1.0.0+）"}
+    if not python:
+        return {"ok": False, "error": "未找到 python3"}
+    model, err = _resolve_model(engine, src.get("model"))
+    if model is None:
+        return {"ok": False, "error": err}
+    cfg = _rt_cfg(engine, model, src)
+    if cfg is None:
+        return {"ok": False, "error": "模型缺少配套的 .tok.json 词表"}
+    raw_spec = src.get("specs")
+    specs: list[int] = []
+    if isinstance(raw_spec, list):
+        for x in raw_spec:
+            try:
+                v = int(x)
+            except (TypeError, ValueError):
+                continue
+            if 0 < v <= MAX_SPEC:
+                specs.append(v)
+    cfg = {**cfg, "spec": (specs or [2, 4])[:3], "n": _int(src, "n", 1, 128, 96)}
+    cfg.pop("resident", None)
+    data, err = _run(python, engine, {k: cfg[k] for k in
+                                     ("model", "tok", "draft", "prompt", "n",
+                                      "seed", "dev_records", "host_mb", "spec")},
+                     GEN_TIMEOUT_S, driver=_RT_BENCH_DRIVER, label="基准")
+    if data is None:
+        return {"ok": False, "error": err}
+    rows = data.get("rows") or []
+    base = next((r for r in rows if r.get("label") == "stream"), None)
+    spec_rows = [r for r in rows if str(r.get("label", "")).startswith("stream+spec")]
+    best = max(spec_rows, key=lambda r: r.get("tok_per_s") or 0) if spec_rows else None
+    gain = (
+        round((best.get("tok_per_s") or 0) / (base.get("tok_per_s") or 1), 3)
+        if best and base and (base.get("tok_per_s") or 0) > 0 else None
+    )
+    return {
+        "ok": True,
+        "real": True,
+        "simulated": False,
+        "model": model.name,
+        "rows": rows,
+        "best": best.get("label") if best else None,
+        "spec_gain": gain,
+        # A "best" that is slower than plain streaming is not a win; say so.
+        "pays_off": bool(gain and gain > 1.0),
+        "note": "真引擎同机对比：resident 是全部权重常驻，stream 走三级驻留，stream+spec 开投机。",
     }
 
 
@@ -580,8 +921,13 @@ __all__ = [
     "LAYERS",
     "EXPERTS",
     "TOPK",
+    "bench",
     "candidate_dirs",
     "defaults",
+    "generate",
+    "inspect_model",
+    "list_models",
+    "runtime_available",
     "derive_from_plan",
     "find_engine",
     "normalize_request",

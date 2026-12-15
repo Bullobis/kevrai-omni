@@ -398,11 +398,12 @@ function mountMagnitudeCard() {
   api.magnitudeStatus().then((r) => paint((r && r.body) || r)).catch(paintError);
 }
 
-// 4.19.x — hybrid-engine: the policy prototype that decides whether the
-// three-project join is worth doing on this machine (prefetch window, MTP draft
-// length, strict hit rate, SSD bytes per token).
-// It is NOT an inference service: no weights, no token loop, no GPU kernel. The
-// card therefore runs a *simulation* and labels every number as one.
+// 4.19.x — hybrid-engine has two halves since v1.0.0, and the card keeps them
+// apart on purpose:
+//   runtime/        real weights, real pread, real token loop -> emits tokens
+//   hybrid_engine/  policy simulator -> answers "would this schedule work"
+// The two tok/s figures are not comparable (2.6M params vs a 230B shape), so
+// the real block says "实测" and the simulator block says "仿真".
 let hybridMounted = false;
 function mountHybridCard() {
   if (hybridMounted) return;
@@ -434,6 +435,30 @@ function mountHybridCard() {
       <button class="secondary" id="hybrid-recommend" type="button">${t("engines.hybridRecommend")}</button>
     </div>
     <p class="mut tiny" id="hybrid-detail" aria-live="polite"></p>
+
+    <div class="hybrid-real">
+      <div class="hybrid-subhead">
+        <strong>${t("engines.hybridRealTitle")}</strong>
+        <span class="pill" id="hybrid-rt-state">${t("app.detecting")}</span>
+      </div>
+      <p class="hint">${t("engines.hybridRealHint")}</p>
+      <div class="form-grid">
+        <div class="form-row"><label for="hyb-model">${t("engines.hybridModel")}</label><select id="hyb-model"></select></div>
+        <div class="form-row"><label for="hyb-n">${t("engines.hybridN")}</label><input id="hyb-n" type="number" min="1" max="256" value="64"></div>
+        <div class="form-row"><label for="hyb-spec">${t("engines.hybridSpec")}</label><input id="hyb-spec" type="number" min="0" max="8" value="0"></div>
+        <div class="form-row"><label for="hyb-dev">${t("engines.hybridDev")}</label><input id="hyb-dev" type="number" min="1" max="4096" value="24"></div>
+      </div>
+      <div class="form-row wide">
+        <label for="hyb-prompt">${t("engines.hybridPrompt")}</label>
+        <input id="hyb-prompt" type="text" maxlength="200" value="static int ">
+      </div>
+      <div class="form-actions">
+        <button class="primary" id="hybrid-generate" type="button">${t("engines.hybridGenerate")}</button>
+        <button class="secondary" id="hybrid-bench" type="button">${t("engines.hybridBench")}</button>
+      </div>
+      <pre class="hybrid-gen" id="hybrid-gen-out" aria-live="polite"></pre>
+    </div>
+
     <details class="magnitude-plan">
       <summary>${t("engines.hybridParams")}</summary>
       <p class="hint">${t("engines.hybridParamsHint")}</p>
@@ -467,18 +492,46 @@ function mountHybridCard() {
   const statePill = card.querySelector("#hybrid-state");
   const detail = card.querySelector("#hybrid-detail");
   const out = card.querySelector("#hybrid-out");
+  const rtPill = card.querySelector("#hybrid-rt-state");
+  const modelSel = card.querySelector("#hyb-model");
+  const genOut = card.querySelector("#hybrid-gen-out");
+  const genBtn = card.querySelector("#hybrid-generate");
+  const benchBtn = card.querySelector("#hybrid-bench");
   const num = (sel) => Number(card.querySelector(sel).value) || 0;
 
   function paint(status) {
     if (!status) return;
     if (!dir.value && status.engine_dir) dir.value = status.engine_dir;
+    // Prefer the release version (runtime/ 1.0.0 == tag v1.0.0): the policy
+    // package stayed at 0.2.0 on purpose, which reads as "outdated" otherwise.
+    const shown = status.runtime_version || status.version;
     statePill.textContent = status.available
-      ? `${t("engines.hybridFound")}${status.version ? " v" + status.version : ""}`
+      ? `${t("engines.hybridFound")}${shown ? " v" + shown : ""}`
       : t("engines.hybridMissing");
     statePill.className = "pill " + (status.available ? "ok" : "warn");
     detail.textContent = status.available
-      ? `${status.engine_dir}${status.python ? " · " + status.python : ""}`
+      ? `${status.engine_dir}${status.python ? " · " + status.python : ""}` +
+        (status.runtime_version && status.version
+          ? ` · 仿真层 ${status.version} / 真引擎 ${status.runtime_version}` : "")
       : (status.missing || []).join("；") || t("engines.hybridMissing");
+
+    // Real half: only claim "engine ready" when runtime/ is actually there.
+    const models = Array.isArray(status.models) ? status.models : [];
+    const usable = models.filter((m) => m.usable);
+    if (status.runtime) {
+      rtPill.textContent = `${t("engines.hybridRealOn")}${status.runtime_version ? " v" + status.runtime_version : ""}`;
+      rtPill.className = "pill ok";
+    } else {
+      rtPill.textContent = status.available ? t("engines.hybridRealMissing") : t("engines.hybridMissing");
+      rtPill.className = "pill warn";
+    }
+    const keep = modelSel.value;
+    modelSel.innerHTML = usable.length
+      ? usable.map((m) => `<option value="${m.name}">${m.name} · ${m.size_mb} MB</option>`).join("")
+      : `<option value="">${t("engines.hybridNoModels")}</option>`;
+    if (keep && usable.some((m) => m.name === keep)) modelSel.value = keep;
+    card.querySelector("#hybrid-generate").disabled = !status.runtime || !usable.length;
+    card.querySelector("#hybrid-bench").disabled = !status.runtime || !usable.length;
   }
 
   function paintError(e) {
@@ -602,6 +655,69 @@ function mountHybridCard() {
       out.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
     } finally {
       b.disabled = false;
+    }
+  });
+
+  function realPayload() {
+    return {
+      engine_dir: dir.value.trim(),
+      model: modelSel.value,
+      prompt: genOut.dataset.prompt || card.querySelector("#hyb-prompt").value,
+      n: num("#hyb-n"),
+      spec: num("#hyb-spec"),
+      dev_records: num("#hyb-dev") || 24,
+    };
+  }
+
+  genBtn.addEventListener("click", async () => {
+    genBtn.disabled = true;
+    genOut.textContent = t("engines.hybridGenerating");
+    try {
+      const prompt = card.querySelector("#hyb-prompt").value;
+      const p = (await api.hybridGenerate({ ...realPayload(), prompt })).body || {};
+      if (!p.ok) { genOut.textContent = `${t("engines.hybridFailed")}：${p.error || "?"}`; return; }
+      genOut.dataset.prompt = p.prompt || "";
+      // Text first, numbers under it: the tokens are the point, tok/s is the receipt.
+      const head = String(p.text || "").slice(0, 2000);
+      const line = t("engines.hybridGenStats", {
+        toks: Math.round(p.tok_per_s || 0), mode: p.mode || "-",
+        acc: p.accept_rate ? (p.accept_rate * 100).toFixed(0) + "%" : "—",
+        mb: ((p.residency && p.residency.ssd_bytes) || 0) / 1e6,
+        preads: (p.residency && p.residency.preads) || 0,
+      });
+      genOut.textContent = `${head}\n\n${line}`;
+    } catch (e) {
+      genOut.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
+    } finally {
+      genBtn.disabled = false;
+    }
+  });
+
+  benchBtn.addEventListener("click", async () => {
+    benchBtn.disabled = true;
+    genOut.textContent = t("engines.hybridBenchRunning");
+    try {
+      const p = (await api.hybridBench({
+        engine_dir: dir.value.trim(), model: modelSel.value,
+        prompt: card.querySelector("#hyb-prompt").value,
+        n: Math.min(num("#hyb-n") || 64, 128),
+        dev_records: num("#hyb-dev") || 24,
+      })).body || {};
+      if (!p.ok) { genOut.textContent = `${t("engines.hybridFailed")}：${p.error || "?"}`; return; }
+      const lines = p.rows.map((r) =>
+        `${r.label.padEnd(15)} ${Math.round(r.tok_per_s)} tok/s` +
+        (r.accept_rate ? ` · ${t("engines.hybridHit")} ${(r.accept_rate * 100).toFixed(0)}%` : "") +
+        ` · ${r.ssd_MB} MB`);
+      const verdict = !p.best
+        ? ""
+        : p.pays_off
+          ? t("engines.hybridBenchBest", { label: p.best, x: p.spec_gain })
+          : t("engines.hybridBenchNoGain", { label: p.best, x: p.spec_gain });
+      genOut.textContent = `${lines.join("\n")}\n${verdict}`;
+    } catch (e) {
+      genOut.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
+    } finally {
+      benchBtn.disabled = false;
     }
   });
 

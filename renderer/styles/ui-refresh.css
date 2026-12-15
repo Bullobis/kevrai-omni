@@ -1630,3 +1630,32 @@ html[data-theme="dark"] .agent-actions #agent-new-btn { color: #0b1020; }
   font-variant-numeric: tabular-nums;
 }
 #hybrid-runtime-card #hybrid-dir { font-family: var(--font-mono, ui-monospace, monospace); }
+
+/* hybrid-engine v1.0.0: the real engine block inside the same card. */
+#hybrid-runtime-card .hybrid-real {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.18));
+}
+#hybrid-runtime-card .hybrid-subhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+/* Generated tokens must keep their line breaks; long lines wrap instead of
+   forcing the whole pane to scroll sideways. */
+#hybrid-runtime-card .hybrid-gen {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  min-height: 44px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  background: var(--bg-soft, rgba(127, 127, 127, 0.06));
+  border-radius: 8px;
+  overflow-x: auto;
+}
+#hybrid-runtime-card #hyb-prompt { font-family: var(--font-mono, ui-monospace, monospace); }
