@@ -1,12 +1,14 @@
 # hybrid-engine × Kevrai：把两层结合变成可测的一件事
 
 2026-12-14 起，Kevrai 接入 [hybrid-engine](https://github.com/Bullobis/hybrid-engine)
-（MIT），接在已有的 Magnitude 卡片之后。**2026-12-15 该仓库发布 v1.0.0：从公式仿真变成真引擎**，
-所以这一页现在讲两半：
+（MIT），接在已有的 Magnitude 卡片之后。**2026-12-15 该仓库发布 v1.0.0：从公式仿真变成真引擎**；
+**2026-12-16 的 v1.1.0 又接入了真模型 Qwen2.5-0.5B-Instruct 与 OpenAI 兼容服务**。这一页讲两半：
 
 | 半 | 目录 | 它是什么 | 本项目怎么用 |
 | --- | --- | --- | --- |
-| 真引擎 | `runtime/` | 真权重点盘、真 `pread`、int8 反量化、token 循环、投机回滚 | 「生成」「同机基准」按钮，**真出 token** |
+| 真引擎 · 字符级 | `runtime/engine.py` | 真权重点盘、真 `pread`、int8 反量化、token 循环、投机回滚 | 选 `tiny_moe.hbe` →「生成」「同机基准」按钮，**真出 token** |
+| 真引擎 · Qwen 对话（v1.1.0） | `runtime/qwen.py` | Qwen2.5-0.5B-Instruct 手写 numpy 前向（GQA / RoPE / SwiGLU / KV 缓存） | 选 `qwen05b.hbe` →「对话（Qwen）」按钮，**真模型回答** |
+| OpenAI 兼容服务（v1.1.0） | `runtime/serve.py` | 把 Qwen 暴露成 `/v1/models`、`/v1/chat/completions`（含 SSE） | 卡片底部的「检测服务 / 设为外部运行时」 |
 | 策略仿真 | `hybrid_engine/` | 用公式代替硬件的调度仿真 | 「运行仿真」「扫 K×W」「容量→预览」 |
 
 **两半的 tok/s 不可互相引用**：真引擎是 3 层 / 8 专家 / 2.6 M 参数的字符级模型，
@@ -44,6 +46,30 @@
    建模的那件事，现在可以在真引擎上复现。
 3. 2 核机器上噪声大（同一配置三次差 ±10%），所以卡片显示单次实测值，不做平滑。
 
+## 真模型这一半（v1.1.0，2026-12-16）
+
+- 新增 `runtime/qwen.py`（Qwen2 结构：14 头 / 2 组 KV 的 GQA、RoPE、SwiGLU、RMSNorm、
+  KV 缓存走同一套三级层存储）、`runtime/chat.py`（ChatML + 多轮 KV 复用）、
+  `runtime/convert_qwen.py`（Hugging Face 权重 → `.hbe`，`--n-layers` 可裁层）、
+  `runtime/serve.py`（OpenAI 兼容服务）、`runtime/bench_qwen.py`（`dev_layers` 容量扫描）、
+  `runtime/st.py`、`tests/test_qwen.py`、`Qwen实测.md`、`qwen_tier_results.json`。
+- **不需要 transformers / PyTorch**：词表用 `tokenizers.Tokenizer`（7 MB 的
+  `models/qwen05b.tokenizer.json` 已入 git），前向是仓库自己的 numpy 代码。
+- 容器 `models/qwen05b.hbe`（720 MB，块 32 非对称 int8，embedding 用 f16）**不进 git**，15 秒本地转换：
+  `python3 -m runtime.convert_qwen --src <hf_qwen_dir> --out models/qwen05b --block 32`。
+- 上游 `Qwen实测.md`（2 核 4 GB）：argmax 与 Hugging Face 一致 4/4、全词表最大 logit 差 0.20–0.49、
+  贪心生成 22/24 逐 token 一致；全驻留 **0.99–1.20 tok/s**；`dev_layers=4` 层流式 0.45 tok/s、
+  每 token 读 504 MB；峰值 RSS 2.25–3.34 GB。**这是 0.5B 模型在 CPU 上用 numpy 跑的速度**，
+  比 llama.cpp 慢一个量级以上，价值在验证「这套层存储 + 反量化在真模型上成立」。
+- 本机复测（同一台 2 核 4 GB 云主机，经 Kevrai 的驱动）：`1+1等于几？只回答数字。` → `2`，
+  `load 3.4 s`、`prefill 36 s`（机器同时有其它进程）、2 个 token 的生成 2.07 tok/s、24 层各读一次共 447.8 MB。
+- **`runtime/__version__` 上游没 bump，仍是 `1.0.0`**。所以 `status()` 另报 `release`：取 checkout 里
+  最新的 `CHANGELOG-v*.md` 文件名（本版本 → `1.1.0`），能力探测看文件是否存在
+  （`runtime/qwen.py`、`runtime/serve.py`），不靠版本号猜。
+- `serve.py` 的流式是 SSE，但引擎先把整段算完再按 8 字符切片发出，不是逐 token 流；
+  单请求串行（`threading.Lock`）；`tools` / `n>1` 返回 400；模型 id `qwen2.5-0.5b-hbe`。
+- 服务启动：`python3 -m runtime.serve --port 8080`（默认端口 8080 在本机被 caddy 占，测试用 18123）。
+
 ## 仿真这一半（v0.2.0，未变）
 
 - 纯 Python、只用标准库；`hybrid_engine/` 共 15 个模块、约 2.3k 行。
@@ -74,11 +100,19 @@ Magnitude 是外部服务（`127.0.0.1:10100`），负责真的跑模型；hybri
 
 后端 `python/app/hybrid_runtime.py`：
 
-- `status()`：找 checkout、找 `python3`、读版本（`hybrid_engine.__version__`）；
+- `status()`：找 checkout、找 `python3`、读版本（`hybrid_engine.__version__` / `runtime/__version__` /
+  `release` 取自 `CHANGELOG-v*.md`）、`features`（`tiny_moe` / `qwen` / `serve`）、`models`（含 `chat` 标记）、
+  `chat_models`；`list_models()` 同时认 `<stem>.tok.json` 与 `<stem>.tokenizer.json`；
 - `simulate()`：一次仿真，带磁盘缓存（同参数第二次点击是毫秒级）；
 - `sweep()`：K × W 扫描，回答「MTP 扩窗在这里值不值」，格点上限 16；
 - `derive_from_plan()`：把容量规划换算成仿真要的「每条专家记录多大、显存能放几条」；
-- `recommend()`：容量 + 预览一次返回。
+- `recommend()`：容量 + 预览一次返回；
+- `inspect_model()` / `generate()` / `bench()`：真引擎（v1.0.0）；`_param_estimate()` 认 Qwen2 形状
+  （Qwen2.5-0.5B = 494.0 M）；
+- `chat()`（v1.1.0）：Qwen2.5-0.5B 对话。ChatML 拼装（`<|im_start|>role\n...<|im_end|>`，
+  默认 system `You are a helpful assistant.`），`n ≤ 96`、`rp` 默认 1.1、`dev_layers ≤ 64`、超时 300 s；
+  返回 `text / prompt_tokens / completion_tokens / tok_per_s / prefill_s / wall_s / load_s / residency`。
+  `bench()` 对聊天容器直接拒绝并提示走对话接口。
 
 三条硬约束：
 
@@ -99,19 +133,28 @@ POST /api/hybrid/recommend    # 仿真
 POST /api/hybrid/models       # 真引擎：读容器头部
 POST /api/hybrid/generate     # 真引擎：真出 token
 POST /api/hybrid/bench        # 真引擎：resident / stream / spec 同机对比
+POST /api/hybrid/chat         # v1.1.0 Qwen2.5-0.5B 对话（real=true）
 ```
 
-Electron / 渲染层：`api:hybrid:*` 五个 IPC（simulate 180s、sweep 600s 超时，
-因为本机单次仿真 6–10s、扫描 30–60s），`preload.js` 与 `api.js` 同名桥，
-引擎页第三张卡片「hybrid-engine · 联合调度预览（仿真）」。
+Electron / 渲染层：`api:hybrid:*` 9 个 IPC（simulate 180s、sweep 600s、generate/bench 180s、
+chat 300s 超时），`preload.js` 与 `api.js` 同名桥，引擎页的 hybrid 卡片
+「hybrid-engine · 真模型 + 调度仿真」。卡片按所选容器切换控件：
+`chat` 容器（带 `.tokenizer.json`）用「问题 / 回答 token 上限 / 驻留层数 dev_layers」和「对话（Qwen）」按钮，
+字符级 MoE 用原来的「提示词 / 投机草稿 K / 驻留记录数」和「生成 / 同机基准对比」。
+卡片底部是 OpenAI 兼容服务区：填 `http://127.0.0.1:8080/v1` → 「检测服务」（走已有的
+`api.vllmModels`）→ 「设为外部运行时」（`api.vllmConfig({base_url, model})`，与 Magnitude 卡片同一约定）。
 
 ## 怎么用
 
 1. `git clone https://github.com/Bullobis/hybrid-engine.git`（或用环境变量
    `KEVRAI_HYBRID_ENGINE` 指过去），`git checkout v1.0.0` 才有 `runtime/`。
-2. 引擎页 → hybrid 卡片 → 填路径 → 「记住路径」。状态会分别显示仿真层版本与真引擎版本。
-3. **真引擎**：选容器 → 填提示词 → 「生成」，看到真 token 与实测 tok/s / 接受率 / SSD 字节；
-   「同机基准对比」跑 resident / stream / stream+spec 三档。
+2. 引擎页 → hybrid 卡片 → 填路径 → 「记住路径」。状态会分别显示发布版本（`release`）、
+   真引擎包版本与仿真层版本，以及「Qwen 对话可用 / OpenAI 兼容服务可用」。
+3. **真引擎（字符级）**：选 `tiny_moe.hbe` → 填提示词 → 「生成」，看到真 token 与实测 tok/s /
+   接受率 / SSD 字节；「同机基准对比」跑 resident / stream / stream+spec 三档。
+3b. **真模型（Qwen，v1.1.0）**：先按上面命令在 checkout 里生成 `models/qwen05b.hbe` →
+   选 `qwen05b.hbe` → 填问题 → 「对话（Qwen）」。2 核 CPU 上 96 token 要 90 秒左右，所以上限 96。
+   想用 OpenAI 兼容接口：在 checkout 里 `python3 -m runtime.serve --port 8080`，再在卡片底部检测并设为外部运行时。
 4. **仿真**：「运行仿真」看单点；「扫 K×W」看 K=0..3、W=1；「容量规划 → 预览」把容量数字
    推导成记录数再估算吞吐。
 
@@ -145,8 +188,14 @@ python3 -c "import cProfile,pstats; ..."   # 40 tokens / K=2
 - **需要本机 Python 3.10+**。冻结的 sidecar 不内置解释器；Windows 上如果没有
   `python3`，状态会显示「未检测到」并给出原因，而不是假装能用。
 - **不自动克隆、不自动安装**：仓库路径由用户提供。
-- **真引擎不是聊天模型**：2.6 M 参数、字符级词表 159、语料 2 MB，输出是代码片段风格。
-  它证明的是「这套三级驻留 + 投机在真代码路径上能跑」，不是「能当助手」。
+- **字符级真引擎不是聊天模型**：2.6 M 参数、字符级词表 159、语料 2 MB，输出是代码片段风格。
+  它证明的是「这套三级驻留 + 投机在真代码路径上能跑」，不是「能当助手」。聊天用 v1.1.0 的 Qwen 容器。
+- **Qwen 容器不进 git**：720 MB 的 `models/qwen05b.hbe` 要本地从 Hugging Face 权重转换（15 秒）；
+  checkout 里没有它时卡片只列出 `tiny_moe.hbe` / `draft.hbe`，`chat()` 会明确说缺 `.tokenizer.json`。
+- **Qwen 在 CPU 上很慢**：约 1 tok/s（全驻留），`dev_layers` 调低还要更慢；4 GB 内存的机器上
+  峰值 RSS 2.25–3.34 GB，和 Electron + sidecar 同时跑会不会 OOM **未在 4 GB 机器上验证**。
+- **Qwen 的回答不做质量承诺**：0.5B 模型，贪心解码，22/24 token 与 Hugging Face 一致；
+  错字、答非所问是模型本身，不是接入层的事。
 - **真引擎的 DEVICE 层是 RAM 里的固定 arena**，不是显存；没有 GPU kernel、没有 SIMD、
   单线程 numpy。绝对 tok/s 只能和它自己比。
 - **仿真仍然不代替推理**：那边得出的 W/K 只是建议，实际加载仍走 llama.cpp / Magnitude。
@@ -158,8 +207,16 @@ python3 -c "import cProfile,pstats; ..."   # 40 tokens / K=2
 
 ```bash
 cd python
-python -m pytest -q tests/test_hybrid_runtime.py        # 16 passed
-python -m ruff check app/hybrid_runtime.py tests/test_hybrid_runtime.py
-python -m mypy app/hybrid_runtime.py --ignore-missing-imports
-cd .. && node --test renderer/__tests__/hybrid-card.test.js   # 4 passed
+python -m pytest -q tests/test_hybrid_runtime.py        # 37 passed, 1 skipped (本机 checkout 无 qwen05b.hbe)
+python -m ruff check app/ tests/
+python -m mypy app/hybrid_runtime.py app/main.py
+cd .. && node --test renderer/__tests__/hybrid-card.test.js renderer/__tests__/i18n-completeness.test.js
+```
+
+v1.1.0 的本机真模型验证（需 `models/qwen05b.hbe`，在 `/home/user/hbe_work/repo`）：
+
+```bash
+cd python && python -c "
+from app import hybrid_runtime as h
+print(h.chat({'engine_dir': '/home/user/hbe_work/repo', 'prompt': '1+1等于几？只回答数字。', 'n': 8}))"
 ```

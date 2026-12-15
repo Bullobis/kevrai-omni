@@ -8,7 +8,7 @@
 | 技术 | 结论 | 许可证 | 对 Kevrai 的意义 |
 | --- | --- | --- | --- |
 | Magnitude 0.3.x | adopt / external | Apache-2.0 | GPU/RAM/SSD 专家分层，接超大稀疏 MoE |
-| hybrid-engine 1.0.0 | adopt / 真引擎 | MIT | v1.0.0 起带可运行 runtime/：真权重点盘、真 pread、真 token 循环；仿真层保留 |
+| hybrid-engine 1.1.0 | adopt / 真模型 + 仿真 | MIT | v1.1.0 真模型 Qwen2.5-0.5B 对话 + OpenAI 兼容服务；v1.0.0 runtime/ 真引擎；仿真层保留 |
 | SparkJS 2.4 | trial | MIT | 真实照片 3DGS 世界的候选渲染器，但要 Three.js r180+ |
 | Panoramax Web Viewer | hold / 参考 | MIT | 街景数据模型与交互参考，不整体引入 |
 | MCP 2026-07-28 规范 | trial | 规范公开 | Agent 运行时需要双协议，不能写死旧 session |
@@ -111,9 +111,17 @@
   仿真接口带 `simulated=true`，真引擎接口带 `real=true`，两边的 tok/s 在文档与 UI 里都不互相引用（2.6 M vs 230 B）。
 - 本机实测（2 核）：真引擎 stream 约 1230 tok/s、spec2 约 1.03×、arena 24→3 条时 1095→514 tok/s
   而 SSD 字节不变——「慢在换入换出，不在读盘」。
-- 结论：**adopt / 仿真**。补上容量规划缺的「吞吐维度」，但不承诺真机 tok/s。
+- **v1.1.0（2026-12-16）新增真模型与 OpenAI 兼容服务**：`runtime/qwen.py` 是 Qwen2.5-0.5B-Instruct 的
+  手写 numpy 前向（GQA / RoPE / SwiGLU / KV 缓存 + 同一套三级层存储），`runtime/serve.py` 把它暴露成
+  `/v1/models`、`/v1/chat/completions`（SSE 但先算完再切 8 字符片），`runtime/convert_qwen.py` 带 `--n-layers` 裁层，
+  `runtime/bench_qwen.py` 扫 `dev_layers`；容器 `qwen05b.hbe`（720 MB，块 32 int8）不入 git，本地 15 秒转换。
+  上游实测（2 核 4 GB）：全驻留 0.99–1.20 tok/s、`dev_layers=4` 0.45 tok/s 每 token 读 504 MB、峰值 RSS 2.25–3.34 GB、
+  与 Hugging Face 贪心生成 22/24 token 一致。注意 `runtime/__version__` 上游没 bump（仍 1.0.0），Kevrai 从
+  `CHANGELOG-v*.md` 文件名取 `release`、按文件存在性探测能力。
+- 结论：**adopt / 真模型 + 仿真**。补上容量规划缺的「吞吐维度」；字符级真引擎证明调度能跑，Qwen 证明同一套
+  层存储前向在真模型上成立。不承诺与 GPU 推理可比的速度（tokenizers 依赖、CPU 约 1 tok/s）。
 
-来源：<https://github.com/Bullobis/hybrid-engine>（README、架构设计、CHANGELOG-v0.2.0）
+来源：<https://github.com/Bullobis/hybrid-engine>（README、架构设计、CHANGELOG-v0.2.0、CHANGELOG-v1.1.0、Qwen实测.md）
 
 ## 11. 官网响应头
 

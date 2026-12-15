@@ -89,6 +89,20 @@ K=0 对照 8.37 tok/s，MTP 净收益 ×1.28。以上为仿真，不是真机 to
 本机实测（2 核）：stream 约 1230 tok/s，spec2 约 1.03×、spec4 0.70×；arena 从 24 条降到 3 条时
 1095 → 514 tok/s，而 SSD 字节恒为 2.21 MB——真引擎复现了仿真层「容量换速度、读盘不是瓶颈」的判断。
 
+**2026-12-16 补：v1.1.0 接入真模型 Qwen2.5-0.5B-Instruct 与 OpenAI 兼容服务。**
+
+- 新接口 `POST /api/hybrid/chat`：走 `runtime/qwen.py` 的手写 numpy 前向（无 transformers），ChatML 提示词，
+  上限 96 token / 300 s 超时，返回真模型回答与实测 tok/s、prefill 秒数、每 token 读盘字节；
+- 卡片按容器类型切换控件：带 `.tokenizer.json` 的 Qwen 容器显示「问题 / 回答 token 上限 / 驻留层数 dev_layers」
+  与「对话（Qwen）」按钮；`tiny_moe.hbe` 仍是原来的字符级生成与同机基准（`bench` 对聊天容器明确拒绝）；
+- 卡片底部新增 OpenAI 兼容服务区：填 `runtime.serve` 的地址（如 `http://127.0.0.1:8080/v1`）→「检测服务」→
+  「设为外部运行时」（复用 `vllmModels` / `vllmConfig`，与 Magnitude 卡片同一约定）；
+- `list_models()` 同时认 `.tok.json` 与 `.tokenizer.json`，`status()` 新增 `release`（取 `CHANGELOG-v*.md`，
+  因为上游 v1.1.0 没 bump `runtime/__version__`）、`features`、`chat_models`；Qwen2 形状的参数估算 494.0 M；
+- 本机实测（2 核 4 GB，`/home/user/hbe_work/repo` 的 720 MB `qwen05b.hbe`）：`1+1等于几？只回答数字。` → `2`，
+  load 3.4 s、prefill 5.6–36 s、生成 2.07 tok/s；上游实测全驻留 0.99–1.20 tok/s；
+- Qwen 容器 720 MB 不进上游 git，需 `python3 -m runtime.convert_qwen --src <hf> --out models/qwen05b --block 32` 本地生成。
+
 详见 `docs/HYBRID_ENGINE.md`。
 
 ## 兼容性

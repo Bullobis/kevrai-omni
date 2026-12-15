@@ -277,6 +277,7 @@ const api = {
   hybridModels: (payload) => invoke("api:hybrid:models", payload || {}),
   hybridGenerate: (payload) => invoke("api:hybrid:generate", payload || {}),
   hybridBench: (payload) => invoke("api:hybrid:bench", payload || {}),
+  hybridChat: (payload) => invoke("api:hybrid:chat", payload || {}),
 
   // ----- 通道补全：后端早已实现、此前无桥接的能力 -----
   // 用途槽位

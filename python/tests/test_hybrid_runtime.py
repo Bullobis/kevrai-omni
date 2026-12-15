@@ -496,3 +496,157 @@ def test_target_model_sorts_before_the_draft(fake_real_engine):
     assert names.index("draft.hbe") < names.index("orphan.hbe")
     roles = {m["name"]: m["role"] for m in hybrid_runtime.status()["models"]}
     assert roles["draft.hbe"] == "draft"
+
+
+# ---------------------------------------------------------------------------
+# v1.1.0: Qwen2.5-0.5B-Instruct chat (runtime/qwen.py) + OpenAI-style server
+# (runtime/serve.py).  Same rule: the glue is tested against a fake checkout,
+# and the real model only runs when the machine actually has the 720 MB
+# container (it is gitignored upstream).
+# ---------------------------------------------------------------------------
+
+def _add_v110(engine: Path) -> None:
+    rt = engine / "runtime"
+    (rt / "qwen.py").write_text("# fake: chat driver import target\n", encoding="utf-8")
+    (rt / "serve.py").write_text("# fake: OpenAI-compatible server\n", encoding="utf-8")
+    (engine / "CHANGELOG-v1.1.0.md").write_text("# 1.1.0\n", encoding="utf-8")
+    models = engine / "models"
+    (models / "qwen05b.hbe").write_bytes(b"hbe" * 8)
+    (models / "qwen05b.tokenizer.json").write_text("{}", encoding="utf-8")
+
+
+@pytest.fixture()
+def fake_qwen_engine(fake_real_engine):
+    _add_v110(fake_real_engine)
+    return fake_real_engine
+
+
+def test_v110_detection_reads_files_not_the_stale_runtime_version(fake_qwen_engine):
+    # runtime/__init__.py still says 1.0.0 upstream; the changelog is the truth.
+    st = hybrid_runtime.status()
+    assert st["runtime_version"] == "1.0.0"
+    assert st["release"] == "1.1.0"
+    assert st["features"] == {"tiny_moe": True, "qwen": True, "serve": True}
+    assert st["chat_models"] == ["qwen05b.hbe"]
+
+
+def test_tokenizer_json_makes_a_container_usable_and_chat(fake_qwen_engine):
+    by = {m["name"]: m for m in hybrid_runtime.list_models(fake_qwen_engine)}
+    q = by["qwen05b.hbe"]
+    assert q["usable"] is True and q["chat"] is True
+    assert q["tokenizer"] == "qwen05b.tokenizer.json"
+    assert by["tiny_moe.hbe"]["chat"] is False
+    # The chat model is the one the <select> opens on.
+    assert hybrid_runtime.list_models(fake_qwen_engine)[0]["name"] == "qwen05b.hbe"
+
+
+def test_param_estimate_handles_qwen2_shape():
+    cfg = {"arch": "qwen2", "hidden_size": 896, "n_layer": 24, "n_head": 14,
+           "n_kv_head": 2, "head_dim": 64, "intermediate": 4864,
+           "vocab": 151936, "tie_embeddings": True}
+    # Qwen2.5-0.5B's official count is 494 M.
+    assert hybrid_runtime._param_estimate(cfg) == pytest.approx(494.0, abs=1.0)
+
+
+def test_chat_refuses_when_the_checkout_has_no_qwen_runtime(fake_real_engine):
+    out = hybrid_runtime.chat({"model": "tiny_moe.hbe", "prompt": "hi"})
+    assert out["ok"] is False
+    assert "qwen.py" in out["error"]
+
+
+def test_chat_refuses_a_non_chat_container(fake_qwen_engine):
+    out = hybrid_runtime.chat({"model": "tiny_moe.hbe", "prompt": "hi"})
+    assert out["ok"] is False
+    assert ".tokenizer.json" in out["error"]
+
+
+def test_chat_refuses_a_path_instead_of_a_model_name(fake_qwen_engine):
+    out = hybrid_runtime.chat({"model": "../qwen05b.hbe", "prompt": "hi"})
+    assert out["ok"] is False
+
+
+def test_chat_builds_chatml_and_clamps_every_knob(fake_qwen_engine, monkeypatch):
+    seen = {}
+
+    def fake_run(python, engine, cfg, timeout, driver=None, label=""):
+        seen["cfg"] = cfg
+        seen["timeout"] = timeout
+        seen["label"] = label
+        return ({"text": " 2\n", "prompt_tokens": 29, "completion_tokens": 2,
+                 "prefill_s": 1.5, "wall_s": 2.0, "tok_per_s": 1.25,
+                 "new_tokens": 2, "load_s": 3.0,
+                 "store": {"layer_hit": 24, "layer_miss": 24, "preads": 24,
+                           "bytes": 447_800_000, "read_ms": 10.0,
+                           "dequant_ms": 20.0, "dev_used": 24,
+                           "dev_capacity": 24}}, None)
+
+    monkeypatch.setattr(hybrid_runtime, "_run", fake_run)
+    out = hybrid_runtime.chat({"model": "qwen05b.hbe", "prompt": "1+1？",
+                               "n": 10_000, "dev_layers": 999, "rp": 9,
+                               "temp": -1, "top_k": 99999, "top_p": 5})
+    assert out["ok"] is True and out["real"] is True and out["simulated"] is False
+    assert out["text"] == "2"                 # stripped
+    assert out["tok_per_s"] == 1.25
+    assert out["residency"]["read_mb"] == 447.8
+    assert out["dev_layers"] == 64            # clamped
+    cfg = seen["cfg"]
+    assert cfg["n"] == hybrid_runtime.MAX_CHAT_TOKENS
+    assert cfg["rp"] == 2.0 and cfg["temp"] == 0.0 and cfg["top_k"] == 200
+    assert cfg["top_p"] == 1.0
+    assert cfg["messages"] == [
+        {"role": "system", "content": hybrid_runtime.DEFAULT_SYSTEM},
+        {"role": "user", "content": "1+1？"},
+    ]
+    assert seen["timeout"] == hybrid_runtime.CHAT_TIMEOUT_S
+    assert seen["label"] == "对话"
+
+
+def test_chat_accepts_messages_and_appends_a_user_turn(fake_qwen_engine, monkeypatch):
+    seen = {}
+
+    def fake_run(python, engine, cfg, timeout, driver=None, label=""):
+        seen["cfg"] = cfg
+        return ({"text": "ok", "prompt_tokens": 1, "completion_tokens": 1,
+                 "prefill_s": 0.0, "wall_s": 0.0, "tok_per_s": 1.0,
+                 "new_tokens": 1, "load_s": 0.0, "store": {}}, None)
+
+    monkeypatch.setattr(hybrid_runtime, "_run", fake_run)
+    out = hybrid_runtime.chat({"model": "qwen05b.hbe",
+                               "messages": [{"role": "user", "content": "你好"},
+                                            {"role": "assistant", "content": "你好！"}]})
+    assert out["ok"] is True
+    assert [m["role"] for m in seen["cfg"]["messages"]] == ["user", "assistant", "user"]
+
+
+def test_bench_points_qwen_models_at_chat_instead(fake_qwen_engine):
+    out = hybrid_runtime.bench({"model": "qwen05b.hbe"})
+    assert out["ok"] is False
+    assert "对话" in out["error"]
+
+
+def test_api_route_for_qwen_chat_returns_the_error_contract(fake_qwen_engine):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    c = TestClient(app)
+    # tiny_moe is not a chat model: the route must answer ok:false, not 500.
+    r = c.post("/api/hybrid/chat", json={"model": "tiny_moe.hbe", "prompt": "hi"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is False and "tokenizer.json" in body["error"]
+
+
+def test_qwen_chat_if_present_answers():
+    """Optional: needs the gitignored 720 MB qwen05b.hbe in the checkout."""
+    engine = hybrid_runtime.find_engine()
+    if not engine or not hybrid_runtime.runtime_features(engine).get("qwen"):
+        pytest.skip("no v1.1.0 hybrid-engine checkout on this machine")
+    chats = [m["name"] for m in hybrid_runtime.list_models(engine)
+             if m.get("chat") and m.get("usable")]
+    if not chats:
+        pytest.skip("no qwen container (qwen05b.hbe) in models/")
+    out = hybrid_runtime.chat({"model": chats[0], "prompt": "1+1等于几？只回答数字。", "n": 4})
+    assert out["ok"], out.get("error")
+    assert out["real"] is True and out["text"]
+    assert out["tok_per_s"] > 0 and out["prefill_s"] >= 0

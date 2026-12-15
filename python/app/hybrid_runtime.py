@@ -58,6 +58,13 @@ MAX_SPEC = 8
 MAX_PROMPT = 200
 GEN_TIMEOUT_S = 180
 
+#: v1.1.0 added Qwen2.5-0.5B through the same hand-written forward pass.  On a
+#: 2-core CPU it is ~1 tok/s, so 96 tokens is already a 90-second wait; the cap
+#: and the timeout both exist so a stray click cannot hang the sidecar.
+MAX_CHAT_TOKENS = 96
+CHAT_TIMEOUT_S = 300
+DEFAULT_SYSTEM = "You are a helpful assistant."
+
 _DRIVER = r"""
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -153,6 +160,40 @@ rows = [one(True, 0), one(False, 0)]
 for k in cfg["spec"]:
     rows.append(one(False, k))
 print(json.dumps({"rows": rows}))
+"""
+
+
+#: v1.1.0 chat driver: Qwen2.5-0.5B-Instruct through runtime/qwen.py.
+#: No transformers anywhere: tokenizers.Tokenizer holds the vocabulary and
+#: runtime.qwen.Qwen2 does the forward pass (GQA / RoPE / SwiGLU / KV cache).
+#: The prompt is ChatML so the answer is the same one ``runtime.chat`` prints.
+_QWEN_DRIVER = r"""
+import json, sys, time
+sys.path.insert(0, sys.argv[1])
+cfg = json.loads(sys.argv[2])
+import numpy as np
+from tokenizers import Tokenizer
+from runtime.qwen import Qwen2
+
+tok = Tokenizer.from_file(cfg["tok"])
+t0 = time.perf_counter()
+m = Qwen2(cfg["model"], dev_layers=cfg["dev_layers"])
+load_s = time.perf_counter() - t0
+pieces = []
+for msg in cfg["messages"]:
+    pieces.append("<|im_start|>%s\n%s<|im_end|>\n" % (msg["role"], msg["content"]))
+pieces.append("<|im_start|>assistant\n")
+ids = tok.encode("".join(pieces)).ids
+out, st = m.generate(ids, max_new=cfg["n"], temperature=cfg["temp"],
+                     rng=np.random.default_rng(cfg["seed"]),
+                     repetition_penalty=cfg["rp"], top_k=cfg["top_k"],
+                     top_p=cfg["top_p"], eos=151645)
+new_ids = out[len(ids):]
+print(json.dumps({"text": tok.decode(new_ids, skip_special_tokens=True),
+                  "prompt_tokens": len(ids), "completion_tokens": len(new_ids),
+                  "prefill_s": st["prefill_s"], "wall_s": st["wall_s"],
+                  "tok_per_s": st["tok_per_s"], "new_tokens": st["new_tokens"],
+                  "store": st["store"], "load_s": round(load_s, 3)}))
 """
 
 
@@ -367,6 +408,8 @@ def status(base_url: str | None = None) -> dict[str, Any]:
         missing.append("未找到 python3（仿真需要本机 Python 3.10+）")
     rt = runtime_available(engine)
     models = list_models(engine) if engine and rt else []
+    feats = runtime_features(engine) if engine else {}
+    chat_models = [m["name"] for m in models if m.get("chat") and m.get("usable")]
     return {
         "ok": True,
         "available": bool(engine and python),
@@ -375,17 +418,23 @@ def status(base_url: str | None = None) -> dict[str, Any]:
         "python": python,
         "version": version,
         "runtime_version": runtime_version,
+        # v1.1.0 never bumped runtime/__version__; the changelog name is the
+        # signal that is actually kept up to date.
+        "release": release_version(engine) if engine else "",
         "license": "MIT",
         "simulated": True,
         # v1.0.0 half: real weights, real pread, real token loop.
         "runtime": rt,
+        "features": feats,
         "models": models,
+        "chat_models": chat_models,
         "missing": missing,
         "searched": searched,
         "note": (
             "仿真（hybrid_engine/）回答「这套调度成不成立」；"
-            "真引擎（runtime/）会真的加载权重、读盘并输出 token。"
-            "两边的 tok/s 不可互相引用。"
+            "真引擎（runtime/）会真的加载权重、读盘并输出 token；"
+            "v1.1.0 起可用 runtime/qwen.py 跑 Qwen2.5-0.5B 真模型，"
+            "或用 runtime.serve 起 OpenAI 兼容服务。"
         ),
         "defaults": defaults(),
     }
@@ -414,31 +463,82 @@ def runtime_available(engine: Path | None) -> bool:
     ).is_file()
 
 
+def runtime_features(engine: Path | None) -> dict[str, bool]:
+    """What this checkout can do, by the files it actually ships.
+
+    File presence, not a version number: v1.1.0 never bumped
+    ``runtime/__version__`` (it still says 1.0.0), so a version check would
+    report a Qwen-capable checkout as the old tiny-moe-only one.
+    """
+    rt = (engine / "runtime") if engine else None
+    return {
+        "tiny_moe": bool(rt and (rt / "engine.py").is_file()),
+        "qwen": bool(rt and (rt / "qwen.py").is_file()),
+        "serve": bool(rt and (rt / "serve.py").is_file()),
+    }
+
+
+def release_version(engine: Path | None) -> str:
+    """The newest ``CHANGELOG-vX.Y.Z.md`` in the checkout, or "".
+
+    The repo names its releases this way; reading the file name is the only
+    version signal that is actually kept up to date (see runtime_features).
+    """
+    if engine is None:
+        return ""
+    best: tuple[int, ...] = ()
+    best_s = ""
+    for f in engine.glob("CHANGELOG-v*.md"):
+        raw = f.stem.split("CHANGELOG-v", 1)[-1]
+        try:
+            parts = tuple(int(x) for x in raw.split("."))
+        except ValueError:
+            continue
+        if parts > best:
+            best, best_s = parts, raw
+    return best_s
+
+
+def _tokenizer_for(model: Path) -> Path | None:
+    """Companion vocabulary: ``<stem>.tok.json`` (char) or ``<stem>.tokenizer.json``."""
+    stem = model.with_suffix("")
+    for suffix in (".tok.json", ".tokenizer.json"):
+        cand = stem.with_suffix(suffix)
+        if cand.is_file():
+            return cand
+    return None
+
+
 def list_models(engine: Path) -> list[dict[str, Any]]:
     """Containers shipped inside the checkout's ``models/`` directory.
 
     Only ``*.hbe`` files inside that directory are advertised; the runtime needs
-    a matching ``.tok.json`` beside it, so a container without one is listed as
-    unusable rather than silently attempted.
+    a vocabulary beside it (``.tok.json`` for the char-level tiny MoE, or
+    ``.tokenizer.json`` for the Qwen tokenizer), so a container without one is
+    listed as unusable rather than silently attempted.
     """
     out: list[dict[str, Any]] = []
     mdir = engine / "models"
     if not mdir.is_dir():
         return out
     for f in mdir.glob("*.hbe"):
-        tok = f.with_suffix("").with_suffix(".tok.json")
+        tok = _tokenizer_for(f)
         out.append({
             "name": f.name,
             "size_mb": round(f.stat().st_size / 1e6, 2),
-            "tokenizer": tok.name if tok.is_file() else "",
-            "usable": tok.is_file(),
+            "tokenizer": tok.name if tok else "",
+            "usable": tok is not None,
+            # .tokenizer.json marks a real HF-tokenizer model (Qwen); the
+            # char-level MoE uses .tok.json and runtime.engine.Engine.
+            "chat": bool(tok is not None and tok.name.endswith(".tokenizer.json")),
             # The draft model is 20x smaller than the target; putting it first in
             # a <select> would silently benchmark the wrong thing.
             "role": "draft" if f.stem.startswith("draft") else "target",
         })
-    # Runnable first, target before draft, biggest first -- so the <select>
-    # opens on something that actually works and is actually the model.
-    out.sort(key=lambda m: (not m["usable"], m["role"] == "draft", -m["size_mb"]))
+    # Runnable first, target before draft, chat models before char-level toys,
+    # biggest first -- so the <select> opens on something that really works.
+    out.sort(key=lambda m: (not m["usable"], m["role"] == "draft",
+                            not m["chat"], -m["size_mb"]))
     return out
 
 
@@ -498,11 +598,16 @@ def inspect_model(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         return {"ok": False, "error": err}
     cfg = data.get("config") or {}
     kinds = data.get("bytes") or {}
+    tok = _tokenizer_for(model)
     return {
         "ok": True,
         "real": True,
         "model": model.name,
         "config": cfg,
+        "arch": str(cfg.get("arch") or ("moe" if cfg.get("n_expert") else "")),
+        # A real HF tokenizer means a chat model (Qwen); the char-level MoE
+        # uses .tok.json and the generate/bench path.
+        "chat": bool(tok is not None and tok.name.endswith(".tokenizer.json")),
         "params_m": round(_param_estimate(cfg), 2),
         "dense_mb": round(kinds.get("dense", 0) / 1e6, 3),
         "expert_mb": round(kinds.get("expert", 0) / 1e6, 3),
@@ -512,12 +617,32 @@ def inspect_model(payload: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def _param_estimate(cfg: dict[str, Any]) -> float:
-    """Rough parameter count from the container config (millions)."""
+    """Approximate parameter count from the container config (millions).
+
+    Two shapes exist: the tiny MoE (d_model / n_expert / expert_hidden) and
+    Qwen2 (hidden_size / n_head / n_kv_head / intermediate).  Qwen2.5-0.5B comes
+    out at ~494 M, which matches the upstream model card.
+    """
     layers = float(cfg.get("n_layer") or 0)
+    vocab = float(cfg.get("vocab") or 0)
+    if "hidden_size" in cfg:
+        h = float(cfg.get("hidden_size") or 0)
+        heads = float(cfg.get("n_head") or 0)
+        kv_heads = float(cfg.get("n_kv_head") or heads)
+        hd = float(cfg.get("head_dim") or (h / heads if heads else 0))
+        inter = float(cfg.get("intermediate") or 0)
+        per_layer = (
+            h * heads * hd                # q_proj
+            + 2 * (h * kv_heads * hd)     # k_proj, v_proj (GQA)
+            + heads * hd * h              # o_proj
+            + 3 * h * inter               # gate, up, down
+            + 2 * h                       # two RMSNorms
+        )
+        embed = vocab * h if cfg.get("tie_embeddings", True) else 2 * vocab * h
+        return (layers * per_layer + embed) / 1e6
     d = float(cfg.get("d_model") or 0)
     experts = float(cfg.get("n_expert") or 0)
     hid = float(cfg.get("expert_hidden") or 0)
-    vocab = float(cfg.get("vocab") or 0)
     dense = layers * (4 * d * d + 2 * d * hid) + vocab * d
     moe = layers * experts * (3 * d * hid)
     return (dense + moe) / 1e6
@@ -581,6 +706,103 @@ def generate(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     }
 
 
+def _chat_messages(src: dict[str, Any]) -> list[dict[str, str]]:
+    """Normalise the request to OpenAI-style ``[{role, content}]``.
+
+    Either ``messages`` (system/user/assistant, at most 8 turns) or a single
+    ``prompt`` + ``system`` string is accepted.  Strings are clamped so a pasted
+    novel cannot turn into a 10-minute prefill.
+    """
+    out: list[dict[str, str]] = []
+    raw = src.get("messages")
+    if isinstance(raw, list):
+        for m in raw[:8]:
+            if isinstance(m, dict) and m.get("role") in ("system", "user", "assistant"):
+                out.append({"role": str(m["role"]),
+                            "content": str(m.get("content") or "")[:2000]})
+    if not out:
+        prompt = str(src.get("prompt") or "").strip()[:2000]
+        system = str(src.get("system") if src.get("system") is not None
+                     else DEFAULT_SYSTEM).strip()[:500]
+        if system:
+            out.append({"role": "system", "content": system})
+        out.append({"role": "user",
+                    "content": prompt or "你好，请用一句话介绍你自己。"})
+    if out[-1].get("role") != "user":
+        out.append({"role": "user", "content": "继续。"})
+    return out
+
+
+def chat(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Real chat with Qwen2.5-0.5B-Instruct through ``runtime/qwen.py``.
+
+    No transformers: the vocabulary is a ``tokenizers.Tokenizer`` and the
+    forward pass is the engine's own numpy implementation (GQA, RoPE, SwiGLU,
+    KV cache with a tiered layer store).  The prompt is ChatML, the same as
+    ``runtime.chat`` and ``runtime.serve``, so answers match those tools.
+    """
+    src = payload if isinstance(payload, dict) else {}
+    engine = _engine_from(src)
+    python = _python()
+    if engine is None:
+        return {"ok": False, "error": "未找到 hybrid-engine 仓库"}
+    feats = runtime_features(engine)
+    if not feats.get("qwen"):
+        return {"ok": False,
+                "error": "该 checkout 没有 runtime/qwen.py（Qwen 对话需要 v1.1.0+）"}
+    if not python:
+        return {"ok": False, "error": "未找到 python3（真模型需要本机 Python 3.10+）"}
+    model, err = _resolve_model(engine, src.get("model") or "qwen05b.hbe")
+    if model is None:
+        return {"ok": False, "error": err}
+    tok = _tokenizer_for(model)
+    if tok is None or not tok.name.endswith(".tokenizer.json"):
+        return {"ok": False,
+                "error": f"{model.name} 不是聊天模型：缺少配套 .tokenizer.json"}
+    cfg = {
+        "model": str(model),
+        "tok": str(tok),
+        "messages": _chat_messages(src),
+        "n": _int(src, "n", 1, MAX_CHAT_TOKENS, 24),
+        "temp": _num(src, "temp", 0.0, 2.0, 0.0),
+        "top_k": _int(src, "top_k", 0, 200, 0),
+        "top_p": _num(src, "top_p", 0.0, 1.0, 0.0),
+        "rp": _num(src, "rp", 0.5, 2.0, 1.1),
+        "seed": _int(src, "seed", 0, 2 ** 31 - 1, 0),
+        "dev_layers": _int(src, "dev_layers", 1, 64, 24),
+    }
+    data, err = _run(python, engine, cfg, CHAT_TIMEOUT_S,
+                     driver=_QWEN_DRIVER, label="对话")
+    if data is None:
+        return {"ok": False, "error": err}
+    store = data.get("store") or {}
+    return {
+        "ok": True,
+        "real": True,
+        "simulated": False,
+        "model": model.name,
+        "text": str(data.get("text") or "").strip(),
+        "prompt_tokens": data.get("prompt_tokens"),
+        "completion_tokens": data.get("completion_tokens"),
+        "tok_per_s": data.get("tok_per_s"),
+        "prefill_s": data.get("prefill_s"),
+        "wall_s": data.get("wall_s"),
+        "load_s": data.get("load_s"),
+        "dev_layers": cfg["dev_layers"],
+        "residency": {
+            "layer_hit": store.get("layer_hit"),
+            "layer_miss": store.get("layer_miss"),
+            "preads": store.get("preads"),
+            "read_mb": round((store.get("bytes") or 0) / 1e6, 1),
+            "read_ms": store.get("read_ms"),
+            "dequant_ms": store.get("dequant_ms"),
+            "dev_used": store.get("dev_used"),
+            "dev_capacity": store.get("dev_capacity"),
+        },
+        "note": "Qwen2.5-0.5B-Instruct 真模型：手写 numpy 前向 + 量化块读盘，不是仿真；CPU 上约 1 tok/s。",
+    }
+
+
 def bench(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     """Resident vs stream vs stream+spec, measured on this machine."""
     src = payload if isinstance(payload, dict) else {}
@@ -595,7 +817,8 @@ def bench(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         return {"ok": False, "error": err}
     cfg = _rt_cfg(engine, model, src)
     if cfg is None:
-        return {"ok": False, "error": "模型缺少配套的 .tok.json 词表"}
+        return {"ok": False,
+                "error": "该模型不是字符级 MoE（缺少 .tok.json）；Qwen 请用对话接口"}
     raw_spec = src.get("specs")
     specs: list[int] = []
     if isinstance(raw_spec, list):
@@ -923,11 +1146,14 @@ __all__ = [
     "TOPK",
     "bench",
     "candidate_dirs",
+    "chat",
     "defaults",
     "generate",
     "inspect_model",
     "list_models",
+    "release_version",
     "runtime_available",
+    "runtime_features",
     "derive_from_plan",
     "find_engine",
     "normalize_request",

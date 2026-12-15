@@ -17,14 +17,15 @@ test("engines.js mounts one hybrid card and calls every route it shows", () => {
   assert.match(engines, /card\.id = "hybrid-runtime-card"/);
   assert.match(engines, /mountHybridCard\(\)/);
   for (const name of ["hybridStatus", "hybridConfig", "hybridSimulate", "hybridSweep",
-                      "hybridRecommend", "hybridGenerate", "hybridBench"]) {
+                      "hybridRecommend", "hybridGenerate", "hybridBench", "hybridChat"]) {
     assert.match(engines, new RegExp(`api\\.${name}\\(`), `${name} must be called`);
   }
 });
 
 test("api.js and preload expose the same hybrid surface as the renderer uses", () => {
   for (const name of ["hybridStatus", "hybridConfig", "hybridSimulate", "hybridSweep",
-                      "hybridRecommend", "hybridGenerate", "hybridBench", "hybridModels"]) {
+                      "hybridRecommend", "hybridGenerate", "hybridBench", "hybridModels",
+                      "hybridChat"]) {
     assert.match(api, new RegExp(`${name}:\\s*wrap\\("${name}"`), `${name} wrap`);
     assert.match(preload, new RegExp(`${name}:\\s*\\(`), `${name} preload`);
   }
@@ -53,4 +54,40 @@ test("the card keeps the real engine and the simulator labelled apart", () => {
   assert.match(en.hybridHint, /simulat/i);
   assert.ok(zh.hybridSimResult.includes("tok/s"));
   assert.ok(en.hybridSimResult.includes("tok/s"));
+});
+
+test("v1.1.0 chat: the card switches controls per model kind and wires the chat route", () => {
+  // A Qwen container and the char-level MoE share the card but not the controls.
+  assert.match(engines, /api\.hybridChat\(/);
+  assert.match(engines, /data-chat=/);
+  assert.match(engines, /function applyMode\(\)/);
+  assert.match(engines, /benchBtn\.hidden = chatMode/);
+  assert.match(engines, /hyb-devlayers/);
+  // main.js gives Qwen the long timeout it needs (CPU ~1 tok/s).
+  assert.match(main, /api:hybrid:chat/);
+  assert.match(main, /api:hybrid:chat[\s\S]{0,200}timeoutMs: 300_000/);
+  // The chat prompt (ChatML) and dev_layers survive to the request body.
+  assert.match(engines, /dev_layers: Math\.min\(Math\.max\(num\("#hyb-devlayers"\)/);
+  assert.match(engines, /engine_dir: dir\.value\.trim\(\)[\s\S]{0,120}model: modelSel\.value[\s\S]{0,60}prompt: promptInput\.value/);
+});
+
+test("v1.1.0 serve: the OpenAI-compatible server is probed and can be set as external runtime", () => {
+  assert.match(engines, /api\.vllmModels\(/);
+  assert.match(engines, /hybrid-serve-probe/);
+  assert.match(engines, /hybrid-serve-use/);
+  assert.match(engines, /api\.vllmConfig\(\{ base_url: base \}\)/);
+  assert.match(zh.hybridServeTitle, /runtime\.serve/);
+  assert.match(en.hybridServeTitle, /runtime\.serve/);
+  assert.match(zh.hybridServeHint, /\/v1\/chat\/completions/);
+  assert.match(en.hybridServeHint, /\/v1\/chat\/completions/);
+});
+
+test("v1.1.0 wording: the real half is a real model, the simulator stays labelled", () => {
+  assert.match(zh.hybridRealHint, /Qwen2\.5-0\.5B/);
+  assert.match(en.hybridRealHint, /Qwen2\.5-0\.5B/);
+  assert.match(zh.hybridChatStats, /实测/);
+  assert.match(en.hybridChatStats, /measured/);
+  assert.match(zh.hybridChatBtn, /Qwen/);
+  // Release version comes from the changelog name, not the stale module field.
+  assert.match(engines, /status\.release \|\| status\.runtime_version/);
 });

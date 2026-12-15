@@ -1659,3 +1659,12 @@ html[data-theme="dark"] .agent-actions #agent-new-btn { color: #0b1020; }
   overflow-x: auto;
 }
 #hybrid-runtime-card #hyb-prompt { font-family: var(--font-mono, ui-monospace, monospace); }
+
+/* hybrid-engine v1.1.0: OpenAI-compatible server sub-block (runtime.serve). */
+#hybrid-runtime-card .hybrid-serve {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.18));
+}
+#hybrid-runtime-card .hybrid-serve .form-actions { justify-content: flex-start; }
+#hybrid-runtime-card [hidden] { display: none !important; }

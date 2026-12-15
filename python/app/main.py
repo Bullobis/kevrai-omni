@@ -4954,6 +4954,23 @@ class HybridBenchReq(BaseModel):
     host_mb: int = 12
 
 
+class HybridChatReq(BaseModel):
+    """v1.1.0 Qwen2.5-0.5B chat: a real chat model, not the char-level MoE."""
+
+    engine_dir: str | None = None
+    model: str = "qwen05b.hbe"
+    prompt: str = ""
+    system: str | None = None
+    messages: list[dict[str, str]] | None = None
+    n: int = 24
+    temp: float = 0.0
+    top_k: int = 0
+    top_p: float = 0.0
+    rp: float = 1.1
+    seed: int = 0
+    dev_layers: int = 24
+
+
 @app.post("/api/magnitude/plan")
 def magnitude_plan(req: MagnitudePlanReq) -> dict[str, Any]:
     """按 GPU / RAM / SSD 做容量分层；不做速度承诺。"""
@@ -5015,6 +5032,16 @@ def hybrid_generate(req: HybridRunReq) -> dict[str, Any]:
 def hybrid_bench(req: HybridBenchReq) -> dict[str, Any]:
     """同机对比 resident / stream / stream+spec（真引擎实测）。"""
     return hybrid_runtime.bench(req.model_dump())
+
+
+@app.post("/api/hybrid/chat")
+def hybrid_chat(req: HybridChatReq) -> dict[str, Any]:
+    """Qwen2.5-0.5B-Instruct 真模型对话（runtime/qwen.py，手写前向 + KV 缓存）。
+
+    提示词按 ChatML 拼装，与仓库自带的 runtime.chat / runtime.serve 一致；
+    返回 ``real=true``，tok/s 为本机实测。
+    """
+    return hybrid_runtime.chat(req.model_dump())
 
 
 @app.get("/api/vllm/status")

@@ -2033,6 +2033,9 @@ function registerIpc() {
     sidecarFetch("/api/hybrid/generate", { method: "POST", body: payload || {}, timeoutMs: 180_000 }));
   ipcMain.handle("api:hybrid:bench", async (_e, payload) =>
     sidecarFetch("/api/hybrid/bench", { method: "POST", body: payload || {}, timeoutMs: 180_000 }));
+  // v1.1.0: Qwen2.5-0.5B 真模型对话。CPU 上约 1 tok/s，96 token 上限 + 300s。
+  ipcMain.handle("api:hybrid:chat", async (_e, payload) =>
+    sidecarFetch("/api/hybrid/chat", { method: "POST", body: payload || {}, timeoutMs: 300_000 }));
 
   // 3D 生成
   ipcMain.handle("api:3d:capabilities", async () =>

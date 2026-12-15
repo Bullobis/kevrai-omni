@@ -143,6 +143,7 @@ export const api = {
   hybridModels: wrap("hybridModels", (p) => k().hybridModels(p)),
   hybridGenerate: wrap("hybridGenerate", (p) => k().hybridGenerate(p)),
   hybridBench: wrap("hybridBench", (p) => k().hybridBench(p)),
+  hybridChat: wrap("hybridChat", (p) => k().hybridChat(p)),
   // ----- 通道补全：与 preload 一一对应 -----
   roles:              wrap("roles", (opts) => k().roles(opts)),
   rolesCapabilities:  wrap("rolesCapabilities", () => k().rolesCapabilities()),

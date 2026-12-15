@@ -444,12 +444,13 @@ function mountHybridCard() {
       <p class="hint">${t("engines.hybridRealHint")}</p>
       <div class="form-grid">
         <div class="form-row"><label for="hyb-model">${t("engines.hybridModel")}</label><select id="hyb-model"></select></div>
-        <div class="form-row"><label for="hyb-n">${t("engines.hybridN")}</label><input id="hyb-n" type="number" min="1" max="256" value="64"></div>
-        <div class="form-row"><label for="hyb-spec">${t("engines.hybridSpec")}</label><input id="hyb-spec" type="number" min="0" max="8" value="0"></div>
-        <div class="form-row"><label for="hyb-dev">${t("engines.hybridDev")}</label><input id="hyb-dev" type="number" min="1" max="4096" value="24"></div>
+        <div class="form-row"><label for="hyb-n" id="hyb-n-label">${t("engines.hybridN")}</label><input id="hyb-n" type="number" min="1" max="256" value="64"></div>
+        <div class="form-row hyb-tiny-only"><label for="hyb-spec">${t("engines.hybridSpec")}</label><input id="hyb-spec" type="number" min="0" max="8" value="0"></div>
+        <div class="form-row hyb-tiny-only"><label for="hyb-dev">${t("engines.hybridDev")}</label><input id="hyb-dev" type="number" min="1" max="4096" value="24"></div>
+        <div class="form-row hyb-chat-only" hidden><label for="hyb-devlayers">${t("engines.hybridDevLayers")}</label><input id="hyb-devlayers" type="number" min="1" max="64" value="24"></div>
       </div>
       <div class="form-row wide">
-        <label for="hyb-prompt">${t("engines.hybridPrompt")}</label>
+        <label for="hyb-prompt" id="hyb-prompt-label">${t("engines.hybridPrompt")}</label>
         <input id="hyb-prompt" type="text" maxlength="200" value="static int ">
       </div>
       <div class="form-actions">
@@ -457,6 +458,25 @@ function mountHybridCard() {
         <button class="secondary" id="hybrid-bench" type="button">${t("engines.hybridBench")}</button>
       </div>
       <pre class="hybrid-gen" id="hybrid-gen-out" aria-live="polite"></pre>
+
+      <div class="hybrid-serve">
+        <div class="hybrid-subhead">
+          <strong>${t("engines.hybridServeTitle")}</strong>
+          <span class="pill" id="hybrid-serve-state">${t("engines.hybridServeUnknown")}</span>
+        </div>
+        <p class="hint">${t("engines.hybridServeHint")}</p>
+        <div class="form-grid">
+          <div class="form-row wide">
+            <label for="hyb-serve-url">${t("engines.hybridServeUrl")}</label>
+            <input id="hyb-serve-url" type="text" value="http://127.0.0.1:8080">
+          </div>
+        </div>
+        <div class="form-actions">
+          <button class="secondary" id="hybrid-serve-probe" type="button">${t("engines.hybridServeProbe")}</button>
+          <button class="secondary" id="hybrid-serve-use" type="button">${t("engines.hybridServeUse")}</button>
+        </div>
+        <p class="mut tiny" id="hybrid-serve-out" aria-live="polite"></p>
+      </div>
     </div>
 
     <details class="magnitude-plan">
@@ -497,29 +517,42 @@ function mountHybridCard() {
   const genOut = card.querySelector("#hybrid-gen-out");
   const genBtn = card.querySelector("#hybrid-generate");
   const benchBtn = card.querySelector("#hybrid-bench");
+  const promptInput = card.querySelector("#hyb-prompt");
+  const promptLabel = card.querySelector("#hyb-prompt-label");
+  const nInput = card.querySelector("#hyb-n");
+  const nLabel = card.querySelector("#hyb-n-label");
+  const serveState = card.querySelector("#hybrid-serve-state");
+  const serveUrl = card.querySelector("#hyb-serve-url");
+  const serveOut = card.querySelector("#hybrid-serve-out");
   const num = (sel) => Number(card.querySelector(sel).value) || 0;
+  modelSel.addEventListener("change", applyMode);
 
   function paint(status) {
     if (!status) return;
     if (!dir.value && status.engine_dir) dir.value = status.engine_dir;
-    // Prefer the release version (runtime/ 1.0.0 == tag v1.0.0): the policy
-    // package stayed at 0.2.0 on purpose, which reads as "outdated" otherwise.
-    const shown = status.runtime_version || status.version;
+    // Release version comes first: v1.1.0 never bumped runtime/__version__
+    // (still 1.0.0), so the CHANGELOG file name is the only up-to-date signal.
+    // The policy package stayed at 0.2.0 on purpose, which reads as "outdated".
+    const rel = status.release || status.runtime_version || status.version;
+    const feats = status.features || {};
     statePill.textContent = status.available
-      ? `${t("engines.hybridFound")}${shown ? " v" + shown : ""}`
+      ? `${t("engines.hybridFound")}${rel ? " v" + rel : ""}`
       : t("engines.hybridMissing");
     statePill.className = "pill " + (status.available ? "ok" : "warn");
     detail.textContent = status.available
       ? `${status.engine_dir}${status.python ? " · " + status.python : ""}` +
-        (status.runtime_version && status.version
-          ? ` · 仿真层 ${status.version} / 真引擎 ${status.runtime_version}` : "")
+        (status.release ? ` · 发布 v${status.release}` : "") +
+        (status.runtime_version ? ` · 真引擎包 ${status.runtime_version}` : "") +
+        (status.version ? ` · 仿真层 ${status.version}` : "") +
+        (feats.qwen ? ` · Qwen 对话可用` : "") +
+        (feats.serve ? ` · OpenAI 兼容服务可用` : "")
       : (status.missing || []).join("；") || t("engines.hybridMissing");
 
     // Real half: only claim "engine ready" when runtime/ is actually there.
     const models = Array.isArray(status.models) ? status.models : [];
     const usable = models.filter((m) => m.usable);
     if (status.runtime) {
-      rtPill.textContent = `${t("engines.hybridRealOn")}${status.runtime_version ? " v" + status.runtime_version : ""}`;
+      rtPill.textContent = `${t("engines.hybridRealOn")}${(status.release || status.runtime_version) ? " v" + (status.release || status.runtime_version) : ""}`;
       rtPill.className = "pill ok";
     } else {
       rtPill.textContent = status.available ? t("engines.hybridRealMissing") : t("engines.hybridMissing");
@@ -527,11 +560,36 @@ function mountHybridCard() {
     }
     const keep = modelSel.value;
     modelSel.innerHTML = usable.length
-      ? usable.map((m) => `<option value="${m.name}">${m.name} · ${m.size_mb} MB</option>`).join("")
+      ? usable.map((m) => `<option value="${escapeHtml(m.name)}" data-chat="${m.chat ? "1" : "0"}">${escapeHtml(m.name)} · ${m.size_mb} MB${m.chat ? " · 对话" : ""}</option>`).join("")
       : `<option value="">${t("engines.hybridNoModels")}</option>`;
     if (keep && usable.some((m) => m.name === keep)) modelSel.value = keep;
     card.querySelector("#hybrid-generate").disabled = !status.runtime || !usable.length;
     card.querySelector("#hybrid-bench").disabled = !status.runtime || !usable.length;
+    applyMode();
+  }
+
+  // A chat container (Qwen, .tokenizer.json) and the char-level MoE share the
+  // card but not the controls: K / dev_records / bench only mean something for
+  // the tiny MoE; dev_layers / question only for Qwen.
+  let chatMode = false;
+  function applyMode() {
+    const opt = modelSel.options[modelSel.selectedIndex];
+    chatMode = !!(opt && opt.dataset.chat === "1");
+    card.querySelectorAll(".hyb-tiny-only").forEach((el) => { el.hidden = chatMode; });
+    card.querySelectorAll(".hyb-chat-only").forEach((el) => { el.hidden = !chatMode; });
+    benchBtn.hidden = chatMode;
+    genBtn.textContent = chatMode ? t("engines.hybridChatBtn") : t("engines.hybridGenerate");
+    promptLabel.textContent = chatMode ? t("engines.hybridChatPrompt") : t("engines.hybridPrompt");
+    nLabel.textContent = chatMode ? t("engines.hybridChatN") : t("engines.hybridN");
+    promptInput.maxLength = chatMode ? 2000 : 200;
+    nInput.max = chatMode ? "96" : "256";
+    // Swap the placeholder text when the field still holds the other mode's default.
+    if (chatMode && promptInput.value === "static int ") promptInput.value = "你好，请用一句话介绍你自己。";
+    if (!chatMode && promptInput.value === "你好，请用一句话介绍你自己。") promptInput.value = "static int ";
+    // 64 is the tiny default, 24 the chat default: swap them when the field
+    // still holds the other mode's default (a 96-token answer is ~90 s on CPU).
+    if (chatMode && (nInput.value === "64" || Number(nInput.value) > 96)) nInput.value = "24";
+    if (!chatMode && nInput.value === "24") nInput.value = "64";
   }
 
   function paintError(e) {
@@ -671,6 +729,34 @@ function mountHybridCard() {
 
   genBtn.addEventListener("click", async () => {
     genBtn.disabled = true;
+    if (chatMode) {
+      genOut.textContent = t("engines.hybridChatRunning");
+      try {
+        const p = (await api.hybridChat({
+          engine_dir: dir.value.trim(),
+          model: modelSel.value,
+          prompt: promptInput.value,
+          n: Math.min(Math.max(num("#hyb-n") || 24, 1), 96),
+          dev_layers: Math.min(Math.max(num("#hyb-devlayers") || 24, 1), 64),
+        })).body || {};
+        if (!p.ok) { genOut.textContent = `${t("engines.hybridFailed")}：${p.error || "?"}`; return; }
+        const res = p.residency || {};
+        const line = t("engines.hybridChatStats", {
+          toks: Number(p.tok_per_s || 0).toFixed(2),
+          prefill: Number(p.prefill_s || 0).toFixed(1),
+          n: p.completion_tokens ?? 0,
+          pt: p.prompt_tokens ?? 0,
+          mb: res.read_mb ?? 0,
+          layers: p.dev_layers ?? 0,
+        });
+        genOut.textContent = `${p.text || ""}\n\n${line}`;
+      } catch (e) {
+        genOut.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
+      } finally {
+        genBtn.disabled = false;
+      }
+      return;
+    }
     genOut.textContent = t("engines.hybridGenerating");
     try {
       const prompt = card.querySelector("#hyb-prompt").value;
@@ -718,6 +804,57 @@ function mountHybridCard() {
       genOut.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
     } finally {
       benchBtn.disabled = false;
+    }
+  });
+
+  // Kevrai's external-runtime convention is a base URL WITHOUT /v1 (the
+  // backend appends /v1/models itself), so accept both spellings and normalise.
+  function serveBase() {
+    return serveUrl.value.trim().replace(/\/v1\/?$/, "").replace(/\/$/, "");
+  }
+
+  async function probeServe() {
+    const url = serveBase();
+    try {
+      const r = await api.vllmModels(url);
+      const body = (r && r.body) || r || {};
+      const models = Array.isArray(body.models) ? body.models : [];
+      if (body.ok && models.length) {
+        serveState.textContent = t("engines.hybridServeOk", { model: models[0] });
+        serveState.className = "pill ok";
+        serveOut.textContent = t("engines.hybridServeModels", { list: models.join(", ") });
+        return { ok: true, models };
+      }
+      serveState.textContent = t("engines.hybridServeDown");
+      serveState.className = "pill warn";
+      serveOut.textContent = body.error || t("engines.hybridServeDown");
+      return { ok: false, models: [] };
+    } catch (e) {
+      serveState.textContent = t("engines.hybridServeDown");
+      serveState.className = "pill warn";
+      serveOut.textContent = String((e && e.message) || e);
+      return { ok: false, models: [] };
+    }
+  }
+
+  card.querySelector("#hybrid-serve-probe").addEventListener("click", probeServe);
+  card.querySelector("#hybrid-serve-use").addEventListener("click", async (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    try {
+      // Same contract as the Magnitude card: base_url without /v1, then the
+      // first model the service reports becomes the external runtime model.
+      const base = serveBase();
+      const probe = await probeServe();
+      const r = await api.vllmConfig({ base_url: base });
+      const body = (r && r.body) || r || {};
+      const first = probe.models[0] || (Array.isArray(body.models) && body.models[0]) || "";
+      if (first) await api.vllmConfig({ base_url: base, model: first });
+      toast(first ? t("engines.hybridServeUsed") : `${t("engines.hybridServeUsed")}（${t("engines.hybridServeDown")}）`, { kind: "ok" });
+    } catch (e) {
+      toast(`${t("engines.hybridServeUseFailed")}：${e.message || e}`, { kind: "err" });
+    } finally {
+      b.disabled = false;
     }
   });
 
