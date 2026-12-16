@@ -471,9 +471,12 @@ def test_real_runtime_if_present_emits_tokens():
         pytest.skip("no hybrid-engine checkout on this machine")
     if not hybrid_runtime.runtime_available(engine):
         pytest.skip("checkout predates v1.0.0 (no runtime/)")
-    models = [m for m in hybrid_runtime.list_models(engine) if m["usable"]]
+    # The char-level MoE only: a chat container (Qwen) has no .tok.json and
+    # must go through chat(), not generate()/bench().
+    models = [m for m in hybrid_runtime.list_models(engine)
+              if m["usable"] and not m.get("chat")]
     if not models:
-        pytest.skip("no usable container in models/")
+        pytest.skip("no usable char-level container in models/")
 
     out = hybrid_runtime.generate({"model": models[0]["name"], "n": 8, "spec": 0})
     assert out["ok"], out.get("error")
