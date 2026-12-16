@@ -383,7 +383,7 @@
     "hybridTitle": "hybrid-engine · 真模型 + 调度仿真",
     "hybridHint": "真引擎（runtime/）：v1.0.0 起真权重点盘、真 pread、int8 反量化、token 循环与投机回滚；v1.1.0 起带 Qwen2.5-0.5B-Instruct 真模型对话和 OpenAI 兼容服务。上面一组的三个按钮仍是策略仿真（公式估算，不跑模型、不含权重），两边的 tok/s 不能互相比。",
     "hybridRealTitle": "真引擎（runtime/ · 真的出 token）",
-    "hybridRealHint": "选中 Qwen 容器（带 .tokenizer.json）时是真模型对话（Qwen2.5-0.5B-Instruct）：runtime/qwen.py 手写 numpy 前向 + KV 缓存，ChatML 提示词，CPU 上约 1 tok/s，单次上限 96 token。选中 tiny_moe.hbe（3 层 / 8 专家 / 2.6M 参数，字符级 MoE）时是原真引擎的代码片段生成与同机基准对比。",
+    "hybridRealHint": "选中 Qwen 容器（带 .tokenizer.json）时是真模型对话（Qwen2.5-0.5B-Instruct）：runtime/qwen.py 手写 numpy 前向 + KV 缓存，ChatML 提示词，CPU 上约 1 tok/s，单次上限 96 token（4 GB 内存机器建议驻留层数 ≤ 8）。选中 tiny_moe.hbe（3 层 / 8 专家 / 2.6M 参数，字符级 MoE）时是原真引擎的代码片段生成与同机基准对比。",
     "hybridModel": "模型容器",
     "hybridN": "生成 token 数",
     "hybridSpec": "投机草稿 K（0=关）",

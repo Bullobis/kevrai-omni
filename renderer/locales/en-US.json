@@ -383,7 +383,7 @@
     "hybridTitle": "hybrid-engine · real models + scheduling simulator",
     "hybridHint": "Real engine (runtime/): real weights read from disk, real pread, int8 dequant, token loop and speculative rollback since v1.0.0; since v1.1.0 it also ships real Qwen2.5-0.5B-Instruct chat and an OpenAI-compatible server. The three buttons above are still the policy simulator (formula estimate, no model, no weights) — tok/s from the two sides are not comparable.",
     "hybridRealTitle": "Real engine (runtime/ · actually emits tokens)",
-    "hybridRealHint": "Pick a Qwen container (with a .tokenizer.json) for real chat with Qwen2.5-0.5B-Instruct: runtime/qwen.py hand-written numpy forward + KV cache, ChatML prompt, ~1 tok/s on CPU, 96-token cap per call. Pick tiny_moe.hbe (3 layers / 8 experts / 2.6M parameters, char-level MoE) for the original snippet generation and same-machine benchmark.",
+    "hybridRealHint": "Pick a Qwen container (with a .tokenizer.json) for real chat with Qwen2.5-0.5B-Instruct: runtime/qwen.py hand-written numpy forward + KV cache, ChatML prompt, ~1 tok/s on CPU, 96-token cap per call (on a 4 GB machine keep dev_layers ≤ 8). Pick tiny_moe.hbe (3 layers / 8 experts / 2.6M parameters, char-level MoE) for the original snippet generation and same-machine benchmark.",
     "hybridModel": "Model container",
     "hybridN": "Tokens to generate",
     "hybridSpec": "Draft K (0 = off)",

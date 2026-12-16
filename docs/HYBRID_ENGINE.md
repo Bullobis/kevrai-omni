@@ -193,7 +193,10 @@ python3 -c "import cProfile,pstats; ..."   # 40 tokens / K=2
 - **Qwen 容器不进 git**：720 MB 的 `models/qwen05b.hbe` 要本地从 Hugging Face 权重转换（15 秒）；
   checkout 里没有它时卡片只列出 `tiny_moe.hbe` / `draft.hbe`，`chat()` 会明确说缺 `.tokenizer.json`。
 - **Qwen 在 CPU 上很慢**：约 1 tok/s（全驻留），`dev_layers` 调低还要更慢；4 GB 内存的机器上
-  峰值 RSS 2.25–3.34 GB，和 Electron + sidecar 同时跑会不会 OOM **未在 4 GB 机器上验证**。
+  峰值 RSS 2.25–3.34 GB。本机（2 核 4 GB）实测：Electron + 冻结 sidecar 同时运行、`dev_layers=4` 时
+  可完成对话（0.71 tok/s）；`dev_layers=24` 在 Python 全量测试同时跑其它内存重测试时被子进程 OOM 杀掉
+  （退出码 -9），所以 `test_qwen_chat_if_present_answers` 在可用内存 < 3 GB 时跳过并说明原因。
+  4 GB 机器在 Electron 里用 Qwen 建议 `dev_layers ≤ 8`，否则可能被系统 OOM。
 - **Qwen 的回答不做质量承诺**：0.5B 模型，贪心解码，22/24 token 与 Hugging Face 一致；
   错字、答非所问是模型本身，不是接入层的事。
 - **真引擎的 DEVICE 层是 RAM 里的固定 arena**，不是显存；没有 GPU kernel、没有 SIMD、

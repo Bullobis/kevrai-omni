@@ -640,8 +640,24 @@ def test_api_route_for_qwen_chat_returns_the_error_contract(fake_qwen_engine):
     assert body["ok"] is False and "tokenizer.json" in body["error"]
 
 
+def _mem_available_gb() -> float:
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) / 1024 / 1024
+    except OSError:
+        return 999.0
+    return 999.0
+
+
 def test_qwen_chat_if_present_answers():
-    """Optional: needs the gitignored 720 MB qwen05b.hbe in the checkout."""
+    """Optional: needs the gitignored 720 MB qwen05b.hbe in the checkout.
+
+    Qwen2.5-0.5B peaks at 2.25–3.34 GB RSS (dev_layers 4→24).  On a 4 GB
+    machine the full suite can have < 2.5 GB available, in which case the
+    child is OOM-killed (exit -9) -- that is the machine, not the glue, so
+    skip with a reason instead of reporting a false failure.
+    """
     engine = hybrid_runtime.find_engine()
     if not engine or not hybrid_runtime.runtime_features(engine).get("qwen"):
         pytest.skip("no v1.1.0 hybrid-engine checkout on this machine")
@@ -649,6 +665,9 @@ def test_qwen_chat_if_present_answers():
              if m.get("chat") and m.get("usable")]
     if not chats:
         pytest.skip("no qwen container (qwen05b.hbe) in models/")
+    avail = _mem_available_gb()
+    if avail < 3.0:
+        pytest.skip(f"need >= 3 GB available RAM for Qwen (have {avail:.1f} GB)")
     out = hybrid_runtime.chat({"model": chats[0], "prompt": "1+1等于几？只回答数字。", "n": 4})
     assert out["ok"], out.get("error")
     assert out["real"] is True and out["text"]
