@@ -142,7 +142,9 @@ chat 300s 超时），`preload.js` 与 `api.js` 同名桥，引擎页的 hybrid 
 `chat` 容器（带 `.tokenizer.json`）用「问题 / 回答 token 上限 / 驻留层数 dev_layers」和「对话（Qwen）」按钮，
 字符级 MoE 用原来的「提示词 / 投机草稿 K / 驻留记录数」和「生成 / 同机基准对比」。
 卡片底部是 OpenAI 兼容服务区：填 `http://127.0.0.1:8080/v1` → 「检测服务」（走已有的
-`api.vllmModels`）→ 「设为外部运行时」（`api.vllmConfig({base_url, model})`，与 Magnitude 卡片同一约定）。
+`api.vllmModels`）→ 「设为外部运行时」（`api.vllmConfig({base_url, model})`，与 Magnitude 卡片同一约定；写入的是
+`~/.kevrai/config/vllm.json`，即设置页「外部推理服务」那一份配置，供 OpenAI 兼容客户端使用）。
+子进程被信号杀掉（如 OOM 的 SIGKILL -9）时接口返回「子进程被信号 9 终止（SIGKILL，常见原因是内存不足…）」而不是裸退出码。
 
 ## 怎么用
 
@@ -195,7 +197,7 @@ python3 -c "import cProfile,pstats; ..."   # 40 tokens / K=2
 - **Qwen 在 CPU 上很慢**：约 1 tok/s（全驻留），`dev_layers` 调低还要更慢；4 GB 内存的机器上
   峰值 RSS 2.25–3.34 GB。本机（2 核 4 GB）实测：Electron + 冻结 sidecar 同时运行、`dev_layers=4` 时
   可完成对话（0.71 tok/s）；`dev_layers=24` 在 Python 全量测试同时跑其它内存重测试时被子进程 OOM 杀掉
-  （退出码 -9），所以 `test_qwen_chat_if_present_answers` 在可用内存 < 3 GB 时跳过并说明原因。
+  （退出码 -9），所以 `test_qwen_chat_if_present_answers` 改为 `dev_layers=4 / n=4`（峰值约 2.25 GB），可用内存 < 2.5 GB 时跳过并说明原因。
   4 GB 机器在 Electron 里用 Qwen 建议 `dev_layers ≤ 8`，否则可能被系统 OOM。
 - **Qwen 的回答不做质量承诺**：0.5B 模型，贪心解码，22/24 token 与 Hugging Face 一致；
   错字、答非所问是模型本身，不是接入层的事。
@@ -210,7 +212,7 @@ python3 -c "import cProfile,pstats; ..."   # 40 tokens / K=2
 
 ```bash
 cd python
-python -m pytest -q tests/test_hybrid_runtime.py        # 37 passed, 1 skipped (本机 checkout 无 qwen05b.hbe)
+python -m pytest -q tests/test_hybrid_runtime.py        # 40 passed（有 qwen05b.hbe 且可用内存 ≥ 2.5 GB）；否则 39 passed, 1 skipped
 python -m ruff check app/ tests/
 python -m mypy app/hybrid_runtime.py app/main.py
 cd .. && node --test renderer/__tests__/hybrid-card.test.js renderer/__tests__/i18n-completeness.test.js

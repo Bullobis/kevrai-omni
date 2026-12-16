@@ -137,3 +137,12 @@
 - Agent 协议：MCP 已进入无状态核心，我们仍以旧 session 语义为主；这是需要补的兼容层。
 - 本地推理：llama.cpp 进入 1.x，我们跟随升级即可，没有代际差距。
 - 产品形态：Ollama / LM Studio / Jan 都在做“本地模型 + 聊天”，我们的差异仍是模型市场、Agent、3D 世界、本地优先的一体化；这条差异成立，但不能用“世界模型”替代工程验收。
+
+## 2026-12-17 复核（12 条检索）
+
+- **Electron 45 破坏性变更已核对**：45 起沙箱预加载脚本不再有 `events`/`timers`/`url` 垫片与 `Buffer`/`setImmediate`；本仓库 `electron/preload.js` 未使用这些符号（`sandbox:true` 实测可启动），与 45.3.3 兼容。结论：**adopt（已在用）**。来源：electronjs.org 45.0 博客、releases.electronjs.org v45.0.0 / v45.3.0。
+- **MCP 2026-07-28 无状态核心**再获三处独立来源交叉确认（官方博客、AWS AgentCore 博客、WorkOS/Cloudflare）；与第 3 节一致，仍为 **trial**（兼容层尚未实现）。来源：blog.modelcontextprotocol.io/posts/2026-07-28 等。
+- **npm 供应链（P1 关注，非阻塞）**：2026-03 axios 1.14.1 / 0.30.4 被投毒（postinstall 落 RAT）、2026-06 Mastra 140+ 包被投毒（easy-day-js postinstall）；本仓库 `package-lock.json` 锁定版本且无 axios 直接依赖，`npm ci` 前建议核对 lockfile 完整性。来源：CSA Singapore AD-2026-002、Microsoft Security Blog 2026-06-17、Elastic Security Labs。
+- 本地小模型：llama.cpp 的 Qwen2.5-0.5B Q4 在普通 CPU 上约数十 tok/s，与 hybrid-engine 的纯 numpy 0.5–2 tok/s 相差一个量级以上——再次确认 Qwen 容器定位是「验证层存储前向」，不是日常聊天后端。来源：llamaperf.com/model/qwen2-5、learn.microsoft.com Windows ML 示例。
+- 3D 流式：CesiumJS 1.148.1（2026-12-02，Apache-2.0）继续支持 3D Tiles 2.0 / 点云 / splat；Potree 为 BSD-2、GaussianSplats3D 为 MIT。保持 **hold**（与现有 SparkJS/Three.js 路线不换轨）。
+- 网站部署：Cloudflare Pages 免费版 20,000 文件 / 单文件 25 MiB / 自定义域 100 个，当前静态站点远未触限；`_headers` 方案不变。

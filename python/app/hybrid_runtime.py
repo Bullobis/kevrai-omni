@@ -350,6 +350,17 @@ def _run(python: str, engine: Path, cfg: dict[str, Any], timeout: float,
         return None, f"无法启动 {python}：{e}"
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        if proc.returncode < 0:
+            # Killed by a signal: there is no stderr line to quote.  On the
+            # 2-core / 4 GB test box Qwen chat at dev_layers=24 was OOM-killed
+            # (SIGKILL, -9) during the full test suite; say so instead of
+            # surfacing a bare "退出码 -9".
+            sig = -proc.returncode
+            hint = ""
+            if sig == 9:
+                hint = "（SIGKILL，常见原因是内存不足：Qwen 对话可把 dev_layers 降到 4–8、n 降到 16 再试）"
+            last = tail[-1][:160] if tail else ""
+            return None, f"{label}子进程被信号 {sig} 终止{hint}{('：' + last) if last else ''}"
         return None, (tail[-1][:300] if tail else f"退出码 {proc.returncode}")
     out = (proc.stdout or "").strip().splitlines()
     if not out:

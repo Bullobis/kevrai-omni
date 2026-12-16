@@ -665,10 +665,39 @@ def test_qwen_chat_if_present_answers():
              if m.get("chat") and m.get("usable")]
     if not chats:
         pytest.skip("no qwen container (qwen05b.hbe) in models/")
+    # dev_layers=4 / n=4 keeps peak RSS near 2.25 GB (upstream Qwen实测.md);
+    # the default 24 layers peaks at 3.34 GB and got OOM-killed in the full
+    # suite even when ~3 GB looked available at test start.
     avail = _mem_available_gb()
-    if avail < 3.0:
-        pytest.skip(f"need >= 3 GB available RAM for Qwen (have {avail:.1f} GB)")
-    out = hybrid_runtime.chat({"model": chats[0], "prompt": "1+1等于几？只回答数字。", "n": 4})
+    if avail < 2.5:
+        pytest.skip(f"need >= 2.5 GB available RAM for Qwen dev_layers=4 (have {avail:.1f} GB)")
+    out = hybrid_runtime.chat({"model": chats[0], "prompt": "1+1等于几？只回答数字。",
+                               "n": 4, "dev_layers": 4})
     assert out["ok"], out.get("error")
     assert out["real"] is True and out["text"]
+    assert out["dev_layers"] == 4
     assert out["tok_per_s"] > 0 and out["prefill_s"] >= 0
+
+
+def test_signal_killed_child_reports_sigkill_memory_hint(monkeypatch):
+    """A child killed by a signal has no stderr line; _run must not say just '-9'."""
+    class _Done:
+        returncode = -9
+        stdout = ""
+        stderr = ""
+
+    monkeypatch.setattr(hybrid_runtime.subprocess, "run", lambda *a, **k: _Done())
+    data, err = hybrid_runtime._run("python3", Path("/tmp"), {}, 5.0, label="对话")
+    assert data is None
+    assert "信号 9" in err and "内存不足" in err and "dev_layers" in err
+
+
+def test_signal_killed_with_other_signal_has_no_oom_hint(monkeypatch):
+    class _Done:
+        returncode = -15
+        stdout = ""
+        stderr = ""
+
+    monkeypatch.setattr(hybrid_runtime.subprocess, "run", lambda *a, **k: _Done())
+    data, err = hybrid_runtime._run("python3", Path("/tmp"), {}, 5.0, label="生成")
+    assert data is None and "信号 15" in err and "内存不足" not in err

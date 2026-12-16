@@ -68,6 +68,9 @@ test("v1.1.0 chat: the card switches controls per model kind and wires the chat 
   assert.match(main, /api:hybrid:chat[\s\S]{0,200}timeoutMs: 300_000/);
   // The chat prompt (ChatML) and dev_layers survive to the request body.
   assert.match(engines, /dev_layers: Math\.min\(Math\.max\(num\("#hyb-devlayers"\)/);
+  // Low-memory machines (navigator.deviceMemory <= 4) start at 8 resident
+  // layers: 24 layers peaks ~3.3 GB RSS and was OOM-killed on the 4 GB box.
+  assert.match(engines, /navigator\.deviceMemory[\s\S]{0,120}<= 4[\s\S]{0,80}devLayersInput\.value = "8"/);
   assert.match(engines, /engine_dir: dir\.value\.trim\(\)[\s\S]{0,120}model: modelSel\.value[\s\S]{0,60}prompt: promptInput\.value/);
 });
 

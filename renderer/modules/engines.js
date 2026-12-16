@@ -525,6 +525,14 @@ function mountHybridCard() {
   const serveUrl = card.querySelector("#hyb-serve-url");
   const serveOut = card.querySelector("#hybrid-serve-out");
   const num = (sel) => Number(card.querySelector(sel).value) || 0;
+  // Qwen at dev_layers=24 peaks around 3.3 GB RSS and gets OOM-killed on a
+  // 4 GB machine (measured on the 2-core / 4 GB box).  Chromium caps
+  // navigator.deviceMemory at 8, so <= 4 reliably means "small machine":
+  // start there with 8 resident layers instead of the 24-layer default.
+  const devLayersInput = card.querySelector("#hyb-devlayers");
+  if (devLayersInput && Number(navigator.deviceMemory) > 0 && Number(navigator.deviceMemory) <= 4) {
+    devLayersInput.value = "8";
+  }
   modelSel.addEventListener("change", applyMode);
 
   function paint(status) {
