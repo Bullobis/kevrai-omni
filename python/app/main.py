@@ -166,6 +166,7 @@ from .model_roles import (
 )
 from .recommend import recommend as recommend_models
 from .search import SearchQuery
+from .search import license_family as _license_family
 from .search import push_recent as search_push_recent
 from .search import search as run_search
 from .settings import (
@@ -1649,7 +1650,7 @@ def _hub_facets(items: list[Any]) -> dict[str, Any]:
     for m in items:
         for e in getattr(m, "engine", []) or []:
             engines[str(e)] = engines.get(str(e), 0) + 1
-        lic = str(getattr(m, "license", "") or "")
+        lic = _license_family(str(getattr(m, "license", "") or ""))
         if lic:
             licenses[lic] = licenses.get(lic, 0) + 1
         cat = str(getattr(m, "category", "") or "")

@@ -1,7 +1,7 @@
 """Spill storage for oversized tool observations.
 
 Pattern adapted from DeepSeek Harness (deepseek-harness ``packages/spill``,
-Apache-2.0, v0.3.0-rc.3 — read 2026-12-17):
+MIT, v0.3.0-rc.3 — read 2026-12-17):
 
 * The *policy* (here: :func:`app.agent.agent._format_observation`) decides
   what is too big and owns the preview; the *store* only persists the supplied

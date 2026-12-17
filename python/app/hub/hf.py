@@ -32,6 +32,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import httpx
 
 from .. import USER_AGENT
+from ..search import license_family
 from .base import (
     HUB_HF,
     PageResult,
@@ -136,6 +137,21 @@ def _next_cursor_from_link(header: str | None) -> str:
         return ""
     vals = qs.get("cursor") or []
     return str(vals[0]) if vals else ""
+
+
+# Licence family -> HF ``license:*`` tag value (only where the tag is stable).
+_HF_LICENSE_TAG: dict[str, str] = {
+    "Apache-2.0": "apache-2.0",
+    "MIT": "mit",
+    "CC-BY-4.0": "cc-by-4.0",
+    "CC-BY": "cc-by-4.0",
+    "CC-BY-NC": "cc-by-nc-4.0",
+    "CC-BY-NC-SA": "cc-by-nc-sa-4.0",
+    "CC-BY-NC-ND": "cc-by-nc-nd-4.0",
+    "GPL-3.0": "gpl-3.0",
+    "AGPL-3.0": "agpl-3.0",
+    "LGPL": "lgpl-3.0",
+}
 
 
 class HuggingFaceAdapter(SourceAdapter):
@@ -341,13 +357,23 @@ class HuggingFaceAdapter(SourceAdapter):
         # list endpoint (verified live: without it both are `null`). It costs
         # nothing extra — same request, a slightly larger body.
         params: dict[str, Any] = {"limit": str(limit), "full": "true"}
+        filters: list[str] = []
         if spec.q:
             params["search"] = spec.q
             if spec.category and spec.category != "other":
                 # HF uses tags for task filtering; keep it best-effort only.
-                params["filter"] = spec.category
+                filters.append(spec.category)
         elif spec.category and spec.category != "other":
-            params["filter"] = spec.category
+            filters.append(spec.category)
+        if spec.license:
+            # Server-side narrowing when the licence family maps to an HF
+            # ``license:*`` tag; the exact-family check below still runs on
+            # the normalised models so a miss can never leak other licences.
+            tag = _HF_LICENSE_TAG.get(license_family(spec.license))
+            if tag:
+                filters.append(f"license:{tag}")
+        if filters:
+            params["filter"] = filters
         if spec.engine:
             params["library"] = spec.engine
         sort = _HF_SORT_MAP.get(spec.sort, "")
@@ -385,10 +411,14 @@ class HuggingFaceAdapter(SourceAdapter):
             return PageResult(items=[], next=None, total=0, code="empty")
 
         items: list[RemoteModel] = []
+        wanted_license = license_family(spec.license) if spec.license else ""
         for raw in raw_items:
             model = self._normalize(raw)
-            if model is not None:
-                items.append(model)
+            if model is None:
+                continue
+            if wanted_license and license_family(model.license) != wanted_license:
+                continue
+            items.append(model)
 
         next_token = ""
         if outcome.response is not None:

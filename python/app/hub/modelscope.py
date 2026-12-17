@@ -41,6 +41,7 @@ from urllib.parse import quote
 import httpx
 
 from .. import USER_AGENT
+from ..search import license_family
 from .base import (
     HUB_MODELSCOPE,
     PageResult,
@@ -639,7 +640,7 @@ class ModelScopeAdapter(SourceAdapter):
                 continue
             if spec.engine and spec.engine not in model.engine:
                 continue
-            if spec.license and model.license != spec.license:
+            if spec.license and license_family(model.license) != license_family(spec.license):
                 continue
             items.append(model)
 
