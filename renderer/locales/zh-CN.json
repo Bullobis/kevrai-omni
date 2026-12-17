@@ -318,7 +318,8 @@
     "capDurationValue": "建议最长 {max} 秒",
     "gridAria": "模型列表",
     "compareAria": "模型对比",
-    "zeroCount": "0 条"
+    "zeroCount": "0 条",
+    "facetLicense": "许可证"
   },
   "engines": {
     "title": "AI 引擎",

@@ -1,7 +1,7 @@
 {
-  "version": "4.19.1",
-  "updated": "2026-12-13",
-  "notice": "2026-12 增补 Qwen4-35B-A3B：Apache-2.0、35B MoE（约 3.8B 激活）、原生图文/视频输入、1M 上下文；GGUF 采用 ggml-org 官方量化，Q4_K_M 约 32.9GB。此前的目录真实性修正（2026-11）：移除无权重/闭源占位条目（GLM-5-Code、Wan 3.0、HappyShrimp 1.0、官方 H3-Regenerate-2K），补入 NVIDIA/MIT Open-H3-Regenerate-2K 与 MiniMax H3-Image；修正 demucs、apple/Sharp、Piper 的失效仓库地址。",
+  "version": "4.19.2",
+  "updated": "2026-12-17",
+  "notice": "2026-12-17 增补 DeepSeek-V4.1-Flash-1214 / -1017（MIT，约 763B / 510.3 GB，1M 上下文，原生图像；含 unsloth GGUF 量化大小），旧版 v4.1-flash 标注为被取代；去掉源列表内 13 处重复链接。2026-12 增补 Qwen4-35B-A3B（Apache-2.0，35B MoE、约 3.8B 激活，1M 上下文）。",
   "categories": [
     {
       "id": "llm",
@@ -4187,7 +4187,6 @@
       "sources": [
         "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/",
         "https://hf-mirror.com/unsloth/Qwen3.5-27B-GGUF/",
-        "https://hf-mirror.com/unsloth/Qwen3.5-27B-GGUF/",
         "https://modelscope.cn/models/Qwen/Qwen3.5-27B/",
         "https://modelscope.cn/models/unsloth/Qwen3.5-27B-GGUF/"
       ],
@@ -4306,7 +4305,6 @@
       "sources": [
         "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/",
         "https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/",
-        "https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/",
         "https://modelscope.cn/models/Qwen/Qwen3.5-9B/",
         "https://modelscope.cn/models/unsloth/Qwen3.5-9B-GGUF/"
       ],
@@ -4422,7 +4420,6 @@
       },
       "sources": [
         "https://huggingface.co/unsloth/Qwen3.5-397B-A17B-GGUF/",
-        "https://hf-mirror.com/unsloth/Qwen3.5-397B-A17B-GGUF/",
         "https://hf-mirror.com/unsloth/Qwen3.5-397B-A17B-GGUF/",
         "https://modelscope.cn/models/Qwen/Qwen3.5-397B-A17B/",
         "https://modelscope.cn/models/unsloth/Qwen3.5-397B-A17B-GGUF/"
@@ -4541,7 +4538,6 @@
       "sources": [
         "https://huggingface.co/unsloth/Qwen3.6-27B-GGUF/",
         "https://hf-mirror.com/unsloth/Qwen3.6-27B-GGUF/",
-        "https://hf-mirror.com/unsloth/Qwen3.6-27B-GGUF/",
         "https://modelscope.cn/models/Qwen/Qwen3.6-27B/",
         "https://modelscope.cn/models/unsloth/Qwen3.6-27B-GGUF/"
       ],
@@ -4658,7 +4654,6 @@
       "sources": [
         "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/",
         "https://hf-mirror.com/unsloth/Qwen3.6-35B-A3B-GGUF/",
-        "https://hf-mirror.com/unsloth/Qwen3.6-35B-A3B-GGUF/",
         "https://modelscope.cn/models/Qwen/Qwen3.6-35B-A3B/",
         "https://modelscope.cn/models/unsloth/Qwen3.6-35B-A3B-GGUF/"
       ],
@@ -4774,7 +4769,6 @@
       },
       "sources": [
         "https://huggingface.co/unsloth/DeepSeek-V4-Flash-GGUF/",
-        "https://hf-mirror.com/unsloth/DeepSeek-V4-Flash-GGUF/",
         "https://hf-mirror.com/unsloth/DeepSeek-V4-Flash-GGUF/",
         "https://modelscope.cn/models/deepseek-ai/DeepSeek-V4-Flash/",
         "https://modelscope.cn/models/unsloth/DeepSeek-V4-Flash-GGUF/"
@@ -4942,7 +4936,6 @@
       "sources": [
         "https://huggingface.co/unsloth/GLM-5-GGUF/",
         "https://hf-mirror.com/unsloth/GLM-5-GGUF/",
-        "https://hf-mirror.com/unsloth/GLM-5-GGUF/",
         "https://modelscope.cn/models/unsloth/GLM-5-GGUF/"
       ],
       "primary_url": "https://huggingface.co/unsloth/GLM-5-GGUF/",
@@ -5059,7 +5052,6 @@
       "sources": [
         "https://huggingface.co/unsloth/Kimi-K2.6-GGUF/",
         "https://hf-mirror.com/unsloth/Kimi-K2.6-GGUF/",
-        "https://hf-mirror.com/unsloth/Kimi-K2.6-GGUF/",
         "https://modelscope.cn/models/moonshotai/Kimi-K2.6/",
         "https://modelscope.cn/models/unsloth/Kimi-K2.6-GGUF/"
       ],
@@ -5175,7 +5167,6 @@
       "sources": [
         "https://huggingface.co/unsloth/MiniMax-M2.7-GGUF/",
         "https://hf-mirror.com/unsloth/MiniMax-M2.7-GGUF/",
-        "https://hf-mirror.com/unsloth/MiniMax-M2.7-GGUF/",
         "https://modelscope.cn/models/unsloth/MiniMax-M2.7-GGUF/"
       ],
       "primary_url": "https://huggingface.co/unsloth/MiniMax-M2.7-GGUF/",
@@ -5290,7 +5281,6 @@
       "sources": [
         "https://huggingface.co/ggml-org/gpt-oss-120b-GGUF/",
         "https://hf-mirror.com/ggml-org/gpt-oss-120b-GGUF/",
-        "https://hf-mirror.com/ggml-org/gpt-oss-120b-GGUF/",
         "https://modelscope.cn/models/ggml-org/gpt-oss-120b-GGUF/"
       ],
       "primary_url": "https://huggingface.co/ggml-org/gpt-oss-120b-GGUF/",
@@ -5375,7 +5365,6 @@
       "sources": [
         "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/",
         "https://hf-mirror.com/ggml-org/gpt-oss-20b-GGUF/",
-        "https://hf-mirror.com/ggml-org/gpt-oss-20b-GGUF/",
         "https://modelscope.cn/models/ggml-org/gpt-oss-20b-GGUF/"
       ],
       "primary_url": "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/",
@@ -5459,7 +5448,6 @@
       },
       "sources": [
         "https://huggingface.co/unsloth/LFM2.5-8B-A1B-GGUF/",
-        "https://hf-mirror.com/unsloth/LFM2.5-8B-A1B-GGUF/",
         "https://hf-mirror.com/unsloth/LFM2.5-8B-A1B-GGUF/",
         "https://modelscope.cn/models/LiquidAI/LFM2.5-8B-A1B/",
         "https://modelscope.cn/models/unsloth/LFM2.5-8B-A1B-GGUF/"
@@ -5789,7 +5777,6 @@
       },
       "sources": [
         "https://huggingface.co/black-forest-labs/FLUX.2-dev/",
-        "https://hf-mirror.com/black-forest-labs/FLUX.2-dev/",
         "https://hf-mirror.com/black-forest-labs/FLUX.2-dev/",
         "https://modelscope.cn/models/black-forest-labs/FLUX.2-dev/"
       ],
@@ -10521,6 +10508,184 @@
       }
     },
     {
+      "id": "deepseek-v4.1-flash-1214",
+      "category": "llm",
+      "name": "DeepSeek V4.1 Flash 1214",
+      "repo": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "gguf_repo": "unsloth/DeepSeek-V4.1-Flash-1214-GGUF",
+      "size_gb": 510,
+      "engine": [
+        "vllm",
+        "sglang",
+        "llama.cpp"
+      ],
+      "license": "MIT",
+      "trending": true,
+      "description": "DeepSeek V4.1-Flash 最新迭代（2026-12-14 开放权重）：总参数约 763B（552B 主干 + 196B Engram 记忆模块），1M 上下文，原生图像理解，MIT 许可，官方权重约 510 GB；社区 GGUF（unsloth）最小 233 GB（UD-IQ1_S）。",
+      "sources": [
+        "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214/",
+        "https://hf-mirror.com/deepseek-ai/DeepSeek-V4.1-Flash-1214/",
+        "https://modelscope.cn/models/deepseek-ai/DeepSeek-V4.1-Flash-1214/"
+      ],
+      "primary_url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214/",
+      "hardware": {
+        "vram_gb": 512,
+        "min_vram_gb": 256,
+        "ram_gb": 1024,
+        "disk_gb": 510,
+        "notes": "官方权重约 510 GB（约 763B 参数：552B 主干 + 196B Engram）；需多卡部署，社区 GGUF 量化可降至 233 GB（UD-IQ1_S）"
+      },
+      "modality": {
+        "multimodal": true,
+        "understand": [
+          "image"
+        ],
+        "generate": [
+          "text"
+        ],
+        "notes": "image-text-to-text：图像输入、文本输出"
+      },
+      "tags": [
+        "LLM",
+        "chat",
+        "vllm",
+        "sglang",
+        "llama.cpp",
+        "trending",
+        "moe",
+        "reasoning",
+        "deepseek",
+        "大模型",
+        "多模态",
+        "热门",
+        "语言模型"
+      ],
+      "quantizations": [
+        {
+          "id": "Q2_K",
+          "label": "Q2_K（UD-Q2_K_XL，334.8 GB）",
+          "file_quant": "UD-Q2_K_XL",
+          "size_gb": 334.8,
+          "vram_gb": 385.0,
+          "recommended": true
+        }
+      ],
+      "notes": "官方仓库 blobs=true 合计 510.3 GB（85 个文件）；unsloth GGUF 另含 UD-IQ1_S 233.0 GB、UD-IQ1_M 250.4 GB、UD-IQ2_XXS 300.5 GB，以及独立 mmproj（约 1.0 GB）——2026-12-17 经 HF API 核实。",
+      "capability": {
+        "tasks": [
+          "image-understanding"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          },
+          "image": {
+            "required": false,
+            "role": "reference",
+            "max": 4
+          }
+        },
+        "outputs": {
+          "text": {}
+        },
+        "controls": [
+          "prompt",
+          "image"
+        ],
+        "source": "huggingface:deepseek-ai/DeepSeek-V4.1-Flash-1214 (pipeline_tag=image-text-to-text)",
+        "confidence": "official-pipeline"
+      }
+    },
+    {
+      "id": "deepseek-v4.1-flash-1017",
+      "category": "llm",
+      "name": "DeepSeek V4.1 Flash 1017",
+      "repo": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "gguf_repo": "unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
+      "size_gb": 510,
+      "engine": [
+        "vllm",
+        "sglang",
+        "llama.cpp"
+      ],
+      "license": "MIT",
+      "trending": true,
+      "description": "DeepSeek V4.1-Flash 2026-10-17 迭代：763B 级（552B 主干 + 196B Engram），1M 上下文，原生图像理解，MIT 许可，官方权重约 510 GB；社区 GGUF（unsloth）最小 135.2 GB（UD-IQ2_XXS）。",
+      "sources": [
+        "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/",
+        "https://hf-mirror.com/deepseek-ai/DeepSeek-V4.1-Flash-1017/",
+        "https://modelscope.cn/models/deepseek-ai/DeepSeek-V4.1-Flash-1017/"
+      ],
+      "primary_url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/",
+      "hardware": {
+        "vram_gb": 512,
+        "min_vram_gb": 256,
+        "ram_gb": 1024,
+        "disk_gb": 510,
+        "notes": "官方权重约 510 GB（约 763B 参数：552B 主干 + 196B Engram）；需多卡部署，社区 GGUF 量化可降至 233 GB（UD-IQ1_S）"
+      },
+      "modality": {
+        "multimodal": true,
+        "understand": [
+          "image"
+        ],
+        "generate": [
+          "text"
+        ],
+        "notes": "image-text-to-text：图像输入、文本输出"
+      },
+      "tags": [
+        "LLM",
+        "chat",
+        "vllm",
+        "sglang",
+        "llama.cpp",
+        "trending",
+        "moe",
+        "reasoning",
+        "deepseek",
+        "大模型",
+        "多模态",
+        "热门",
+        "语言模型"
+      ],
+      "quantizations": [
+        {
+          "id": "Q3_K_M",
+          "label": "Q3_K_M（UD-Q3_K_XL，202.8 GB）",
+          "file_quant": "UD-Q3_K_XL",
+          "size_gb": 202.8,
+          "vram_gb": 233.2,
+          "recommended": true
+        }
+      ],
+      "notes": "官方仓库 blobs=true 合计 510.3 GB（84 个文件）；unsloth GGUF 另含 UD-IQ3_XXS 161.3 GB、UD-Q3_K_XL 202.8 GB——2026-12-17 经 HF API 核实。",
+      "capability": {
+        "tasks": [
+          "image-understanding"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          },
+          "image": {
+            "required": false,
+            "role": "reference",
+            "max": 4
+          }
+        },
+        "outputs": {
+          "text": {}
+        },
+        "controls": [
+          "prompt",
+          "image"
+        ],
+        "source": "huggingface:deepseek-ai/DeepSeek-V4.1-Flash-1017 (pipeline_tag=image-text-to-text)",
+        "confidence": "official-pipeline"
+      }
+    },
+    {
       "id": "deepseek-v4.1-flash",
       "category": "llm",
       "name": "DeepSeek V4.1 Flash",
@@ -10533,8 +10698,8 @@
         "llama.cpp"
       ],
       "license": "MIT",
-      "trending": true,
-      "description": "DeepSeek V4.1-Flash（2026-09-10 开放权重）：552B MoE，新 Causal Encoder-Decoder 架构，prefill 激活约 8B/解码约 16B，1M 上下文，原生图像理解，FP8 权重约 510GB，接替 V4-Flash 并承接 V4-Pro API 流量。",
+      "trending": false,
+      "description": "DeepSeek V4.1-Flash 初版（2026-09-10 开放权重）：552B MoE，prefill 激活约 8B/解码约 16B，1M 上下文，原生图像理解，FP8 权重约 510GB。已被 2026-10-17（-1017）与 2026-12-14（-1214）两个迭代版取代，仍保留下载。",
       "sources": [
         "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/",
         "https://hf-mirror.com/deepseek-ai/DeepSeek-V4.1-Flash/",
@@ -10583,7 +10748,7 @@
           "recommended": true
         }
       ],
-      "notes": "GGUF 含 Q2 主权重(340.6GB)与独立 Vision 编码器(0.9GB)，需一并下载。",
+      "notes": "GGUF 含 Q2 主权重(340.6GB)与独立 Vision 编码器(0.9GB)，需一并下载。 已被 DeepSeek-V4.1-Flash-1017 / -1214 取代。",
       "capability": {
         "tasks": [
           "image-understanding"

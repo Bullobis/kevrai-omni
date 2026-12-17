@@ -146,3 +146,10 @@
 - 本地小模型：llama.cpp 的 Qwen2.5-0.5B Q4 在普通 CPU 上约数十 tok/s，与 hybrid-engine 的纯 numpy 0.5–2 tok/s 相差一个量级以上——再次确认 Qwen 容器定位是「验证层存储前向」，不是日常聊天后端。来源：llamaperf.com/model/qwen2-5、learn.microsoft.com Windows ML 示例。
 - 3D 流式：CesiumJS 1.148.1（2026-12-02，Apache-2.0）继续支持 3D Tiles 2.0 / 点云 / splat；Potree 为 BSD-2、GaussianSplats3D 为 MIT。保持 **hold**（与现有 SparkJS/Three.js 路线不换轨）。
 - 网站部署：Cloudflare Pages 免费版 20,000 文件 / 单文件 25 MiB / 自定义域 100 个，当前静态站点远未触限；`_headers` 方案不变。
+
+## 2026-12-17 增补：DeepSeek Harness 与 DeepSeek V4.1-Flash-1214
+
+| 项 | 结论 | 说明 |
+|---|---|---|
+| **DeepSeek Harness**（`deepseek-ai/deepseek-harness`，MIT，0.3.0-rc.3 / `master@d87fa15e`，2026-12-16） | **trial** | 开源 Agent harness（pnpm + TS monorepo + cordis 插件容器）。可借鉴点已落地：工具结果溢出 `spill`（原样落盘 0700/0600 + head/tail 预览 + 路径提示 + 失败回退内联）。未采纳：cordis 容器、三事件压缩协议、子代理/工作树编排（对 Python 单进程 Agent 与 4 GB 目标机过重）。源码快照 `references/deepseek-harness/`，笔记 `docs/DSH-REFERENCE.md`。许可证 MIT，无 GPU 要求，回滚=删除 `spill.py` 调用回退旧截断。 |
+| **DeepSeek-V4.1-Flash-1214 / -1017**（MIT，2026-12-14 / 2026-10-17） | **hold（个人机不可跑，仅目录收录）** | 官方仓库 blobs 合计 510.3 GB（763B：552B 主干 + 196B Engram），1M 上下文、原生图像；unsloth GGUF 最小档 1214=233.0 GB、1017=135.2 GB。无 GPU 家庭可运行性；目录登记许可证 / 大小 / 量化来源（HF API 2026-12-17 核实）。 |

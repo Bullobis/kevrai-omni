@@ -372,6 +372,56 @@ def _size_bucket(gb: float) -> str:
     return "未知"
 
 
+def license_family(lic: str) -> str:
+    """Collapse the catalog's free-form licence labels into a handful of families.
+
+    The catalog keeps the exact upstream label (``Apache-2.0``,
+    ``CC-BY-NC-SA-4.0``, ``腾讯社区许可（地域限制）`` …) for truthfulness, but the
+    market's licence facet and filter need comparable buckets — otherwise the
+    facet is dozens of one-off strings.  Returns a family name; unknown labels
+    fall back to themselves.
+    """
+    raw = (lic or "").strip()
+    low = raw.lower()
+    if not raw:
+        return ""
+    if low.startswith("apache"):
+        return "Apache-2.0"
+    if low == "mit":
+        return "MIT"
+    if low.startswith("cc-by-nc-sa"):
+        return "CC-BY-NC-SA"
+    if low.startswith("cc-by-nc-nd"):
+        return "CC-BY-NC-ND"
+    if low.startswith("cc-by-nc"):
+        return "CC-BY-NC"
+    if low.startswith("cc-by"):
+        return "CC-BY"
+    if "agpl" in low:
+        return "AGPL-3.0"
+    if "lgpl" in low:
+        return "LGPL"
+    if "gpl" in low:
+        return "GPL-3.0"
+    if "llama" in low:
+        return "Llama 社区许可"
+    if "gemma" in low:
+        return "Gemma 条款"
+    if "tencent" in low or "腾讯" in raw:
+        return "腾讯社区许可"
+    if "minimax" in low:
+        return "MiniMax 社区许可"
+    if "stability" in low:
+        return "Stability 社区许可"
+    if "flux" in low:
+        return "FLUX 非商业许可"
+    if "qwen" in low:
+        return "Qwen 许可"
+    if "other" in low or "其他" in raw:
+        return "其他"
+    return raw
+
+
 def compute_facets(models: Iterable[dict[str, Any]]) -> dict[str, Any]:
     engines: Counter[str] = Counter()
     licenses: Counter[str] = Counter()
@@ -381,7 +431,7 @@ def compute_facets(models: Iterable[dict[str, Any]]) -> dict[str, Any]:
         for e in (m.get("engine") or []):
             engines[str(e)] += 1
         if m.get("license"):
-            licenses[str(m["license"])] += 1
+            licenses[license_family(str(m["license"]))] += 1
         if m.get("category"):
             categories[str(m["category"])] += 1
         sizes[_size_bucket(float(m.get("size_gb") or 0))] += 1
@@ -465,7 +515,7 @@ def _passes_filters(m: dict[str, Any], sq: SearchQuery) -> bool:
             engines = [engines]
         if sq.engine not in [str(e) for e in engines]:
             return False
-    if sq.license and m.get("license") != sq.license:
+    if sq.license and license_family(str(m.get("license") or "")) != license_family(sq.license):
         return False
     if sq.size_bucket and _size_bucket(float(m.get("size_gb") or 0)) != sq.size_bucket:
         return False

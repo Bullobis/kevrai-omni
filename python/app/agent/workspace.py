@@ -44,6 +44,7 @@ from .sandbox import (
     available_backends,
     build_sandbox,
 )
+from .spill import default_spill_root
 
 MODE_NONE = "none"
 MODE_TEST_RUNNER = "test_runner"
@@ -329,6 +330,34 @@ class WorkspaceRuntime:
         self._assert_inside(resolved_existing)
         return candidate
 
+    def _resolve_readable(self, path: str) -> Path:
+        """Like ``resolve`` but also allows reading spilled tool output.
+
+        Oversized tool observations are written to the private spill root
+        (see ``spill.py``); the model is told to ``read_file`` that path, so
+        read-only access to files inside that one root is permitted.  Every
+        other path outside the workspace stays rejected, and write/edit tools
+        never use this exception.
+        """
+        try:
+            return self.resolve(path)
+        except WorkspaceError:
+            if not isinstance(path, str) or not path.strip():
+                raise
+            candidate = Path(path.strip()).expanduser()
+            if not candidate.is_absolute():
+                raise
+            try:
+                resolved = candidate.resolve(strict=True)
+                spill_root = default_spill_root().resolve(strict=True)
+            except (OSError, RuntimeError):
+                raise WorkspaceError(f"path not found: {path}") from None
+            if resolved != spill_root and spill_root not in resolved.parents:
+                raise WorkspaceError(
+                    f"path escapes the workspace (only workspace files and spilled observations are readable): {path}"
+                ) from None
+            return resolved
+
     def _assert_inside(self, path: Path) -> None:
         if path != self.root and self.root not in path.parents:
             raise WorkspaceError(
@@ -353,7 +382,7 @@ class WorkspaceRuntime:
         offset: int | None = None,
         limit: int | None = None,
     ) -> dict[str, Any]:
-        target = self.resolve(path)
+        target = self._resolve_readable(path)
         if not target.is_file():
             raise WorkspaceError(f"not a file: {path}")
         if target.stat().st_size > MAX_READ_BYTES:

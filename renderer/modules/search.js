@@ -561,6 +561,7 @@ function renderFacets() {
   if (searchState.sizeBucket) chips.push({ label: t("market.sizeChip", { name: searchState.sizeBucket }), clear: () => { searchState.sizeBucket = ""; } });
 
   const engineTop = (f.engines || []).slice(0, 8);
+  const licenseTop = (f.licenses || []).slice(0, 6);
   const sizeTop = (f.sizes || []).filter((s) => s.count > 0);
   host.innerHTML = `
     ${chips.length ? `<div class="facet-chips">${chips.map((c, i) =>
@@ -569,6 +570,12 @@ function renderFacets() {
       <span class="facet-label">${t("market.facetEngine")}</span>
       ${engineTop.map((e) =>
         `<button class="facet-chip ${searchState.engine === e.value ? "active" : ""}" data-engine="${escapeAttr(e.value)}">${escapeHtml(e.value)} <span class="facet-n">${escapeHtml(String(e.count ?? ""))}</span></button>`
+      ).join("")}
+    </div>` : ""}
+    ${licenseTop.length ? `<div class="facet-row">
+      <span class="facet-label">${t("market.facetLicense")}</span>
+      ${licenseTop.map((l) =>
+        `<button class="facet-chip ${searchState.license === l.value ? "active" : ""}" data-license="${escapeAttr(l.value)}">${escapeHtml(l.value)} <span class="facet-n">${escapeHtml(String(l.count ?? ""))}</span></button>`
       ).join("")}
     </div>` : ""}
     ${sizeTop.length ? `<div class="facet-row">
@@ -584,6 +591,11 @@ function renderFacets() {
   }));
   host.querySelectorAll("[data-size]").forEach((b) => b.addEventListener("click", () => {
     searchState.sizeBucket = b.getAttribute("data-size");
+    runSearch({ resetPage: true });
+  }));
+  host.querySelectorAll("[data-license]").forEach((b) => b.addEventListener("click", () => {
+    const v = b.getAttribute("data-license");
+    searchState.license = searchState.license === v ? "" : v;
     runSearch({ resetPage: true });
   }));
   host.querySelectorAll("[data-clear]").forEach((b) => b.addEventListener("click", () => {

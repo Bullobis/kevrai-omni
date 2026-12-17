@@ -262,8 +262,12 @@ function renderCard(m) {
     ? `<span class="pill" title="${t("market.typeLabel")}">${escapeHtml(categoryLabel(m.category))}</span>` : "";
   const capTask = (m.capability && m.capability.tasks && m.capability.tasks[0])
     ? `<span class="pill cap-task" title="${t("market.capabilityTitle")}">${escapeHtml(capTaskName(m.capability.tasks[0]))}</span>` : "";
+  // Long community licence names (some exceed 40 chars) blow up the meta row
+  // and push the size/engine pills onto a second line.  Keep the full text in
+  // the tooltip, show a bounded label on the card.
+  const licenseShort = m.license && m.license.length > 22 ? m.license.slice(0, 20) + "…" : m.license;
   const licensePill = m.license
-    ? `<span class="pill license" title="${escapeHtml(m.license)}">${escapeHtml(m.license)}</span>` : "";
+    ? `<span class="pill license" title="${escapeHtml(m.license)}">${escapeHtml(licenseShort)}</span>` : "";
   const trendBadge = m.trending
     ? `<span class="card-trend" title="${t("market.trendingTitle")}">🔥</span>` : "";
   const heatParts = [];

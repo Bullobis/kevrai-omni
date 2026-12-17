@@ -318,7 +318,8 @@
     "capDurationValue": "recommended up to {max}s",
     "gridAria": "Model list",
     "compareAria": "Compare models",
-    "zeroCount": "0 models"
+    "zeroCount": "0 models",
+    "facetLicense": "License"
   },
   "engines": {
     "title": "AI Engines",
