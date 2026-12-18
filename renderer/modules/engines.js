@@ -448,6 +448,8 @@ function mountHybridCard() {
         <div class="form-row hyb-tiny-only"><label for="hyb-spec">${t("engines.hybridSpec")}</label><input id="hyb-spec" type="number" min="0" max="8" value="0"></div>
         <div class="form-row hyb-tiny-only"><label for="hyb-dev">${t("engines.hybridDev")}</label><input id="hyb-dev" type="number" min="1" max="4096" value="24"></div>
         <div class="form-row hyb-chat-only" hidden><label for="hyb-devlayers">${t("engines.hybridDevLayers")}</label><input id="hyb-devlayers" type="number" min="1" max="64" value="24"></div>
+        <div class="form-row hyb-chat-only" hidden><label for="hyb-maxpos">${t("engines.hybridMaxPos")}</label><input id="hyb-maxpos" type="number" min="256" max="8192" step="256" value="2048"></div>
+        <div class="form-row hyb-chat-only" hidden><label for="hyb-lookup">${t("engines.hybridLookup")}</label><input id="hyb-lookup" type="number" min="0" max="8" value="0"></div>
       </div>
       <div class="form-row wide">
         <label for="hyb-prompt" id="hyb-prompt-label">${t("engines.hybridPrompt")}</label>
@@ -525,13 +527,14 @@ function mountHybridCard() {
   const serveUrl = card.querySelector("#hyb-serve-url");
   const serveOut = card.querySelector("#hybrid-serve-out");
   const num = (sel) => Number(card.querySelector(sel).value) || 0;
-  // Qwen at dev_layers=24 peaks around 3.3 GB RSS and gets OOM-killed on a
-  // 4 GB machine (measured on the 2-core / 4 GB box).  Chromium caps
-  // navigator.deviceMemory at 8, so <= 4 reliably means "small machine":
-  // start there with 8 resident layers instead of the 24-layer default.
+  // hybrid-engine v1.2.0 fixed the float64 leak: with all 24 layers resident
+  // Qwen2.5-0.5B runs at 12-16 tok/s and peaks near 2.3 GB RSS (measured on
+  // the 2-core / 4 GB box), whereas partial residency (8-18 layers) still
+  // re-reads layers every token and stays near 1 tok/s.  So 24 is the useful
+  // default again; an OOM-killed child reports the dev_layers hint instead.
   const devLayersInput = card.querySelector("#hyb-devlayers");
   if (devLayersInput && Number(navigator.deviceMemory) > 0 && Number(navigator.deviceMemory) <= 4) {
-    devLayersInput.value = "8";
+    devLayersInput.value = "24";
   }
   modelSel.addEventListener("change", applyMode);
 
@@ -553,7 +556,10 @@ function mountHybridCard() {
         (status.runtime_version ? ` · 真引擎包 ${status.runtime_version}` : "") +
         (status.version ? ` · 仿真层 ${status.version}` : "") +
         (feats.qwen ? ` · Qwen 对话可用` : "") +
-        (feats.serve ? ` · OpenAI 兼容服务可用` : "")
+        (feats.serve ? ` · OpenAI 兼容服务可用` : "") +
+        (feats.kv_cache ? ` · KV 预分配` : "") +
+        (feats.lookup ? ` · lookup 投机解码` : "") +
+        (feats.max_pos ? ` · 上下文上限可调` : "")
       : (status.missing || []).join("；") || t("engines.hybridMissing");
 
     // Real half: only claim "engine ready" when runtime/ is actually there.
@@ -746,6 +752,8 @@ function mountHybridCard() {
           prompt: promptInput.value,
           n: Math.min(Math.max(num("#hyb-n") || 24, 1), 96),
           dev_layers: Math.min(Math.max(num("#hyb-devlayers") || 24, 1), 64),
+          max_pos: Math.min(Math.max(num("#hyb-maxpos") || 2048, 256), 8192),
+          lookup: Math.min(Math.max(num("#hyb-lookup") || 0, 0), 8),
         })).body || {};
         if (!p.ok) { genOut.textContent = `${t("engines.hybridFailed")}：${p.error || "?"}`; return; }
         const res = p.residency || {};
@@ -757,7 +765,8 @@ function mountHybridCard() {
           mb: res.read_mb ?? 0,
           layers: p.dev_layers ?? 0,
         });
-        genOut.textContent = `${p.text || ""}\n\n${line}`;
+        const extra = p.finish_reason ? ` · ${p.finish_reason}` : "";
+        genOut.textContent = `${p.text || ""}\n\n${line}${extra}`;
       } catch (e) {
         genOut.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
       } finally {
@@ -876,8 +885,15 @@ function engineRow(e) {
   const sizeLabel = e.size_mb
     ? (Number(e.size_mb) >= 1024 ? `${(Number(e.size_mb) / 1024).toFixed(1)} GB` : `${Math.round(Number(e.size_mb))} MB`)
     : "";
+  const av = e.availability || null;
+  const availPill = !av ? "" : av.status === "native"
+    ? `<span class="pill ok" title="${escapeHtml(av.label || av.route || "")}">${t("engines.engineAvailNative")}</span>`
+    : av.status === "external"
+      ? `<span class="pill warn" title="${escapeHtml(av.reason || "")}">${t("engines.engineAvailExternal", { service: escapeHtml(av.service || "") })}</span>`
+      : `<span class="pill warn" title="${escapeHtml(av.reason || "")}">${t("engines.engineAvailUnsupported")}</span>`;
   const meta = [
     e.category ? `<span class="pill">${escapeHtml(e.category)}</span>` : "",
+    availPill,
     sizeLabel ? `<span class="pill">${escapeHtml(sizeLabel)}</span>` : "",
     e.license ? `<span class="pill">${escapeHtml(e.license)}</span>` : "",
     e.installed && e.update_available
@@ -894,6 +910,7 @@ function engineRow(e) {
     </div>
     <p class="engine-desc">${escapeHtml(e.description || "")}</p>
     ${meta ? `<div class="engine-meta">${meta}</div>` : ""}
+    ${av && av.status !== "native" && av.reason ? `<p class="mut tiny engine-avail-hint">${escapeHtml(av.reason)}</p>` : ""}
     <div class="engine-progress" hidden>
       <div class="ep-bar"><div class="ep-bar-fill"></div></div>
       <div class="ep-label muted"></div>

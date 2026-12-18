@@ -110,6 +110,7 @@ EXTERNAL_ENGINE_SERVICES: dict[str, str] = {
     "breeze-tts": "Breeze TTS API",
     "magenta-rt": "Magenta RealTime",
     "contrastive-lm": "Contrastive-LM",
+    "comfyui-fl-minimaxmusic3": "ComfyUI",
 }
 
 

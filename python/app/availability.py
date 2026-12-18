@@ -305,3 +305,96 @@ def summary(models: list[Any]) -> dict[str, Any]:
         })
         bucket[d["status"]] += 1
     return {"total": len(models), "counts": counts, "by_category": by_category}
+
+
+#: Engine-market entries whose runtime is not named like the catalog id.
+#: Keep this small: only ids that really have an in-process endpoint.
+ENGINE_EXTRA_NATIVE: dict[str, dict[str, str]] = {
+    "rapidocr": {"action": "ocr", "label": "RapidOCR 本地识别",
+                 "route": "/api/ocr/recognize"},
+    "pymupdf": {"action": "pdf", "label": "PyMuPDF 文档解析（内置）",
+                "route": ""},
+    "audio-separator": {"action": "separation", "label": "RoFormer 人声分离",
+                        "route": "/api/separation/separate"},
+    "ming-tts": {"action": "tts", "label": "Ming-3.0-TTS 本地语音",
+                 "route": "/api/tts-ming/synthesize"},
+}
+
+#: Runtime → HTTP endpoint, mirrored here so engine rows can show where the
+#: engine actually runs without importing the router (keeps import order free).
+_ENGINE_ROUTE_BY_RUNTIME: dict[str, str] = {
+    "mnn": "/api/mnn/load",
+    "llamacpp": "/api/engines",
+    "transformers": "/api/local/transformers/chat",
+    "diffusers": "/api/multimodal/generate-image",
+    "embeddings": "/v1/embeddings",
+    "asr": "/api/asr/transcribe",
+    "separation": "/api/separation/separate",
+    "piper": "/api/tts-piper/synthesize",
+    "ltx": "/api/ltx/generate",
+    "music": "/api/music/generate",
+    "three-d": "/api/3d/generate",
+    "onnx": "/api/ocr/recognize",
+    "tts": "/api/local/tts",
+    "superres": "/api/local/superres",
+    "faces": "/api/local/vision/faces",
+    "detect": "/api/local/vision/detect",
+    "diarize": "/api/local/audio/diarize",
+    "audio-chat": "/api/local/audio/chat",
+    "decide": "/api/local/decide",
+    "ocr": "/api/ocr/recognize",
+}
+
+
+def describe_engine(engine_id: str) -> dict[str, Any]:
+    """Availability verdict for one engine-market row (not a model row).
+
+    The model catalog already answers "can I run this download?", but the
+    engine list did not: an engine card could say "已安装" while the app had
+    no endpoint behind it.  Return the same three states plus the concrete
+    endpoint (``native``) or the service the user must start (``external``).
+    """
+    from . import engine_router  # lazy: avoid import-time coupling
+
+    eid = str(engine_id or "").strip()
+    service = engine_router.EXTERNAL_ENGINE_SERVICES.get(eid)
+    if service:
+        return {
+            "status": "external",
+            "action": "",
+            "label": service,
+            "route": "",
+            "service": service,
+            "reason": f"需要先启动并连接 {service} 服务；应用不负责拉起该进程",
+        }
+    extra = ENGINE_EXTRA_NATIVE.get(eid)
+    if extra:
+        return {
+            "status": "native",
+            "action": extra["action"],
+            "label": extra["label"],
+            "route": extra["route"],
+            "service": "",
+            "reason": "",
+        }
+    runtime = engine_router.RUNTIME_BY_ENGINE.get(eid)
+    if runtime:
+        route = _ENGINE_ROUTE_BY_RUNTIME.get(runtime, "")
+        if runtime == "tts":
+            route = route or "/api/local/tts"
+        return {
+            "status": "native",
+            "action": runtime,
+            "label": route or runtime,
+            "route": route,
+            "service": "",
+            "reason": "" if route else "应用内运行时未登记 HTTP 端点",
+        }
+    return {
+        "status": "unsupported",
+        "action": "",
+        "label": "",
+        "route": "",
+        "service": "",
+        "reason": "当前版本还没有该引擎的加载适配器：可下载源码/权重，但应用内不能直接运行",
+    }

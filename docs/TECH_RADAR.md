@@ -8,7 +8,7 @@
 | 技术 | 结论 | 许可证 | 对 Kevrai 的意义 |
 | --- | --- | --- | --- |
 | Magnitude 0.3.x | adopt / external | Apache-2.0 | GPU/RAM/SSD 专家分层，接超大稀疏 MoE |
-| hybrid-engine 1.1.0 | adopt / 真模型 + 仿真 | MIT | v1.1.0 真模型 Qwen2.5-0.5B 对话 + OpenAI 兼容服务；v1.0.0 runtime/ 真引擎；仿真层保留 |
+| hybrid-engine 1.2.0 | adopt / 真模型 + 仿真 | MIT | v1.2.0 修 float64 泄漏（24 层约 12–16 tok/s）、KV 预分配 max_pos、真逐 token SSE、prompt-lookup 投机、ContextLengthError；v1.1.0 真模型 Qwen2.5-0.5B 对话 + OpenAI 兼容服务；v1.0.0 runtime/ 真引擎；仿真层保留 |
 | SparkJS 2.4 | trial | MIT | 真实照片 3DGS 世界的候选渲染器，但要 Three.js r180+ |
 | Panoramax Web Viewer | hold / 参考 | MIT | 街景数据模型与交互参考，不整体引入 |
 | MCP 2026-07-28 规范 | trial | 规范公开 | Agent 运行时需要双协议，不能写死旧 session |
@@ -118,10 +118,15 @@
   上游实测（2 核 4 GB）：全驻留 0.99–1.20 tok/s、`dev_layers=4` 0.45 tok/s 每 token 读 504 MB、峰值 RSS 2.25–3.34 GB、
   与 Hugging Face 贪心生成 22/24 token 一致。注意 `runtime/__version__` 上游没 bump（仍 1.0.0），Kevrai 从
   `CHANGELOG-v*.md` 文件名取 `release`、按文件存在性探测能力。
+- **v1.2.0（2026-12-18）**：修掉 Qwen 前向里的 float64 泄漏，`dev_layers=24` 从约 1 tok/s 升到约 12–16 tok/s
+  （RSS 约 2.3 GB，不是 3.34 GB）；`Qwen2(path, dev_layers, max_pos)` 把 KV 预分配到 `max_pos`，超长抛
+  `ContextLengthError`；`generate(..., lookup=N)` 加入只看上下文的 prompt-lookup 投机解码（仅贪心有效）；
+  `runtime/serve.py` 改为真逐 token SSE，支持 `stop` / `finish_reason` / `stream_options.include_usage` / `--max-pos`；
+  W8A8 torch.int8 原型实测 5.5 tok/s 更慢，已在 CHANGELOG 中否决。Kevrai 已升级接入，见 `docs/HYBRID_ENGINE.md`。
 - 结论：**adopt / 真模型 + 仿真**。补上容量规划缺的「吞吐维度」；字符级真引擎证明调度能跑，Qwen 证明同一套
-  层存储前向在真模型上成立。不承诺与 GPU 推理可比的速度（tokenizers 依赖、CPU 约 1 tok/s）。
+  层存储前向在真模型上成立。v1.2.0 后全驻留 24 层才算是「能用的速度」（约 12 tok/s），部分驻留仍约 1 tok/s。
 
-来源：<https://github.com/Bullobis/hybrid-engine>（README、架构设计、CHANGELOG-v0.2.0、CHANGELOG-v1.1.0、Qwen实测.md）
+来源：<https://github.com/Bullobis/hybrid-engine>（README、架构设计、CHANGELOG-v0.2.0、CHANGELOG-v1.1.0、CHANGELOG-v1.2.0.md、Qwen实测.md）
 
 ## 11. 官网响应头
 

@@ -33,6 +33,7 @@ from typing import Any
 
 import httpx
 
+from . import availability
 from .catalog import (
     ALLOWED_ENGINE_HOSTS,
     Catalog,
@@ -1964,6 +1965,9 @@ def list_engines_status(
             "progress": rec.progress if rec else 0.0,
             "downloaded_bytes": rec.downloaded_bytes if rec else 0,
             "total_bytes": rec.total_bytes if rec else 0,
+            # 引擎是否真有应用内可运行端点（native / external / unsupported），
+            # 避免“已安装”但点了没反应、或只能下载不能用。
+            "availability": availability.describe_engine(eid),
         })
     return out
 

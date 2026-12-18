@@ -448,7 +448,12 @@
     "hybridMtpNo": "MTP 在这台机器上没有净收益（×{x}），先不开。",
     "hybridRecommendHead": "容量：建议引擎 {engine}；权重 显存 {vram} / 内存 {ram} / SSD {ssd} GB。",
     "hybridRecommendHint": "用上面第二组容量数字推导专家记录大小，再按这套容量跑一次预览。",
-    "hybridExpert": "单条记录 {mib} MiB，显存可放 {n} 条。"
+    "hybridExpert": "单条记录 {mib} MiB，显存可放 {n} 条。",
+    "hybridMaxPos": "上下文上限（max_pos）",
+    "hybridLookup": "lookup 投机解码（0 关闭）",
+    "engineAvailNative": "可直接运行",
+    "engineAvailExternal": "需外部服务：{service}",
+    "engineAvailUnsupported": "暂不可在应用内运行"
   },
   "local": {
     "title": "本地模型",

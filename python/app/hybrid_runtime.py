@@ -64,6 +64,11 @@ GEN_TIMEOUT_S = 180
 MAX_CHAT_TOKENS = 96
 CHAT_TIMEOUT_S = 300
 DEFAULT_SYSTEM = "You are a helpful assistant."
+#: v1.2.0 preallocates the KV cache up to ``max_pos`` (about 50 MB per 2048
+#: positions for Qwen2.5-0.5B) and supports prompt-lookup speculative decoding.
+DEFAULT_MAX_POS = 2048
+MAX_POS = 8192
+MAX_LOOKUP = 8
 
 _DRIVER = r"""
 import json, sys
@@ -163,12 +168,19 @@ print(json.dumps({"rows": rows}))
 """
 
 
-#: v1.1.0 chat driver: Qwen2.5-0.5B-Instruct through runtime/qwen.py.
+#: Chat driver: Qwen2.5-0.5B-Instruct through runtime/qwen.py.
 #: No transformers anywhere: tokenizers.Tokenizer holds the vocabulary and
 #: runtime.qwen.Qwen2 does the forward pass (GQA / RoPE / SwiGLU / KV cache).
 #: The prompt is ChatML so the answer is the same one ``runtime.chat`` prints.
+#:
+#: v1.2.0 (2026-12-18): the engine fixed a float64 leak (14-16 tok/s instead of
+#: ~1), preallocates the KV cache (``max_pos``), accepts ``lookup`` for
+#: prompt-lookup speculative decoding and raises ``ContextLengthError`` when the
+#: prompt exceeds ``max_pos``.  The driver introspects the signatures so the
+#: same code still runs against a v1.1.0 checkout (extra kwargs only passed
+#: when the installed engine accepts them).
 _QWEN_DRIVER = r"""
-import json, sys, time
+import inspect, json, sys, time
 sys.path.insert(0, sys.argv[1])
 cfg = json.loads(sys.argv[2])
 import numpy as np
@@ -177,23 +189,47 @@ from runtime.qwen import Qwen2
 
 tok = Tokenizer.from_file(cfg["tok"])
 t0 = time.perf_counter()
-m = Qwen2(cfg["model"], dev_layers=cfg["dev_layers"])
+init_kw = {"dev_layers": cfg["dev_layers"]}
+if "max_pos" in inspect.signature(Qwen2.__init__).parameters:
+    init_kw["max_pos"] = cfg["max_pos"]
+m = Qwen2(cfg["model"], **init_kw)
 load_s = time.perf_counter() - t0
 pieces = []
 for msg in cfg["messages"]:
     pieces.append("<|im_start|>%s\n%s<|im_end|>\n" % (msg["role"], msg["content"]))
 pieces.append("<|im_start|>assistant\n")
 ids = tok.encode("".join(pieces)).ids
-out, st = m.generate(ids, max_new=cfg["n"], temperature=cfg["temp"],
-                     rng=np.random.default_rng(cfg["seed"]),
-                     repetition_penalty=cfg["rp"], top_k=cfg["top_k"],
-                     top_p=cfg["top_p"], eos=151645)
+gen_kw = dict(max_new=cfg["n"], temperature=cfg["temp"],
+              rng=np.random.default_rng(cfg["seed"]),
+              repetition_penalty=cfg["rp"], top_k=cfg["top_k"],
+              top_p=cfg["top_p"], eos=151645)
+gp = inspect.signature(m.generate).parameters
+if "lookup" in gp:
+    gen_kw["lookup"] = cfg["lookup"]
+try:
+    out, st = m.generate(ids, **gen_kw)
+except Exception as exc:
+    if type(exc).__name__ == "ContextLengthError":
+        print(json.dumps({"error": "context_length", "message": str(exc)[:300],
+                          "prompt_tokens": len(ids),
+                          "max_pos": getattr(m, "max_pos", cfg["max_pos"])}))
+        sys.exit(0)
+    raise
 new_ids = out[len(ids):]
-print(json.dumps({"text": tok.decode(new_ids, skip_special_tokens=True),
-                  "prompt_tokens": len(ids), "completion_tokens": len(new_ids),
-                  "prefill_s": st["prefill_s"], "wall_s": st["wall_s"],
-                  "tok_per_s": st["tok_per_s"], "new_tokens": st["new_tokens"],
-                  "store": st["store"], "load_s": round(load_s, 3)}))
+kv = st.get("kv")
+print(json.dumps({
+    "text": tok.decode(new_ids, skip_special_tokens=True),
+    "prompt_tokens": len(ids), "completion_tokens": len(new_ids),
+    "prefill_s": st["prefill_s"], "wall_s": st["wall_s"],
+    "tok_per_s": st["tok_per_s"], "new_tokens": st["new_tokens"],
+    "finish_reason": st.get("finish_reason"),
+    "spec_rounds": st.get("spec_rounds"),
+    "spec_drafted": st.get("spec_drafted"),
+    "spec_accepted": st.get("spec_accepted"),
+    "kv_n": getattr(kv, "n", None),
+    "max_pos": getattr(m, "max_pos", cfg["max_pos"]),
+    "store": st["store"], "load_s": round(load_s, 3),
+}))
 """
 
 
@@ -445,6 +481,7 @@ def status(base_url: str | None = None) -> dict[str, Any]:
             "仿真（hybrid_engine/）回答「这套调度成不成立」；"
             "真引擎（runtime/）会真的加载权重、读盘并输出 token；"
             "v1.1.0 起可用 runtime/qwen.py 跑 Qwen2.5-0.5B 真模型，"
+            "v1.2.0 起带 KV 预分配（max_pos）、真逐 token 流式 SSE 与 prompt-lookup 投机解码，"
             "或用 runtime.serve 起 OpenAI 兼容服务。"
         ),
         "defaults": defaults(),
@@ -482,10 +519,19 @@ def runtime_features(engine: Path | None) -> dict[str, bool]:
     report a Qwen-capable checkout as the old tiny-moe-only one.
     """
     rt = (engine / "runtime") if engine else None
+    qwen_src = ""
+    if rt and (rt / "qwen.py").is_file():
+        with contextlib.suppress(OSError):
+            qwen_src = (rt / "qwen.py").read_text(encoding="utf-8", errors="ignore")
     return {
         "tiny_moe": bool(rt and (rt / "engine.py").is_file()),
         "qwen": bool(rt and (rt / "qwen.py").is_file()),
         "serve": bool(rt and (rt / "serve.py").is_file()),
+        # v1.2.0 capabilities, detected from the source that actually ships:
+        "kv_cache": "class KVCache" in qwen_src,
+        "stream": "on_token" in qwen_src,
+        "lookup": "def lookup_draft" in qwen_src,
+        "max_pos": "max_pos" in qwen_src,
     }
 
 
@@ -781,11 +827,27 @@ def chat(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         "rp": _num(src, "rp", 0.5, 2.0, 1.1),
         "seed": _int(src, "seed", 0, 2 ** 31 - 1, 0),
         "dev_layers": _int(src, "dev_layers", 1, 64, 24),
+        "max_pos": _int(src, "max_pos", 256, MAX_POS, DEFAULT_MAX_POS),
+        # lookup drafting is greedy-only; the engine ignores it unless its
+        # generate() accepts the kwarg (checked in the driver).
+        "lookup": _int(src, "lookup", 0, MAX_LOOKUP, 0),
     }
     data, err = _run(python, engine, cfg, CHAT_TIMEOUT_S,
                      driver=_QWEN_DRIVER, label="对话")
     if data is None:
         return {"ok": False, "error": err}
+    if data.get("error") == "context_length":
+        return {
+            "ok": False,
+            "code": "context_length",
+            "error": (
+                f"上下文超过上限（prompt {data.get('prompt_tokens')} tokens，"
+                f"max_pos={data.get('max_pos')}）：{data.get('message') or ''}"
+                "。请缩短对话或把 max_pos 调大后重试。"
+            ),
+            "prompt_tokens": data.get("prompt_tokens"),
+            "max_pos": data.get("max_pos"),
+        }
     store = data.get("store") or {}
     return {
         "ok": True,
@@ -795,11 +857,21 @@ def chat(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         "text": str(data.get("text") or "").strip(),
         "prompt_tokens": data.get("prompt_tokens"),
         "completion_tokens": data.get("completion_tokens"),
+        "new_tokens": data.get("new_tokens"),
         "tok_per_s": data.get("tok_per_s"),
         "prefill_s": data.get("prefill_s"),
         "wall_s": data.get("wall_s"),
         "load_s": data.get("load_s"),
+        "finish_reason": data.get("finish_reason"),
         "dev_layers": cfg["dev_layers"],
+        "max_pos": data.get("max_pos") or cfg["max_pos"],
+        "kv_n": data.get("kv_n"),
+        "lookup": {
+            "requested": cfg["lookup"] if feats.get("lookup") else 0,
+            "rounds": data.get("spec_rounds"),
+            "drafted": data.get("spec_drafted"),
+            "accepted": data.get("spec_accepted"),
+        },
         "residency": {
             "layer_hit": store.get("layer_hit"),
             "layer_miss": store.get("layer_miss"),
@@ -810,7 +882,10 @@ def chat(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             "dev_used": store.get("dev_used"),
             "dev_capacity": store.get("dev_capacity"),
         },
-        "note": "Qwen2.5-0.5B-Instruct 真模型：手写 numpy 前向 + 量化块读盘，不是仿真；CPU 上约 1 tok/s。",
+        "note": (
+            "Qwen2.5-0.5B-Instruct 真模型：手写 numpy 前向 + 量化块读盘，不是仿真；"
+            "v1.2.0 修复 float64 泄漏后在 2 核 CPU 上约 14–16 tok/s。"
+        ),
     }
 
 

@@ -2,7 +2,9 @@
 
 2026-12-14 起，Kevrai 接入 [hybrid-engine](https://github.com/Bullobis/hybrid-engine)
 （MIT），接在已有的 Magnitude 卡片之后。**2026-12-15 该仓库发布 v1.0.0：从公式仿真变成真引擎**；
-**2026-12-16 的 v1.1.0 又接入了真模型 Qwen2.5-0.5B-Instruct 与 OpenAI 兼容服务**。这一页讲两半：
+**2026-12-16 的 v1.1.0 又接入了真模型 Qwen2.5-0.5B-Instruct 与 OpenAI 兼容服务**；
+**2026-12-18 的 v1.2.0 修掉 float64 泄漏并把 KV 缓存预分配到 `max_pos`、真逐 token SSE、
+prompt-lookup 投机解码与 `ContextLengthError` 一并接入**。这一页讲两半：
 
 | 半 | 目录 | 它是什么 | 本项目怎么用 |
 | --- | --- | --- | --- |
@@ -13,6 +15,24 @@
 
 **两半的 tok/s 不可互相引用**：真引擎是 3 层 / 8 专家 / 2.6 M 参数的字符级模型，
 仿真是 62 层 / 256 专家 / 230 B 的形态估算。前者回答「能不能跑、跑多快」，后者回答「这套调度成不成立」。
+
+## v1.2.0 接入要点（2026-12-18）
+
+- `qwen.py` 的 `Qwen2(path, dev_layers=4, max_pos=2048, embed_fp32=True)` 新增 `max_pos`
+  （KV 预分配上限，超长会抛 `ContextLengthError`）；`generate(..., lookup=N)` 开启
+  prompt-lookup 投机解码（仅贪心 `temperature=0` 有效，返回 `spec_rounds/spec_drafted/spec_accepted`）。
+  `hybrid_runtime.py` 用 `inspect.signature` 自动兼容 v1.1 / v1.2 的签名：旧引擎不传新参数，
+  新引擎按 `max_pos`（256–8192，默认 2048）与 `lookup`（0–8，默认 0）传入。
+- `status.features` 增加 `kv_cache` / `stream` / `lookup` / `max_pos` 四个源码级特征，卡片底部
+  逐项显示；`status.note` 与 `chat()` 的 `note` 均标明 v1.2.0。
+- 超长上下文返回可读错误：`{"ok": false, "code": "context_length", "prompt_tokens": N,
+  "max_pos": M, "error": "上下文超过上限…请缩短对话或把 max_pos 调大后重试"}`，前端直接展示。
+- 前端引擎页 hybrid 卡片新增 **上下文上限（max_pos）** 与 **lookup 投机解码** 两个输入
+  （仅 Qwen 对话模式可见）；实测 2 核 4 GB 机器上 `dev_layers=24` 从 v1.1.0 的约 1 tok/s
+  提升到约 12 tok/s（RSS ≈ 2.3 GB），因此低内存机的默认驻留层数恢复为 24。
+- 本机实测（`qwen05b.hbe`，2 核 4 GB）：`dev_layers=8 / max_pos=1024 / lookup=4` 回答「2」，
+  prefill 1.99 s；`dev_layers=24 / max_pos=512` 12.1 tok/s；prompt 419 tokens 超过
+  `max_pos=256` 时返回 `code=context_length` 可读错误。
 
 ## 真引擎这一半（v1.0.0，2026-12-15 发布）
 

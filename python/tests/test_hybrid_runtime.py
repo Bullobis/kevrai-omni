@@ -529,7 +529,11 @@ def test_v110_detection_reads_files_not_the_stale_runtime_version(fake_qwen_engi
     st = hybrid_runtime.status()
     assert st["runtime_version"] == "1.0.0"
     assert st["release"] == "1.1.0"
-    assert st["features"] == {"tiny_moe": True, "qwen": True, "serve": True}
+    # v1.2.0 capabilities are detected from the source file; the fake qwen.py
+    # is a one-line stub, so they read as False there.
+    assert st["features"] == {"tiny_moe": True, "qwen": True, "serve": True,
+                              "kv_cache": False, "stream": False,
+                              "lookup": False, "max_pos": False}
     assert st["chat_models"] == ["qwen05b.hbe"]
 
 
@@ -701,3 +705,93 @@ def test_signal_killed_with_other_signal_has_no_oom_hint(monkeypatch):
     monkeypatch.setattr(hybrid_runtime.subprocess, "run", lambda *a, **k: _Done())
     data, err = hybrid_runtime._run("python3", Path("/tmp"), {}, 5.0, label="生成")
     assert data is None and "信号 15" in err and "内存不足" not in err
+
+
+# ---------------------------------------------------------------------------
+# v1.2.0: KV preallocation (max_pos), ContextLengthError, prompt-lookup
+# ---------------------------------------------------------------------------
+
+def _add_v120(engine: Path) -> None:
+    rt = engine / "runtime"
+    (rt / "qwen.py").write_text(
+        "class KVCache:\n    pass\n"
+        "def __init__(self, path, dev_layers=4, max_pos=2048):\\n    pass\\n"
+        "def forward(self, ids, kv=None, pos0=None, last_only=False):\n"
+        "    pass\n"
+        "def generate(self, ids, on_token=None, lookup=0):\n"
+        "    pass\n"
+        "def lookup_draft(seq, max_draft=8):\n    return []\n",
+        encoding="utf-8",
+    )
+    (engine / "CHANGELOG-v1.2.0.md").write_text("# 1.2.0\n", encoding="utf-8")
+
+
+@pytest.fixture()
+def fake_v120_engine(fake_qwen_engine):
+    _add_v120(fake_qwen_engine)
+    return fake_qwen_engine
+
+
+def test_v120_capabilities_are_detected_from_source(fake_v120_engine):
+    st = hybrid_runtime.status()
+    assert st["release"] == "1.2.0"
+    feats = st["features"]
+    assert feats["qwen"] is True
+    assert feats["kv_cache"] is True
+    assert feats["stream"] is True
+    assert feats["lookup"] is True
+    assert feats["max_pos"] is True
+
+
+def test_v120_driver_passes_max_pos_and_lookup_and_clamps(fake_v120_engine, monkeypatch):
+    seen = {}
+
+    def fake_run(python, engine, cfg, timeout, driver=None, label=""):
+        seen["cfg"] = cfg
+        seen["driver"] = driver
+        return ({"text": " 4\n", "prompt_tokens": 12, "completion_tokens": 1,
+                 "new_tokens": 1, "prefill_s": 0.2, "wall_s": 0.3,
+                 "tok_per_s": 15.0, "finish_reason": "stop", "kv_n": 13,
+                 "max_pos": 1024, "spec_rounds": 2, "spec_drafted": 8,
+                 "spec_accepted": 5, "load_s": 1.0, "store": {}}, None)
+
+    monkeypatch.setattr(hybrid_runtime, "_run", fake_run)
+    out = hybrid_runtime.chat({"model": "qwen05b.hbe", "prompt": "hi",
+                               "max_pos": 10_000_000, "lookup": 999, "n": 8})
+    assert out["ok"] is True and out["text"] == "4"
+    assert out["finish_reason"] == "stop" and out["kv_n"] == 13
+    assert out["max_pos"] == 1024
+    assert out["lookup"] == {"requested": hybrid_runtime.MAX_LOOKUP,
+                             "rounds": 2, "drafted": 8, "accepted": 5}
+    cfg = seen["cfg"]
+    assert cfg["max_pos"] == hybrid_runtime.MAX_POS      # clamped
+    assert cfg["lookup"] == hybrid_runtime.MAX_LOOKUP
+    # v1.2.0 API names appear in the driver that is actually executed.
+    assert "max_pos" in seen["driver"] and "lookup" in seen["driver"]
+    assert "ContextLengthError" in seen["driver"]
+
+
+def test_v120_chat_clamps_max_pos_low(fake_v120_engine, monkeypatch):
+    seen = {}
+
+    def fake_run(python, engine, cfg, timeout, driver=None, label=""):
+        seen["cfg"] = cfg
+        return ({"text": "ok", "prompt_tokens": 1, "completion_tokens": 1,
+                 "store": {}}, None)
+
+    monkeypatch.setattr(hybrid_runtime, "_run", fake_run)
+    hybrid_runtime.chat({"model": "qwen05b.hbe", "prompt": "hi", "max_pos": 1})
+    assert seen["cfg"]["max_pos"] == 256
+
+
+def test_v120_context_length_error_is_actionable(fake_v120_engine, monkeypatch):
+    def fake_run(python, engine, cfg, timeout, driver=None, label=""):
+        return ({"error": "context_length", "message": "context length 3100 exceeds max_pos 2048",
+                 "prompt_tokens": 3100, "max_pos": 2048}, None)
+
+    monkeypatch.setattr(hybrid_runtime, "_run", fake_run)
+    out = hybrid_runtime.chat({"model": "qwen05b.hbe", "prompt": "hi"})
+    assert out["ok"] is False
+    assert out["code"] == "context_length"
+    assert "max_pos=2048" in out["error"] and "缩短" in out["error"]
+    assert out["prompt_tokens"] == 3100 and out["max_pos"] == 2048

@@ -448,7 +448,12 @@
     "hybridMtpNo": "MTP has no net gain here (×{x}); leave it off.",
     "hybridRecommendHead": "Capacity: suggested engine {engine}; weights VRAM {vram} / RAM {ram} / SSD {ssd} GB.",
     "hybridRecommendHint": "Uses the second capacity block to derive expert record size, then previews that capacity.",
-    "hybridExpert": "{mib} MiB per record, about {n} fit in VRAM."
+    "hybridExpert": "{mib} MiB per record, about {n} fit in VRAM.",
+    "hybridMaxPos": "Context limit (max_pos)",
+    "hybridLookup": "lookup speculative decoding (0 = off)",
+    "engineAvailNative": "Runs in app",
+    "engineAvailExternal": "Needs external service: {service}",
+    "engineAvailUnsupported": "Not runnable in app yet"
   },
   "local": {
     "title": "Local Models",
