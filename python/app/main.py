@@ -73,6 +73,7 @@ from . import (
     comfyui_runtime,
     demucs_runtime,
     embedding_runtime,
+    external_probe,
     hybrid_runtime,
     knowledge_base,
     ltx_runtime,
@@ -5043,6 +5044,15 @@ def hybrid_chat(req: HybridChatReq) -> dict[str, Any]:
     返回 ``real=true``，tok/s 为本机实测。
     """
     return hybrid_runtime.chat(req.model_dump())
+
+
+@app.get("/api/engines/external-scan")
+def engines_external_scan(force: bool = False) -> dict[str, Any]:
+    """探测本机默认端口上的外部推理服务（vLLM / SGLang / Ollama / ComfyUI …）。
+
+    只探各项目的官方默认地址，不扫端口；连不上就是"没在跑"。
+    """
+    return external_probe.scan(force=force)
 
 
 @app.get("/api/vllm/status")

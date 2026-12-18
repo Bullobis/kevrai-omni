@@ -1988,6 +1988,8 @@ function registerIpc() {
   });
 
   // 外部 OpenAI 兼容推理服务（vLLM / SGLang / Ollama 共用）
+  ipcMain.handle("api:engines:external-scan", async (_e, force) =>
+    sidecarFetch(`/api/engines/external-scan${force ? "?force=true" : ""}`));
   ipcMain.handle("api:vllm:status", async () => sidecarFetch("/api/vllm/status"));
   ipcMain.handle("api:vllm:config", async (_e, payload) =>
     sidecarFetch("/api/vllm/config", { method: "POST", body: payload || {} }));

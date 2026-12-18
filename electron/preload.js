@@ -263,6 +263,8 @@ const api = {
   vllmStatus:    () => invoke("api:vllm:status"),
   vllmConfig:    (payload) => invoke("api:vllm:config", payload || {}),
   vllmModels:    (baseUrl) => invoke("api:vllm:models", baseUrl || ""),
+  /** 本机外部推理服务扫描（vLLM / SGLang / Ollama / ComfyUI …）。 */
+  externalScan:  (force) => invoke("api:engines:external-scan", !!force),
   // Magnitude 三层推理（权重走 GPU/RAM/SSD，KV 由其运行时管理）
   magnitudeStatus: (baseUrl) => invoke("api:magnitude:status", baseUrl || ""),
   magnitudeConfig: (payload) => invoke("api:magnitude:config", payload || {}),

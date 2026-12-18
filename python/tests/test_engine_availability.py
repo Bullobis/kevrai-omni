@@ -56,3 +56,26 @@ def test_engines_status_rows_carry_availability(tmp_path: Path) -> None:
     assert rows[0]["availability"]["status"] == "external"
     rows = engines_mod.list_engines_status({"piper": {"name": "Piper"}}, tmp_path)
     assert rows[0]["availability"]["status"] == "native"
+
+
+def test_engines_api_rows_carry_availability(hub_client) -> None:
+    r = hub_client.get("/api/engines")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    rows = body.get("engines") if isinstance(body, dict) else body
+    assert rows and len(rows) == 39
+    by_id = {row["id"]: row for row in rows}
+    assert by_id["llama.cpp"]["availability"]["status"] == "native"
+    assert by_id["vllm"]["availability"]["status"] == "external"
+    assert by_id["vllm"]["availability"]["service"] == "vLLM"
+
+
+def test_external_scan_api_reports_probed_endpoints(hub_client, monkeypatch) -> None:
+    from app import external_probe
+
+    monkeypatch.setattr(external_probe, "scan",
+                        lambda **kw: {"ok": True, "found": [], "probed": 9, "cached": False})
+    r = hub_client.get("/api/engines/external-scan")
+    assert r.status_code == 200
+    assert r.json()["ok"] is True
+    assert r.json()["probed"] == 9

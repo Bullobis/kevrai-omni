@@ -33,7 +33,7 @@ from typing import Any
 
 import httpx
 
-from . import availability
+from . import availability, external_probe
 from .catalog import (
     ALLOWED_ENGINE_HOSTS,
     Catalog,
@@ -1935,6 +1935,16 @@ def ensure_engine(
     return res
 
 
+def _availability_for(eid: str) -> dict[str, Any]:
+    """引擎可运行判定 + 上一次本机扫描结果（有则不重复探测）。"""
+    av = availability.describe_engine(eid)
+    if av["status"] == "external":
+        hit = external_probe.peek().get(eid)
+        if hit:
+            av = {**av, "local_url": hit["url"], "local_models": hit.get("models") or []}
+    return av
+
+
 def list_engines_status(
     engines: dict[str, Any],
     root: Path,
@@ -1967,7 +1977,7 @@ def list_engines_status(
             "total_bytes": rec.total_bytes if rec else 0,
             # 引擎是否真有应用内可运行端点（native / external / unsupported），
             # 避免“已安装”但点了没反应、或只能下载不能用。
-            "availability": availability.describe_engine(eid),
+            "availability": _availability_for(eid),
         })
     return out
 

@@ -1541,6 +1541,29 @@ html[data-theme="dark"] .agent-actions #agent-new-btn { color: #0b1020; }
 #external-runtime-card .form-grid { margin-top: 10px; }
 #external-runtime-card .form-actions { justify-content: flex-end; }
 
+/* Local-service scan results: engine · address · models · [Use]. */
+.external-runtime-found {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.external-runtime-found li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.external-runtime-found .erf-engine { font-weight: 600; }
+.external-runtime-found .erf-url { opacity: 0.75; font-variant-numeric: tabular-nums; }
+.external-runtime-found .erf-models { opacity: 0.6; overflow: hidden; text-overflow: ellipsis; max-width: 320px; white-space: nowrap; }
+.external-runtime-found button { margin-left: auto; }
+
 .external-bridge { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0 0; }
 .external-bridge .hint { margin: 0; }
 

@@ -453,7 +453,17 @@
     "hybridLookup": "lookup 投机解码（0 关闭）",
     "engineAvailNative": "可直接运行",
     "engineAvailExternal": "需外部服务：{service}",
-    "engineAvailUnsupported": "暂不可在应用内运行"
+    "engineAvailUnsupported": "暂不可在应用内运行",
+    "externalScan": "扫描本机服务",
+    "externalScanning": "扫描中…",
+    "externalScanNone": "没检测到本机外部服务：可在本机启动 Ollama / vLLM / ComfyUI 后再试",
+    "externalScanFound": "检测到 {n} 个本机服务",
+    "externalUse": "使用",
+    "engineAvailLocal": "本机已检测到：{service}",
+    "externalConnect": "连接服务",
+    "installExternal": "安装依赖 / 源码",
+    "externalConnectHint": "请先在本机启动 {service}，地址已预填，点「检测」确认可达",
+    "engineAvailLocalHint": "已在本机检测到 {service}：{url}。点「连接服务」把它设为外部运行时即可直接使用。"
   },
   "local": {
     "title": "本地模型",

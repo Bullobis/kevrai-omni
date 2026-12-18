@@ -105,6 +105,25 @@ export function renderEngines() {
       b.disabled = false;
     })
   );
+  // 外部服务引擎：安装只能拿到源码/依赖，真正"能用"是连上已启动的服务。
+  // 所以主按钮直接把人带到外部服务卡片并预填官方默认地址，不让人猜端口。
+  el.querySelectorAll("button[data-action=connect]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const id = b.dataset.id;
+      const row = (state.engines || []).find((x) => x.id === id) || {};
+      const av = row.availability || {};
+      const card = document.querySelector("#external-runtime-card");
+      const urlInput = card && card.querySelector("#external-runtime-url");
+      const target = av.local_url || av.default_url || "";
+      if (card && urlInput) {
+        if (target) urlInput.value = target;
+        card.scrollIntoView({ behavior: "smooth", block: "center" });
+        urlInput.focus();
+      }
+      toast(t("engines.externalConnectHint", { service: av.service || id }), { kind: "ok" });
+    })
+  );
+
   // v2.4.1 — one-click update to the newest GitHub release.
   el.querySelectorAll("button[data-action=update]").forEach((b) =>
     b.addEventListener("click", async () => {
@@ -199,10 +218,12 @@ function mountExternalRuntimeCard() {
       </div>
     </div>
     <div class="form-actions">
+      <button class="secondary" id="external-runtime-scan" type="button">${t("engines.externalScan")}</button>
       <button class="secondary" id="external-runtime-test" type="button">${t("engines.externalTest")}</button>
       <button class="primary" id="external-runtime-save" type="button">${t("engines.externalSave")}</button>
     </div>
     <p class="mut tiny" id="external-runtime-detail" aria-live="polite"></p>
+    <ul class="external-runtime-found" id="external-runtime-found" hidden></ul>
   `;
   const grid = pane.querySelector(".engine-grid");
   // Keep the service card OUT of the engine grid: as a grid child it stretches
@@ -261,6 +282,64 @@ function mountExternalRuntimeCard() {
       detail.textContent = String((e && e.message) || e);
     }
   });
+
+  // 本机服务扫描：只探各项目官方默认端口，把"已经在跑"的服务列出来一键填入。
+  // 不给用户猜端口，也不假装扫描到不存在的服务。
+  const scanBtn = card.querySelector("#external-runtime-scan");
+  const foundList = card.querySelector("#external-runtime-found");
+  if (scanBtn && foundList) {
+    scanBtn.addEventListener("click", async () => {
+      scanBtn.disabled = true;
+      const label = scanBtn.textContent;
+      scanBtn.textContent = t("engines.externalScanning");
+      try {
+        const r = await api.externalScan(true);
+        const body = (r && r.body) || r || {};
+        const found = Array.isArray(body.found) ? body.found : [];
+        foundList.replaceChildren();
+        if (!found.length) {
+          foundList.hidden = true;
+          detail.textContent = t("engines.externalScanNone");
+          return;
+        }
+        foundList.hidden = false;
+        for (const hit of found) {
+          const li = document.createElement("li");
+          const models = Array.isArray(hit.models) ? hit.models : [];
+          li.innerHTML = `<span class="erf-engine">${escapeHtml(hit.engine)}</span>` +
+            `<span class="erf-url">${escapeHtml(hit.url)}</span>` +
+            (models.length ? `<span class="erf-models">${escapeHtml(models.slice(0, 3).join(" / "))}</span>` : "");
+          const use = document.createElement("button");
+          use.type = "button";
+          use.className = "secondary small";
+          use.textContent = t("engines.externalUse");
+          use.addEventListener("click", () => {
+            url.value = hit.url;
+            if (models.length && !model.value.trim()) model.value = models[0];
+            save();
+          });
+          li.appendChild(use);
+          foundList.appendChild(li);
+        }
+        detail.textContent = t("engines.externalScanFound", { n: found.length });
+        // 列表里的"需外部服务"标签应当跟着变成"本机已检测到"，
+        // 否则刚连上的服务在卡片上还是显示未就绪，用户会以为没生效。
+        try {
+          const fresh = await api.engines();
+          const rows = (fresh && (fresh.body ? fresh.body.engines : fresh.engines)) || [];
+          if (rows.length) {
+            state.engines = rows;
+            renderEngines();
+          }
+        } catch (_) { /* 刷新失败不影响扫描结果展示 */ }
+      } catch (e) {
+        detail.textContent = String((e && e.message) || e);
+      } finally {
+        scanBtn.disabled = false;
+        scanBtn.textContent = label;
+      }
+    });
+  }
 
   api.vllmStatus().then((r) => paint((r && r.body) || r)).catch(() => {});
 }
@@ -889,7 +968,9 @@ function engineRow(e) {
   const availPill = !av ? "" : av.status === "native"
     ? `<span class="pill ok" title="${escapeHtml(av.label || av.route || "")}">${t("engines.engineAvailNative")}</span>`
     : av.status === "external"
-      ? `<span class="pill warn" title="${escapeHtml(av.reason || "")}">${t("engines.engineAvailExternal", { service: escapeHtml(av.service || "") })}</span>`
+      ? (av.local_url
+        ? `<span class="pill ok" title="${escapeHtml(av.local_url)}">${t("engines.engineAvailLocal", { service: escapeHtml(av.service || "") })}</span>`
+        : `<span class="pill warn" title="${escapeHtml(av.reason || "")}">${t("engines.engineAvailExternal", { service: escapeHtml(av.service || "") })}</span>`)
       : `<span class="pill warn" title="${escapeHtml(av.reason || "")}">${t("engines.engineAvailUnsupported")}</span>`;
   const meta = [
     e.category ? `<span class="pill">${escapeHtml(e.category)}</span>` : "",
@@ -910,7 +991,13 @@ function engineRow(e) {
     </div>
     <p class="engine-desc">${escapeHtml(e.description || "")}</p>
     ${meta ? `<div class="engine-meta">${meta}</div>` : ""}
-    ${av && av.status !== "native" && av.reason ? `<p class="mut tiny engine-avail-hint">${escapeHtml(av.reason)}</p>` : ""}
+    ${av && av.status === "external" && av.local_url
+      ? `<p class="mut tiny engine-avail-hint">${escapeHtml(t("engines.engineAvailLocalHint", {
+          service: av.service || "", url: av.local_url,
+        }))}</p>`
+      : av && av.status !== "native" && av.reason
+        ? `<p class="mut tiny engine-avail-hint">${escapeHtml(av.reason)}</p>`
+        : ""}
     <div class="engine-progress" hidden>
       <div class="ep-bar"><div class="ep-bar-fill"></div></div>
       <div class="ep-label muted"></div>
@@ -919,8 +1006,13 @@ function engineRow(e) {
     <div class="engine-foot">
       <span class="engine-version">${e.installed && e.version ? escapeHtml(e.version) : ""}</span>
       <div class="engine-actions">
-        <button class="primary small" data-action="install" data-id="${escapeHtml(e.id)}">
-          ${e.installed ? t("market.reinstall") : t("market.install")}
+        ${av && av.status === "external"
+          ? `<button class="primary small" data-action="connect" data-id="${escapeHtml(e.id)}">${t("engines.externalConnect")}</button>`
+          : ""}
+        <button class="${av && av.status === "external" ? "secondary" : "primary"} small" data-action="install" data-id="${escapeHtml(e.id)}">
+          ${av && av.status === "external"
+            ? t("engines.installExternal")
+            : (e.installed ? t("market.reinstall") : t("market.install"))}
         </button>
         ${e.installed && e.update_available
           ? `<button class="secondary small" data-action="update" data-id="${escapeHtml(e.id)}">${t("engines.update")}</button>`

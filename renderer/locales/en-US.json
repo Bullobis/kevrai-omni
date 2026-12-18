@@ -453,7 +453,17 @@
     "hybridLookup": "lookup speculative decoding (0 = off)",
     "engineAvailNative": "Runs in app",
     "engineAvailExternal": "Needs external service: {service}",
-    "engineAvailUnsupported": "Not runnable in app yet"
+    "engineAvailUnsupported": "Not runnable in app yet",
+    "externalScan": "Scan local services",
+    "externalScanning": "Scanning…",
+    "externalScanNone": "No local external service found — start Ollama / vLLM / ComfyUI and retry",
+    "externalScanFound": "Found {n} local service(s)",
+    "externalUse": "Use",
+    "engineAvailLocal": "Local {service} found",
+    "externalConnect": "Connect service",
+    "installExternal": "Install deps / source",
+    "externalConnectHint": "Start {service} locally first — the address is prefilled, press Test to verify",
+    "engineAvailLocalHint": "Found {service} at {url} — press Connect to make it the active external runtime."
   },
   "local": {
     "title": "Local Models",

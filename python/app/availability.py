@@ -359,12 +359,19 @@ def describe_engine(engine_id: str) -> dict[str, Any]:
     eid = str(engine_id or "").strip()
     service = engine_router.EXTERNAL_ENGINE_SERVICES.get(eid)
     if service:
+        # 默认地址只用来预填输入框，不代表服务已经在跑；探测结果另由
+        # external_probe 的 local_url 给出。
+        from . import external_probe
+
+        ports = [ep["port"] for ep in external_probe.DEFAULT_ENDPOINTS.get(eid, [])]
         return {
             "status": "external",
             "action": "",
             "label": service,
             "route": "",
             "service": service,
+            "ports": ports,
+            "default_url": f"http://127.0.0.1:{ports[0]}" if ports else "",
             "reason": f"需要先启动并连接 {service} 服务；应用不负责拉起该进程",
         }
     extra = ENGINE_EXTRA_NATIVE.get(eid)

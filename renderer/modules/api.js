@@ -131,6 +131,7 @@ export const api = {
   vllmStatus:  wrap("vllmStatus",  () => k().vllmStatus()),
   vllmConfig:  wrap("vllmConfig",  (p) => k().vllmConfig(p)),
   vllmModels:  wrap("vllmModels",  (u) => k().vllmModels(u)),
+  externalScan: wrap("externalScan", (f) => k().externalScan(f)),
   magnitudeStatus: wrap("magnitudeStatus", (u) => k().magnitudeStatus(u)),
   magnitudeConfig: wrap("magnitudeConfig", (p) => k().magnitudeConfig(p)),
   magnitudeModels: wrap("magnitudeModels", (u) => k().magnitudeModels(u)),
