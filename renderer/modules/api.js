@@ -169,6 +169,13 @@ export const api = {
   threeDTask:         wrap("threeDTask", (id) => k().threeDTask(id)),
   threeDCancel:       wrap("threeDCancel", (id) => k().threeDCancel(id)),
   threeDOutputs:      wrap("threeDOutputs", () => k().threeDOutputs()),
+  // Sculta 参数化建模（纯 CPU）
+  scultaStatus:  wrap("scultaStatus",  (force) => k().scultaStatus(!!force)),
+  scultaInstall: wrap("scultaInstall", () => k().scultaInstall()),
+  scultaEval:    wrap("scultaEval",    (payload) => k().scultaEval(payload)),
+  scultaLint:    wrap("scultaLint",    (payload) => k().scultaLint(payload)),
+  scultaInspect: wrap("scultaInspect", (path) => k().scultaInspect(path)),
+  scultaSpec:    wrap("scultaSpec",    (topic) => k().scultaSpec(topic || "")),
   comfyuiStatus:         wrap("comfyuiStatus", (u) => k().comfyuiStatus(u)),
   comfyuiMusicTemplates: wrap("comfyuiMusicTemplates", () => k().comfyuiMusicTemplates()),
   comfyuiMusicBuild:     wrap("comfyuiMusicBuild", (p) => k().comfyuiMusicBuild(p)),

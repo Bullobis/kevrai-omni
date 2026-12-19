@@ -2063,6 +2063,24 @@ function registerIpc() {
   });
   ipcMain.handle("api:3d:outputs", async () => sidecarFetch("/api/3d/outputs"));
 
+  // Sculta 参数化建模（纯 CPU，原生二进制或无权重 npx 回退）
+  ipcMain.handle("api:sculta:status", async (_e, force) =>
+    sidecarFetch(`/api/sculta/status${force ? "?force=true" : ""}`));
+  ipcMain.handle("api:sculta:install", async () =>
+    sidecarFetch("/api/sculta/install", { method: "POST", body: {}, timeoutMs: 300_000 }));
+  ipcMain.handle("api:sculta:eval", async (_e, payload) =>
+    sidecarFetch("/api/sculta/eval", { method: "POST", body: payload || {}, timeoutMs: 120_000 }));
+  ipcMain.handle("api:sculta:lint", async (_e, payload) =>
+    sidecarFetch("/api/sculta/lint", { method: "POST", body: payload || {}, timeoutMs: 90_000 }));
+  ipcMain.handle("api:sculta:inspect", async (_e, filePath) => {
+    assert(isString(filePath, 600), "path: invalid");
+    return sidecarFetch("/api/sculta/inspect", { method: "POST", body: { path: filePath } });
+  });
+  ipcMain.handle("api:sculta:spec", async (_e, topic) => {
+    const qs = isString(topic, 64) && topic ? `?topic=${encodeURIComponent(topic)}` : "";
+    return sidecarFetch(`/api/sculta/spec${qs}`);
+  });
+
   // ComfyUI 通用后端
   ipcMain.handle("api:comfyui:status", async (_e, baseUrl) => {
     const qs = isString(baseUrl, 512) ? `?base_url=${encodeURIComponent(baseUrl)}` : "";

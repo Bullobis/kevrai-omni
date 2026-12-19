@@ -36,6 +36,7 @@ let localVram = null;
 
 function body(res) { return (res && res.body) ? res.body : res; }
 import { escapeHtml } from "./net.js";
+import { initSculta } from "./sculta.js";
 
 function currentModel() {
   const sel = $("#threed-model");
@@ -346,6 +347,8 @@ function stopPolling() {
 export async function initThreeD() {
   if (inited) return;
   inited = true;
+  // Sculta 卡片不依赖 torch/显存，先于耗时的能力探测启动。
+  initSculta().catch(() => {});
   await loadMarketModels();
   populateModels();
   await refreshCaps();
@@ -379,4 +382,5 @@ export async function initThreeD() {
       refreshCaps().catch(() => {});
     }
   });
+
 }

@@ -309,6 +309,13 @@ const api = {
   threeDTask:         (id) => invoke("api:3d:task", id),
   threeDCancel:       (id) => invoke("api:3d:cancel", id),
   threeDOutputs:      () => invoke("api:3d:outputs"),
+  // Sculta 参数化建模（纯 CPU）
+  scultaStatus:  (force) => invoke("api:sculta:status", !!force),
+  scultaInstall: () => invoke("api:sculta:install"),
+  scultaEval:    (payload) => invoke("api:sculta:eval", payload),
+  scultaLint:    (payload) => invoke("api:sculta:lint", payload),
+  scultaInspect: (path) => invoke("api:sculta:inspect", path),
+  scultaSpec:    (topic) => invoke("api:sculta:spec", topic || ""),
   // ComfyUI 通用后端
   comfyuiStatus:         (baseUrl) => invoke("api:comfyui:status", baseUrl || ""),
   comfyuiMusicTemplates: () => invoke("api:comfyui:music-templates"),

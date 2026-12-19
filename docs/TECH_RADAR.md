@@ -162,3 +162,12 @@
 |---|---|---|
 | **DeepSeek Harness**（`deepseek-ai/deepseek-harness`，MIT，0.3.0-rc.3 / `master@d87fa15e`，2026-12-16） | **trial** | 开源 Agent harness（pnpm + TS monorepo + cordis 插件容器）。可借鉴点已落地：工具结果溢出 `spill`（原样落盘 0700/0600 + head/tail 预览 + 路径提示 + 失败回退内联）。未采纳：cordis 容器、三事件压缩协议、子代理/工作树编排（对 Python 单进程 Agent 与 4 GB 目标机过重）。源码快照 `references/deepseek-harness/`，笔记 `docs/DSH-REFERENCE.md`。许可证 MIT，无 GPU 要求，回滚=删除 `spill.py` 调用回退旧截断。 |
 | **DeepSeek-V4.1-Flash-1214 / -1017**（MIT，2026-12-14 / 2026-10-17） | **hold（个人机不可跑，仅目录收录）** | 官方仓库 blobs 合计 510.3 GB（763B：552B 主干 + 196B Engram），1M 上下文、原生图像；unsloth GGUF 最小档 1214=233.0 GB、1017=135.2 GB。无 GPU 家庭可运行性；目录登记许可证 / 大小 / 量化来源（HF API 2026-12-17 核实）。 |
+
+
+## 2026-12-19 增补：Sculta（纯 Rust 无头 3D/CAD 建模引擎）
+
+| 项 | 结论 | 说明 |
+|---|---|---|
+| **Sculta**（`wrong-nebula/sculta`，原 Forma；GPL-3.0；v0.4.7 / `sculta-3d@0.4.7`，2026-12-14） | **adopt（已接入）** | 纯 Rust 无头多边形建模引擎：Sculta-Pipe 声明式脚本、水密流形 CSG、确定性 lint（壁厚/干涉接触图）、零 GPU 四视图 PNG + SVG 工程图、原生导出 GLB/STL/OBJ/STEP/3MF，原生 CLI + WASM(npm) + MCP。与神经 3D 生成互补（尺寸对 vs 长得像）。Kevrai 接入见 `docs/SCULTA.md`：`sculta_runtime.py` + `/api/sculta/*` + Electron IPC + 3D 页 Sculta 卡片；官方原生二进制下载 + SHA-256 校验，npx 回退；实测 0.03 s 全流程、5 种格式 + PNG + SVG。 |
+
+来源：<https://github.com/wrong-nebula/sculta>（README、Release v0.4.7 资产与 `.sha256`）、npm `sculta-3d@0.4.7`

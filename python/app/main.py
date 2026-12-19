@@ -87,6 +87,7 @@ from . import (
     openworld_runtime,
     piper_runtime,
     rerank_runtime,
+    sculta_runtime,
     special_runtime,
     vllm_runtime,
     world_pipeline,
@@ -3702,6 +3703,74 @@ def three_d_outputs(request: Request) -> dict[str, Any]:
                     "format": f.suffix.lower().lstrip("."),
                 })
     return {"outputs": items, "count": len(items), "dir": str(root)}
+
+
+# ===========================================================================
+# Sculta — 纯 Rust 无头 3D/CAD 参数化建模引擎（CPU 即可，真实执行）
+# ===========================================================================
+
+class ScultaEvalReq(BaseModel):
+    script: str = Field(default="", max_length=20000)
+    name: str = Field(default="model", max_length=64)
+    unit: str = "m"
+    formats: list[str] = Field(default_factory=lambda: ["glb"])
+    strict: bool = True
+    critique: bool = True
+    scene: bool = False
+    render: bool = True
+    draw: bool = False
+    view: str = "quad"
+    size: int = 512
+
+
+class ScultaLintReq(BaseModel):
+    script: str = Field(default="", max_length=20000)
+    name: str = Field(default="model", max_length=64)
+    unit: str = "m"
+    strict: bool = True
+    critique: bool = True
+    scene: bool = False
+
+
+class ScultaInspectReq(BaseModel):
+    path: str = Field(default="", max_length=600)
+
+
+@app.get("/api/sculta/status")
+def sculta_status(force: bool = False) -> dict[str, Any]:
+    """检测 Sculta CLI：原生二进制（含 inspect）/ npx 回退 / 未安装。"""
+    return sculta_runtime.status(force=force)
+
+
+@app.post("/api/sculta/install")
+def sculta_install() -> dict[str, Any]:
+    """下载官方原生二进制（GitHub Release）并做 SHA-256 校验后安装。"""
+    return sculta_runtime.install()
+
+
+@app.post("/api/sculta/eval")
+def sculta_eval(req: ScultaEvalReq) -> dict[str, Any]:
+    """执行 Sculta-Pipe 脚本，按格式导出模型并可选渲染四视图 PNG / SVG 工程图。"""
+    return sculta_runtime.eval_script(req.model_dump())
+
+
+@app.post("/api/sculta/lint")
+def sculta_lint(req: ScultaLintReq) -> dict[str, Any]:
+    """确定性几何 lint + 装配体接触图。"""
+    return sculta_runtime.lint_script(req.model_dump())
+
+
+@app.post("/api/sculta/inspect")
+def sculta_inspect(req: ScultaInspectReq) -> dict[str, Any]:
+    """从 GLB/STL/OBJ 提取几何事实（平面、孔、壁厚、对称性）；仅原生版支持。"""
+    return sculta_runtime.inspect_model(req.model_dump())
+
+
+@app.get("/api/sculta/spec")
+def sculta_spec(topic: str | None = None) -> dict[str, Any]:
+    """Sculta-Pipe 语言速查（可指定 topic）。"""
+    return sculta_runtime.spec(topic)
+
 
 
 # ===========================================================================

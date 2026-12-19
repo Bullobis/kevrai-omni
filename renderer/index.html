@@ -1034,6 +1034,95 @@
           <p class="muted" id="threed-engine-status" data-i18n="threed.notReady">3D 运行时未就绪</p>
         </div>
 
+        <!-- Sculta：纯 Rust 无头参数化建模引擎（CPU 即可，无需 GPU / 权重） -->
+        <div class="asr-form card sculta-card" id="sculta-card">
+          <div class="sculta-head">
+            <h3 data-i18n="sculta.title">Sculta 参数化建模（纯 CPU，无权重）</h3>
+            <span class="muted small" data-i18n="sculta.subtitle">Sculta-Pipe 脚本 → 水密流形布尔 → GLB / STL / OBJ / STEP / 3MF + 四视图 PNG + SVG 工程图</span>
+          </div>
+          <p class="muted small" id="sculta-status" data-i18n="sculta.statusChecking">正在检测 Sculta…</p>
+          <div class="form-actions sculta-actions-top">
+            <button class="secondary" id="sculta-install" data-i18n="sculta.install">安装 Sculta（约 8 MB）</button>
+            <button class="secondary" id="sculta-refresh" data-i18n="sculta.refresh">重新检测</button>
+          </div>
+
+          <div class="form-row">
+            <label for="sculta-preset" data-i18n="sculta.preset">示例脚本</label>
+            <div class="form-row-inline">
+              <select id="sculta-preset"></select>
+              <button class="secondary" id="sculta-reset" data-i18n="sculta.reset">重置示例</button>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="sculta-script" data-i18n="sculta.script">Sculta-Pipe 脚本</label>
+            <textarea id="sculta-script" rows="7" spellcheck="false" class="mono" placeholder="flange = box(4, 2, 0.4) | cut(cyl(0.5, 1))"></textarea>
+          </div>
+          <div class="form-row sculta-grid">
+            <div>
+              <label for="sculta-name" data-i18n="sculta.name">名称</label>
+              <input id="sculta-name" type="text" value="model" maxlength="32" />
+            </div>
+            <div>
+              <label for="sculta-unit" data-i18n="sculta.unit">单位</label>
+              <select id="sculta-unit">
+                <option value="m">m</option>
+                <option value="cm">cm</option>
+                <option value="mm">mm</option>
+                <option value="um">um</option>
+                <option value="in">in</option>
+                <option value="ft">ft</option>
+              </select>
+            </div>
+            <div>
+              <label for="sculta-view" data-i18n="sculta.view">渲染视角</label>
+              <select id="sculta-view">
+                <option value="quad" data-i18n="sculta.viewQuad">四视图</option>
+                <option value="iso">ISO</option>
+                <option value="front">Front</option>
+                <option value="back">Back</option>
+                <option value="right">Right</option>
+                <option value="left">Left</option>
+                <option value="top">Top</option>
+              </select>
+            </div>
+            <div>
+              <label for="sculta-size" data-i18n="sculta.size">预览尺寸</label>
+              <select id="sculta-size">
+                <option value="256">256</option>
+                <option value="512" selected>512</option>
+                <option value="1024">1024</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <label data-i18n="sculta.formats">导出格式</label>
+            <div class="form-row-inline sculta-checks">
+              <label><input type="checkbox" class="sculta-fmt" value="glb" checked /> GLB</label>
+              <label><input type="checkbox" class="sculta-fmt" value="stl" /> STL</label>
+              <label><input type="checkbox" class="sculta-fmt" value="obj" /> OBJ</label>
+              <label><input type="checkbox" class="sculta-fmt" value="step" /> STEP</label>
+              <label><input type="checkbox" class="sculta-fmt" value="3mf" /> 3MF</label>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-row-inline sculta-checks">
+              <label><input type="checkbox" id="sculta-strict" checked /> <span data-i18n="sculta.strict">严格水密流形</span></label>
+              <label><input type="checkbox" id="sculta-critique" checked /> <span data-i18n="sculta.critique">lint 深度审查</span></label>
+              <label><input type="checkbox" id="sculta-scene" /> <span data-i18n="sculta.scene">导出全部命名部件（--scene）</span></label>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button class="primary" id="sculta-eval" data-i18n="sculta.run">评估并导出</button>
+            <button class="secondary" id="sculta-lint" data-i18n="sculta.lintBtn">几何 Lint</button>
+            <button class="secondary" id="sculta-spec-btn" data-i18n="sculta.specBtn">语法速查</button>
+            <button class="secondary" id="sculta-inspect" data-i18n="sculta.inspectBtn" disabled>检查上次模型几何</button>
+          </div>
+          <p class="muted small" id="sculta-inspect-hint" hidden data-i18n="sculta.inspectHint">几何检查（平面 / 孔 / 壁厚）仅原生二进制支持；npx 回退版没有 inspect 子命令。</p>
+          <div id="sculta-lint-out" class="sculta-out"></div>
+          <div id="sculta-result" class="sculta-out"></div>
+          <div id="sculta-spec-out" class="sculta-out"></div>
+        </div>
+
         <div class="asr-engine-missing" id="threed-missing-card">
           <p class="muted" data-i18n="threed.missingHint">需要本机安装 torch / diffusers / pillow / trimesh，并具备 NVIDIA 显存。</p>
           <p class="muted mono" id="threed-install-hint"></p>

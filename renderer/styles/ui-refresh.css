@@ -1708,3 +1708,52 @@ html[data-theme="dark"] .agent-actions #agent-new-btn { color: #0b1020; }
 #hybrid-runtime-card .hybrid-modality button.primary { margin-top: 2px; }
 #hybrid-runtime-card #hyb-img-out { display: block; }
 #hybrid-runtime-card [hidden] { display: none !important; }
+
+/* ===== Sculta parametric modeling card (pane-3d) ===== */
+#sculta-card { margin-bottom: 16px; }
+#sculta-card .sculta-head h3 { margin: 0 0 4px; font-size: 1.02rem; }
+#sculta-card #sculta-script {
+  width: 100%; font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12.5px; line-height: 1.5; resize: vertical; tab-size: 2;
+}
+#sculta-card .sculta-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+#sculta-card .sculta-grid > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#sculta-card .sculta-checks { flex-wrap: wrap; gap: 12px; }
+#sculta-card .sculta-actions-top { margin: 6px 0 10px; }
+#sculta-card #sculta-status[data-state="ready"] { color: var(--ok, #15803d); }
+#sculta-card #sculta-status[data-state="fallback"] { color: var(--warn, #b45309); }
+#sculta-card #sculta-status[data-state="missing"] { color: var(--danger, #b91c1c); }
+.sculta-out:empty { display: none; }
+.sculta-out { margin-top: 12px; }
+.sculta-pre {
+  white-space: pre-wrap; word-break: break-word; font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(127,127,127,.08);
+  max-height: 320px; overflow: auto; margin: 8px 0;
+}
+.sculta-error { border-left: 3px solid var(--danger, #b91c1c); padding: 8px 12px; border-radius: 6px; background: rgba(185,28,28,.06); }
+.sculta-preview { margin: 10px 0; border-radius: 10px; overflow: hidden; border: 1px solid rgba(127,127,127,.22); background: #0b1020; }
+.sculta-preview img { display: block; width: 100%; max-width: 720px; height: auto; margin: 0 auto; }
+.sculta-table-wrap { overflow-x: auto; margin: 8px 0; }
+.sculta-parts { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.sculta-parts th, .sculta-parts td { padding: 5px 8px; border-bottom: 1px solid rgba(127,127,127,.18); text-align: left; white-space: nowrap; }
+.sculta-parts th { font-weight: 600; opacity: .8; }
+.sculta-ok { color: var(--ok, #15803d); font-weight: 600; }
+.sculta-bad { color: var(--danger, #b91c1c); font-weight: 600; }
+.sculta-lint { margin: 8px 0; font-weight: 600; }
+.sculta-lint.clean { color: var(--ok, #15803d); }
+.sculta-lint.warn { color: var(--warn, #b45309); }
+.sculta-findings { margin: 4px 0 8px 18px; font-size: 12.5px; }
+.sculta-files { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; }
+.sculta-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sculta-files .sculta-fmt {
+  display: inline-block; min-width: 40px; text-align: center; padding: 1px 6px; border-radius: 5px;
+  background: rgba(127,127,127,.16); font-weight: 600; font-size: 11px;
+}
+.sculta-files .sculta-path { word-break: break-all; }
+.sculta-details { margin: 8px 0; }
+.sculta-details summary { cursor: pointer; font-weight: 600; font-size: 12.5px; }
+.sculta-svg { max-height: 480px; overflow: auto; border: 1px solid rgba(127,127,127,.22); border-radius: 8px; background: #fff; padding: 6px; }
+.sculta-svg svg { max-width: 100%; height: auto; display: block; }
+.sculta-facts { margin: 6px 0 8px 18px; font-size: 12.5px; }
+.sculta-diff { font-size: 12px; }
+@media (max-width: 760px) { #sculta-card .sculta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
