@@ -1,5 +1,5 @@
 {
-  "version": "4.19.3",
+  "version": "4.19.4",
   "updated": "2026-12-17",
   "notice": "2026-12-17 增补 DeepSeek-V4.1-Flash-1214 / -1017（MIT，约 763B / 510.3 GB，1M 上下文，原生图像；含 unsloth GGUF 量化大小），旧版 v4.1-flash 标注为被取代；去掉源列表内 13 处重复链接。2026-12 增补 Qwen4-35B-A3B（Apache-2.0，35B MoE、约 3.8B 激活，1M 上下文）。",
   "categories": [

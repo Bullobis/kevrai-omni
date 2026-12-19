@@ -1690,4 +1690,21 @@ html[data-theme="dark"] .agent-actions #agent-new-btn { color: #0b1020; }
   border-top: 1px solid var(--line, rgba(127, 127, 127, 0.18));
 }
 #hybrid-runtime-card .hybrid-serve .form-actions { justify-content: flex-start; }
+/* hybrid-engine v1.5.0: Whisper ASR / Piper TTS / sd-turbo text-to-image. */
+#hybrid-runtime-card .hybrid-modalities {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.18));
+}
+#hybrid-runtime-card .hybrid-modality {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line, rgba(127, 127, 127, 0.18));
+  border-radius: 10px;
+  background: var(--bg-soft, rgba(127, 127, 127, 0.04));
+}
+#hybrid-runtime-card .hybrid-modality .form-row { margin-bottom: 8px; }
+#hybrid-runtime-card .hybrid-modality .hybrid-gen { margin-top: 8px; }
+#hybrid-runtime-card .hybrid-modality button.primary { margin-top: 2px; }
+#hybrid-runtime-card #hyb-img-out { display: block; }
 #hybrid-runtime-card [hidden] { display: none !important; }

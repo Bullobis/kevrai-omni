@@ -905,7 +905,7 @@ def test_v150_transcribe_decodes_and_bounds_audio(fake_v150_engine, monkeypatch,
     def fake_cli(python, engine, argv, timeout, stdin=None, label=""):
         seen["argv"] = argv
         seen["size"] = pathlib.Path(argv[-1]).stat().st_size
-        return ('log line\n{"text": "hello", "tokens": 3, "seconds": 1.5, "lang": "en"}\n', "")
+        return ('log line\n{"text": "hello", "tokens": [1, 2, 3], "seconds": 1.5, "lang": "en"}\n', "")
 
     monkeypatch.setattr(hybrid_runtime, "_run_cli", fake_cli)
     wav = _b64.b64encode(b"RIFFfake").decode()

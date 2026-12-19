@@ -1226,12 +1226,15 @@ def transcribe(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             break
     if not data and out.strip():
         data = {"text": out.strip()}
+    # upstream --json returns token *ids* as a list under "tokens": count them.
+    raw_tokens = data.get("tokens")
+    n_tokens = len(raw_tokens) if isinstance(raw_tokens, list) else raw_tokens
     return {
         "ok": True,
         "real": True,
         "model": model.name,
         "text": str(data.get("text") or "").strip(),
-        "tokens": data.get("tokens"),
+        "tokens": n_tokens,
         "seconds": data.get("seconds"),
         "lang": data.get("lang"),
         "note": "Whisper-tiny 真模型（v1.5.0+，log-mel + 编码器/解码器均手写）；2 核 CPU 实测 2 秒/段。",
