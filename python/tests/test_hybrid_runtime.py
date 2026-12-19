@@ -567,8 +567,11 @@ def test_chat_refuses_when_the_checkout_has_no_qwen_runtime(fake_real_engine):
     # A char-level container is turned away as "not a chat model" ...
     out = hybrid_runtime.chat({"model": "tiny_moe.hbe", "prompt": "hi"})
     assert out["ok"] is False and "不是聊天模型" in out["error"]
-    # ... and a real chat container without runtime/qwen.py names the missing file.
+    # ... and a real chat container without runtime/qwen.py names the missing file
+    # (checked before any subprocess: CI has no `tokenizers`, so the driver must
+    # never be started for a checkout that lacks qwen.py).
     _add_v110(fake_real_engine)
+    (fake_real_engine / "runtime" / "qwen.py").unlink()
     out = hybrid_runtime.chat({"model": "qwen05b.hbe", "prompt": "hi"})
     assert out["ok"] is False
     assert "qwen.py" in out["error"]
