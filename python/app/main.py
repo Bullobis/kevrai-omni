@@ -4971,6 +4971,43 @@ class HybridChatReq(BaseModel):
     rp: float = 1.1
     seed: int = 0
     dev_layers: int = 24
+    # v1.2.0: KV 预分配上限与 prompt-lookup 投机解码草稿长度（0 = 关闭）。
+    # 此前只在运行时层支持，HTTP 模型未声明会被 pydantic 丢弃。
+    max_pos: int = 2048
+    lookup: int = 0
+    # v1.3.0 C 内核线程数 / v1.4.0 Qwen3.5 后端选择（auto | fast | numpy）
+    threads: int = 2
+    backend: str = "auto"
+
+
+class HybridAsrReq(BaseModel):
+    """v1.5.0 Whisper-tiny 语音转写：audio 为 base64 或 data URI。"""
+
+    engine_dir: str | None = None
+    model: str = "whisper-tiny.hbe"
+    audio: str = ""
+    filename: str = "audio.wav"
+    lang: str | None = None
+
+
+class HybridTtsReq(BaseModel):
+    """v1.5.0 Piper VITS 语音合成。"""
+
+    engine_dir: str | None = None
+    text: str = ""
+    lang: str = "zh"
+    speed: float = 1.0
+
+
+class HybridImageReq(BaseModel):
+    """v1.5.0 sd-turbo 文生图（2 步，2 核 CPU 约 80 秒）。"""
+
+    engine_dir: str | None = None
+    prompt: str = ""
+    steps: int = 2
+    seed: int = 0
+    width: int = 512
+    height: int = 512
 
 
 @app.post("/api/magnitude/plan")
@@ -5044,6 +5081,24 @@ def hybrid_chat(req: HybridChatReq) -> dict[str, Any]:
     返回 ``real=true``，tok/s 为本机实测。
     """
     return hybrid_runtime.chat(req.model_dump())
+
+
+@app.post("/api/hybrid/transcribe")
+def hybrid_transcribe(req: HybridAsrReq) -> dict[str, Any]:
+    """Whisper-tiny 真模型转写（runtime/whisper，v1.5.0+）。"""
+    return hybrid_runtime.transcribe(req.model_dump())
+
+
+@app.post("/api/hybrid/tts")
+def hybrid_tts(req: HybridTtsReq) -> dict[str, Any]:
+    """Piper VITS 真模型合成（runtime/tts，v1.5.0+），返回 wav data URI。"""
+    return hybrid_runtime.tts(req.model_dump())
+
+
+@app.post("/api/hybrid/image")
+def hybrid_image(req: HybridImageReq) -> dict[str, Any]:
+    """sd-turbo 真模型文生图（runtime/diffusion，v1.5.0+），返回 png data URI。"""
+    return hybrid_runtime.text_to_image(req.model_dump())
 
 
 @app.get("/api/engines/external-scan")

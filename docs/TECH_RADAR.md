@@ -8,7 +8,7 @@
 | 技术 | 结论 | 许可证 | 对 Kevrai 的意义 |
 | --- | --- | --- | --- |
 | Magnitude 0.3.x | adopt / external | Apache-2.0 | GPU/RAM/SSD 专家分层，接超大稀疏 MoE |
-| hybrid-engine 1.2.0 | adopt / 真模型 + 仿真 | MIT | v1.2.0 修 float64 泄漏（24 层约 12–16 tok/s）、KV 预分配 max_pos、真逐 token SSE、prompt-lookup 投机、ContextLengthError；v1.1.0 真模型 Qwen2.5-0.5B 对话 + OpenAI 兼容服务；v1.0.0 runtime/ 真引擎；仿真层保留 |
+| hybrid-engine 1.5.0 | adopt / 真模型 + 多模态 + 仿真 | MIT | **v1.5.0（2026-12-19）**：Whisper-tiny ASR、Piper VITS TTS（zh/en）、sd-turbo 文生图；v1.4.0：Qwen3.5-0.8B 文本+图像；v1.3.0：可选 AVX-512 C 内核（失败回退 numpy）；v1.2.0：KV 预分配 max_pos、真逐 token SSE、prompt-lookup 投机、ContextLengthError；v1.1.0 Qwen2.5-0.5B 对话 + OpenAI 兼容服务；v1.0.0 runtime/ 真引擎；仿真层保留。**Kevrai 已全部接入**（`/api/hybrid/transcribe|tts|image`，引擎页三块真模型 UI） |
 | SparkJS 2.4 | trial | MIT | 真实照片 3DGS 世界的候选渲染器，但要 Three.js r180+ |
 | Panoramax Web Viewer | hold / 参考 | MIT | 街景数据模型与交互参考，不整体引入 |
 | MCP 2026-07-28 规范 | trial | 规范公开 | Agent 运行时需要双协议，不能写死旧 session |
@@ -110,6 +110,10 @@
 - 接入：`python/app/hybrid_runtime.py` + `/api/hybrid/*` + 引擎页第三张卡片；子进程调用、不 import 包里代码。
   仿真接口带 `simulated=true`，真引擎接口带 `real=true`，两边的 tok/s 在文档与 UI 里都不互相引用（2.6 M vs 230 B）。
 - 本机实测（2 核）：真引擎 stream 约 1230 tok/s、spec2 约 1.03×、arena 24→3 条时 1095→514 tok/s
+- v1.3.0–v1.5.0 实测（2 核 4 GB）：Whisper-tiny 2 s/段（jfk.flac 全句正确）；Piper zh/en RTF ≈ 1.7；
+  sd-turbo 512×512 2 步 ≈ 82 s；Qwen3.5-0.8B int8（`qwen35-q8.hbe`）prefill 4.6 s、decode 5.2 tok/s、峰值 RSS ≈ 1.2 GB；
+  `qwen35-q4.hbe` 为上游标注的实验档（argmax 会崩），不推荐。上游 `runtime/serve.py --engine q35` 支持文本+图像与
+  真 SSE，但尚无音频/图像生成端点，Kevrai 侧这三种模态走子进程 CLI。
   而 SSD 字节不变——「慢在换入换出，不在读盘」。
 - **v1.1.0（2026-12-16）新增真模型与 OpenAI 兼容服务**：`runtime/qwen.py` 是 Qwen2.5-0.5B-Instruct 的
   手写 numpy 前向（GQA / RoPE / SwiGLU / KV 缓存 + 同一套三级层存储），`runtime/serve.py` 把它暴露成

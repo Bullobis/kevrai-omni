@@ -27,12 +27,14 @@ Boundary (the reason this is not just "another engine id"):
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import json
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +71,23 @@ DEFAULT_SYSTEM = "You are a helpful assistant."
 DEFAULT_MAX_POS = 2048
 MAX_POS = 8192
 MAX_LOOKUP = 8
+
+#: v1.4.0 / v1.5.0 added three more modalities (Whisper ASR, Piper TTS, sd-turbo
+#: text-to-image) and Qwen3.5-0.8B (text + image).  Each is a subprocess CLI,
+#: so each gets its own bound: ASR/TTS are seconds, sd-turbo is ~70 s on 2 vCPU.
+MAX_ASR_BYTES = 25 * 1024 * 1024
+MAX_TTS_CHARS = 500
+MAX_IMAGE_PROMPT = 400
+MAX_TTS_SPEED = 2.0
+MIN_TTS_SPEED = 0.5
+MAX_IMAGE_STEPS = 4
+MIN_IMAGE_SIDE = 256
+MAX_IMAGE_SIDE = 768
+IMAGE_SIDE_MULTIPLE = 64
+ASR_TIMEOUT_S = 180
+TTS_TIMEOUT_S = 180
+IMAGE_TIMEOUT_S = 420
+MAX_Q35_TOKENS = 96
 
 _DRIVER = r"""
 import json, sys
@@ -410,6 +429,53 @@ def _run(python: str, engine: Path, cfg: dict[str, Any], timeout: float,
     return data, ""
 
 
+_Q35_DRIVER = r"""
+import json, sys, time
+sys.path.insert(0, sys.argv[1])
+cfg = json.loads(sys.argv[2])
+from runtime.q35.cli import Q35Chat
+
+t0 = time.perf_counter()
+chat = Q35Chat(cfg["model"], cfg["tok"], cfg["template"],
+               cfg.get("backend", "auto"), cfg.get("threads", 2),
+               cfg.get("max_pos", 4096))
+load_s = time.perf_counter() - t0
+text, st = chat.generate(cfg["prompt"], None, cfg["n"], cfg["temp"], cfg["seed"])
+st["text"] = text
+st["load_s"] = round(load_s, 3)
+print(json.dumps(st, ensure_ascii=False))
+"""
+
+
+def _run_cli(python: str, engine: Path, argv: list[str], timeout: float,
+             stdin: str | None = None,
+             label: str = "运行时") -> tuple[str | None, str]:
+    """Run ``python -m runtime.<module> ...`` inside the engine checkout."""
+    try:
+        proc = subprocess.run(  # noqa: S603 - list argv, no shell, validated cwd
+            [python, "-m", *argv],
+            capture_output=True,
+            text=True,
+            input=stdin,
+            timeout=timeout,
+            cwd=str(engine),
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return None, f"{label}超时（>{int(timeout)}s）"
+    except OSError as e:
+        return None, f"无法启动 {python}：{e}"
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        if proc.returncode < 0:
+            sig = -proc.returncode
+            hint = "（SIGKILL，常见原因是内存不足）" if sig == 9 else ""
+            last = tail[-1][:160] if tail else ""
+            return None, f"{label}子进程被信号 {sig} 终止{hint}{('：' + last) if last else ''}"
+        return None, (tail[-1][:300] if tail else f"退出码 {proc.returncode}")
+    return proc.stdout or "", ""
+
+
 def status(base_url: str | None = None) -> dict[str, Any]:
     """Detect the engine checkout, its Python, and its version.
 
@@ -457,6 +523,7 @@ def status(base_url: str | None = None) -> dict[str, Any]:
     models = list_models(engine) if engine and rt else []
     feats = runtime_features(engine) if engine else {}
     chat_models = [m["name"] for m in models if m.get("chat") and m.get("usable")]
+    modalities = modality_status(engine, feats, python, models)
     return {
         "ok": True,
         "available": bool(engine and python),
@@ -475,14 +542,17 @@ def status(base_url: str | None = None) -> dict[str, Any]:
         "features": feats,
         "models": models,
         "chat_models": chat_models,
+        "modalities": modalities,
         "missing": missing,
         "searched": searched,
         "note": (
             "仿真（hybrid_engine/）回答「这套调度成不成立」；"
             "真引擎（runtime/）会真的加载权重、读盘并输出 token；"
             "v1.1.0 起可用 runtime/qwen.py 跑 Qwen2.5-0.5B 真模型，"
-            "v1.2.0 起带 KV 预分配（max_pos）、真逐 token 流式 SSE 与 prompt-lookup 投机解码，"
-            "或用 runtime.serve 起 OpenAI 兼容服务。"
+            "v1.2.0 起带 KV 预分配（max_pos）、真逐 token 流式 SSE 与 prompt-lookup 投机解码；"
+            "v1.3.0 起有可选 AVX-512 C 内核（22 tok/s、760 MB RSS）；"
+            "v1.4.0 起 Qwen3.5-0.8B 文本+图像；v1.5.0 起补齐 Whisper 转写、Piper 语音合成与 "
+            "sd-turbo 文生图，serve 也支持 Qwen3.5 文本+图像。"
         ),
         "defaults": defaults(),
     }
@@ -532,6 +602,14 @@ def runtime_features(engine: Path | None) -> dict[str, bool]:
         "stream": "on_token" in qwen_src,
         "lookup": "def lookup_draft" in qwen_src,
         "max_pos": "max_pos" in qwen_src,
+        # v1.3.0+: optional AVX-512 C kernels (soft fallback to numpy when absent)
+        "fast": bool(rt and (rt / "fastgemv.py").is_file()),
+        # v1.4.0: Qwen3.5-0.8B (text + image)
+        "q35": bool(rt and (rt / "q35" / "model.py").is_file()),
+        # v1.5.0: the other three modalities
+        "whisper": bool(rt and (rt / "whisper" / "model.py").is_file()),
+        "tts": bool(rt and (rt / "tts" / "piper.py").is_file()),
+        "diffusion": bool(rt and (rt / "diffusion" / "pipeline.py").is_file()),
     }
 
 
@@ -556,14 +634,126 @@ def release_version(engine: Path | None) -> str:
     return best_s
 
 
+def modality_status(engine: Path | None, feats: dict[str, bool],
+                    python: str, models: list[dict[str, Any]] | None = None
+                    ) -> dict[str, Any]:
+    """Which v1.4/v1.5 modalities this checkout can really run right now.
+
+    "The code exists" is not enough: Whisper needs ``whisper-tiny.hbe``,
+    Piper needs the voice onnx files under ``models/voices/<lang>/``, and
+    sd-turbo needs its weights directory.  Each entry carries the concrete
+    reason when unavailable so the UI never shows a dead button.
+    """
+    if engine is None or not python:
+        reason = "未找到 hybrid-engine 仓库或 python3"
+        return {k: {"available": False, "reason": reason}
+                for k in ("asr", "tts", "image", "qwen35", "fast")}
+    mdir = engine / "models"
+    rows = models if models is not None else list_models(engine)
+
+    whisper_models = [m["name"] for m in rows if m.get("kind") == "asr" and m.get("usable")]
+    whisper_file = mdir / "whisper-tiny.hbe"
+    asr_ok = bool(feats.get("whisper") and (whisper_file.is_file() or whisper_models))
+    asr = {
+        "available": asr_ok,
+        "model": whisper_models[0] if whisper_models else ("whisper-tiny.hbe" if whisper_file.is_file() else ""),
+        "reason": "" if asr_ok else (
+            "该 checkout 没有 runtime/whisper/（需要 v1.5.0+）" if not feats.get("whisper")
+            else "缺少 models/whisper-tiny.hbe（运行 tools/pack_whisper.py 生成）"),
+    }
+
+    voices_dir = mdir / "voices"
+    langs: list[str] = []
+    for lang, name in (("zh", "zh_CN-huayan-medium"), ("en", "en_US-lessac-medium")):
+        d = voices_dir / lang
+        if (d / f"{name}.onnx").is_file() and (d / f"{name}.onnx.json").is_file():
+            langs.append(lang)
+    tts_ok = bool(feats.get("tts") and langs)
+    tts = {
+        "available": tts_ok,
+        "langs": langs,
+        "reason": "" if tts_ok else (
+            "该 checkout 没有 runtime/tts/（需要 v1.5.0+）" if not feats.get("tts")
+            else "缺少 models/voices/ 音色（运行 python -m runtime.tts.download）"),
+    }
+
+    sd_dir = mdir / "sd-turbo"
+    sd_ok = bool(feats.get("diffusion") and (sd_dir / "model_index.json").is_file()
+                 and (sd_dir / "unet").is_dir())
+    image = {
+        "available": sd_ok,
+        "model": "sd-turbo" if sd_ok else "",
+        "reason": "" if sd_ok else (
+            "该 checkout 没有 runtime/diffusion/（需要 v1.5.0+）" if not feats.get("diffusion")
+            else "缺少 models/sd-turbo 权重（运行 python -m runtime.diffusion.download）"),
+    }
+
+    q35_models = [m["name"] for m in rows if m.get("kind") == "qwen35" and m.get("usable")]
+    tpl = mdir / "qwen35.chat_template.jinja"
+    q35_ok = bool(feats.get("q35") and q35_models and tpl.is_file())
+    qwen35 = {
+        "available": q35_ok,
+        "models": q35_models,
+        "reason": "" if q35_ok else (
+            "该 checkout 没有 runtime/q35/（需要 v1.4.0+）" if not feats.get("q35")
+            else "缺少 models/qwen35-q8.hbe 或 qwen35.chat_template.jinja"),
+    }
+    return {
+        "asr": asr, "tts": tts, "image": image, "qwen35": qwen35,
+        "fast": {
+            "available": bool(feats.get("fast")),
+            "reason": "" if feats.get("fast") else "该 checkout 没有 runtime/fastgemv.py（AVX-512 C 内核需要 v1.3.0+）",
+        },
+    }
+
+
 def _tokenizer_for(model: Path) -> Path | None:
-    """Companion vocabulary: ``<stem>.tok.json`` (char) or ``<stem>.tokenizer.json``."""
+    """Companion vocabulary for a container.
+
+    Usually ``<stem>.tok.json`` (char MoE) or ``<stem>.tokenizer.json`` (Qwen2);
+    the v1.4/v1.5 families share one vocabulary across variants —
+    ``qwen35-q8.hbe`` ↔ ``qwen35.tokenizer.json``, ``whisper-tiny.hbe`` ↔
+    ``whisper.tokenizer.json`` — so the family prefix is checked first.
+    """
+    name = model.name.lower()
+    for family in ("qwen35", "whisper"):
+        if name.startswith(family):
+            fam = model.parent / f"{family}.tokenizer.json"
+            if fam.is_file():
+                return fam
+            break
     stem = model.with_suffix("")
     for suffix in (".tok.json", ".tokenizer.json"):
         cand = stem.with_suffix(suffix)
         if cand.is_file():
             return cand
     return None
+
+
+def _model_kind(model: Path) -> str:
+    """Which runtime consumes this container: char | chat | qwen35 | asr."""
+    name = model.name.lower()
+    if name.startswith("whisper"):
+        return "asr"
+    if name.startswith("qwen35"):
+        return "qwen35"
+    tok = _tokenizer_for(model)
+    if tok is not None and tok.name.endswith(".tokenizer.json"):
+        return "chat"
+    return "char"
+
+
+def _model_rank(m: dict[str, Any]) -> tuple[Any, ...]:
+    """Runnable first, chat before the char toy, q8 quant before f16 / q4."""
+    name = str(m["name"]).lower()
+    return (
+        not m["usable"],
+        m["role"] == "draft",
+        not m.get("chat") and m.get("kind") != "asr",
+        "-q4" in name,
+        0 if "-q8" in name else 1,
+        -float(m.get("size_mb") or 0),
+    )
 
 
 def list_models(engine: Path) -> list[dict[str, Any]]:
@@ -579,23 +769,25 @@ def list_models(engine: Path) -> list[dict[str, Any]]:
     if not mdir.is_dir():
         return out
     for f in mdir.glob("*.hbe"):
+        kind = _model_kind(f)
         tok = _tokenizer_for(f)
         out.append({
             "name": f.name,
             "size_mb": round(f.stat().st_size / 1e6, 2),
             "tokenizer": tok.name if tok else "",
+            "kind": kind,
+            # A tokenizer is needed for every kind (char / chat / qwen35 / asr).
             "usable": tok is not None,
-            # .tokenizer.json marks a real HF-tokenizer model (Qwen); the
-            # char-level MoE uses .tok.json and runtime.engine.Engine.
-            "chat": bool(tok is not None and tok.name.endswith(".tokenizer.json")),
+            # Qwen2 and Qwen3.5 are the chat models; the char-level MoE uses
+            # .tok.json and goes through generate()/bench(); whisper is ASR.
+            "chat": kind in ("chat", "qwen35"),
+            "asr": kind == "asr",
+            "multimodal": kind == "qwen35",
             # The draft model is 20x smaller than the target; putting it first in
             # a <select> would silently benchmark the wrong thing.
             "role": "draft" if f.stem.startswith("draft") else "target",
         })
-    # Runnable first, target before draft, chat models before char-level toys,
-    # biggest first -- so the <select> opens on something that really works.
-    out.sort(key=lambda m: (not m["usable"], m["role"] == "draft",
-                            not m["chat"], -m["size_mb"]))
+    out.sort(key=_model_rank)
     return out
 
 
@@ -719,6 +911,13 @@ def generate(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     model, err = _resolve_model(engine, src.get("model"))
     if model is None:
         return {"ok": False, "error": err}
+    kind = _model_kind(model)
+    if kind in ("chat", "qwen35"):
+        return {"ok": False,
+                "error": f"{model.name} 是对话模型，请用「对话」而不是字符级生成/基准"}
+    if kind == "asr":
+        return {"ok": False,
+                "error": f"{model.name} 是语音识别模型（Whisper），请用「语音转文字」"}
     cfg = _rt_cfg(engine, model, src)
     if cfg is None:
         return {"ok": False, "error": "模型缺少配套的 .tok.json 词表"}
@@ -804,18 +1003,26 @@ def chat(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     if engine is None:
         return {"ok": False, "error": "未找到 hybrid-engine 仓库"}
     feats = runtime_features(engine)
-    if not feats.get("qwen"):
-        return {"ok": False,
-                "error": "该 checkout 没有 runtime/qwen.py（Qwen 对话需要 v1.1.0+）"}
     if not python:
         return {"ok": False, "error": "未找到 python3（真模型需要本机 Python 3.10+）"}
     model, err = _resolve_model(engine, src.get("model") or "qwen05b.hbe")
     if model is None:
         return {"ok": False, "error": err}
+    kind = _model_kind(model)
+    if kind == "asr":
+        return {"ok": False,
+                "error": f"{model.name} 是语音识别模型（Whisper），请用「语音转文字」而不是对话"}
     tok = _tokenizer_for(model)
-    if tok is None or not tok.name.endswith(".tokenizer.json"):
+    if kind == "qwen35":
+        if tok is None:
+            return {"ok": False, "error": f"{model.name} 缺少配套 qwen35.tokenizer.json"}
+        return _chat_q35(engine, python, model, tok, feats, src)
+    if kind != "chat" or tok is None or not tok.name.endswith(".tokenizer.json"):
         return {"ok": False,
                 "error": f"{model.name} 不是聊天模型：缺少配套 .tokenizer.json"}
+    if not feats.get("qwen"):
+        return {"ok": False,
+                "error": "该 checkout 没有 runtime/qwen.py（Qwen 对话需要 v1.1.0+）"}
     cfg = {
         "model": str(model),
         "tok": str(tok),
@@ -886,6 +1093,247 @@ def chat(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             "Qwen2.5-0.5B-Instruct 真模型：手写 numpy 前向 + 量化块读盘，不是仿真；"
             "v1.2.0 修复 float64 泄漏后在 2 核 CPU 上约 14–16 tok/s。"
         ),
+    }
+
+
+def _q35_prompt(messages: list[dict[str, str]]) -> str:
+    """Qwen3.5's template renders one user turn; flatten history into it."""
+    if len(messages) == 1 and messages[0].get("role") == "user":
+        return messages[0].get("content", "")
+    lines = []
+    for m in messages:
+        role, content = m.get("role"), m.get("content", "")
+        if role == "user":
+            lines.append(f"用户：{content}")
+        elif role == "assistant":
+            lines.append(f"助手：{content}")
+        elif role == "system":
+            lines.append(f"系统：{content}")
+    return "\n".join(lines)
+
+
+def _chat_q35(engine: Path, python: str, model: Path, tok: Path,
+              feats: dict[str, bool], src: dict[str, Any]) -> dict[str, Any]:
+    """Qwen3.5-0.8B chat via runtime/q35/cli.py (v1.4.0+)."""
+    if not feats.get("q35"):
+        return {"ok": False, "error": "该 checkout 没有 runtime/q35/（Qwen3.5 需要 v1.4.0+）"}
+    template = engine / "models" / "qwen35.chat_template.jinja"
+    if not template.is_file():
+        return {"ok": False, "error": f"缺少 {template.name}（qwen35 聊天模板）"}
+    cfg = {
+        "model": str(model),
+        "tok": str(tok),
+        "template": str(template),
+        "prompt": _q35_prompt(_chat_messages(src)),
+        "n": _int(src, "n", 1, MAX_Q35_TOKENS, 32),
+        "temp": _num(src, "temp", 0.0, 2.0, 0.0),
+        "seed": _int(src, "seed", 0, 2 ** 31 - 1, 0),
+        "threads": _int(src, "threads", 1, 8, 2),
+        "backend": str(src.get("backend") or "auto") if str(src.get("backend") or "auto") in ("auto", "fast", "numpy") else "auto",
+        "max_pos": _int(src, "max_pos", 512, 8192, 4096),
+    }
+    data, err = _run(python, engine, cfg, CHAT_TIMEOUT_S,
+                     driver=_Q35_DRIVER, label="Qwen3.5 对话")
+    if data is None:
+        return {"ok": False, "error": err}
+    return {
+        "ok": True,
+        "real": True,
+        "simulated": False,
+        "model": model.name,
+        "engine_kind": "qwen35",
+        "text": str(data.get("text") or "").strip(),
+        "prompt_tokens": data.get("prompt_tokens"),
+        "completion_tokens": data.get("new_tokens"),
+        "new_tokens": data.get("new_tokens"),
+        "tok_per_s": data.get("tok_per_s"),
+        "prefill_s": data.get("prefill_s"),
+        "wall_s": round(float(data.get("load_s") or 0) + float(data.get("prefill_s") or 0)
+                        + float(data.get("decode_s") or 0), 3),
+        "load_s": data.get("load_s"),
+        "finish_reason": "stop" if data.get("new_tokens", 0) < cfg["n"] else "length",
+        "max_pos": cfg["max_pos"],
+        "backend": data.get("backend") or "",
+        "note": (
+            "Qwen3.5-0.8B 真模型（v1.4.0+）：Gated DeltaNet + GQA 文本 24 层 + 视觉塔，"
+            "backend=fast 时走 AVX-512 C 内核（不可用自动退回 numpy）。"
+            "本机 2 核 CPU 实测 prefill 约 5s、decode 约 5 tok/s，首次包含 0.7s 加载。"
+        ),
+    }
+
+
+def _decode_base64_audio(raw: Any) -> tuple[bytes | None, str]:
+    """Decode ``data:audio/...;base64,`` or bare base64; bound the size."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None, "缺少 audio（base64 音频数据）"
+    text = raw.strip()
+    if text.startswith("data:") and "," in text:
+        text = text.split(",", 1)[1]
+    if len(text) > int(MAX_ASR_BYTES * 1.4) + 1024:
+        return None, f"音频过大（上限 {MAX_ASR_BYTES // (1024 * 1024)} MB）"
+    try:
+        data = base64.b64decode(text, validate=False)
+    except Exception:  # noqa: BLE001 - any decode failure is the same 400
+        return None, "audio 不是合法的 base64 数据"
+    if not data:
+        return None, "音频为空"
+    if len(data) > MAX_ASR_BYTES:
+        return None, f"音频过大（上限 {MAX_ASR_BYTES // (1024 * 1024)} MB）"
+    return data, ""
+
+
+def transcribe(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Whisper-tiny speech-to-text through ``runtime.whisper.cli`` (v1.5.0+)."""
+    src = payload if isinstance(payload, dict) else {}
+    engine = _engine_from(src)
+    python = _python()
+    if engine is None:
+        return {"ok": False, "error": "未找到 hybrid-engine 仓库"}
+    if not python:
+        return {"ok": False, "error": "未找到 python3"}
+    feats = runtime_features(engine)
+    if not feats.get("whisper"):
+        return {"ok": False, "error": "该 checkout 没有 runtime/whisper/（语音转写需要 v1.5.0+）"}
+    audio, err = _decode_base64_audio(src.get("audio"))
+    if audio is None:
+        return {"ok": False, "error": err}
+    name = str(src.get("filename") or "audio.wav")
+    suffix = Path(name).suffix.lower()
+    if suffix not in (".wav", ".flac", ".ogg"):
+        suffix = ".wav"
+    model, merr = _resolve_model(engine, src.get("model") or "whisper-tiny.hbe")
+    if model is None:
+        return {"ok": False, "error": merr or "缺少 models/whisper-tiny.hbe"}
+    lang = str(src.get("lang") or "").strip().lower()[:8]
+    argv = ["runtime.whisper.cli", "--model", str(model), "--json"]
+    if lang and lang != "auto":
+        argv += ["--lang", lang]
+    with tempfile.TemporaryDirectory(prefix="kevrai-hyb-asr-") as tmp:
+        audio_path = Path(tmp) / f"input{suffix}"
+        audio_path.write_bytes(audio)
+        argv.append(str(audio_path))
+        out, err = _run_cli(python, engine, argv, ASR_TIMEOUT_S, label="语音转写")
+    if out is None:
+        return {"ok": False, "error": err}
+    data: dict[str, Any] = {}
+    for line in reversed(out.strip().splitlines()):
+        try:
+            parsed = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict):
+            data = parsed
+            break
+    if not data and out.strip():
+        data = {"text": out.strip()}
+    return {
+        "ok": True,
+        "real": True,
+        "model": model.name,
+        "text": str(data.get("text") or "").strip(),
+        "tokens": data.get("tokens"),
+        "seconds": data.get("seconds"),
+        "lang": data.get("lang"),
+        "note": "Whisper-tiny 真模型（v1.5.0+，log-mel + 编码器/解码器均手写）；2 核 CPU 实测 2 秒/段。",
+    }
+
+
+def tts(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Piper VITS text-to-speech through ``runtime.tts.cli`` (v1.5.0+)."""
+    src = payload if isinstance(payload, dict) else {}
+    engine = _engine_from(src)
+    python = _python()
+    if engine is None:
+        return {"ok": False, "error": "未找到 hybrid-engine 仓库"}
+    if not python:
+        return {"ok": False, "error": "未找到 python3"}
+    feats = runtime_features(engine)
+    if not feats.get("tts"):
+        return {"ok": False, "error": "该 checkout 没有 runtime/tts/（语音合成需要 v1.5.0+）"}
+    text = str(src.get("text") or "").strip()
+    if not text:
+        return {"ok": False, "error": "缺少 text"}
+    text = text[:MAX_TTS_CHARS]
+    lang = str(src.get("lang") or "zh").strip().lower()
+    if lang not in ("zh", "en"):
+        return {"ok": False, "error": "lang 只支持 zh / en"}
+    speed = _num(src, "speed", MIN_TTS_SPEED, MAX_TTS_SPEED, 1.0)
+    voices_dir = engine / "models" / "voices" / lang
+    if not voices_dir.is_dir() or not list(voices_dir.glob("*.onnx")):
+        return {"ok": False,
+                "error": f"缺少 {lang} 音色（运行 python -m runtime.tts.download 下载到 models/voices/）"}
+    with tempfile.TemporaryDirectory(prefix="kevrai-hyb-tts-") as tmp:
+        out_path = Path(tmp) / "speech.wav"
+        argv = ["runtime.tts.cli", "-", "--lang", lang, "--speed", f"{speed:.2f}",
+                "-o", str(out_path)]
+        out, err = _run_cli(python, engine, argv, TTS_TIMEOUT_S,
+                            stdin=text, label="语音合成")
+        if out is None:
+            return {"ok": False, "error": err}
+        if not out_path.is_file() or out_path.stat().st_size == 0:
+            return {"ok": False, "error": "语音合成没有生成 wav 文件"}
+        wav = out_path.read_bytes()
+    return {
+        "ok": True,
+        "real": True,
+        "lang": lang,
+        "speed": speed,
+        "bytes": len(wav),
+        "audio": "data:audio/wav;base64," + base64.b64encode(wav).decode("ascii"),
+        "info": out.strip().splitlines()[-1][:200] if out.strip() else "",
+        "note": f"Piper VITS 音色 {lang}（v1.5.0+，espeak 音素化 + onnxruntime CPU）；2 核实测 RTF 约 1.7，生成比音频略慢。",
+    }
+
+
+def text_to_image(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """sd-turbo text-to-image through ``runtime.diffusion.cli`` (v1.5.0+)."""
+    src = payload if isinstance(payload, dict) else {}
+    engine = _engine_from(src)
+    python = _python()
+    if engine is None:
+        return {"ok": False, "error": "未找到 hybrid-engine 仓库"}
+    if not python:
+        return {"ok": False, "error": "未找到 python3"}
+    feats = runtime_features(engine)
+    if not feats.get("diffusion"):
+        return {"ok": False, "error": "该 checkout 没有 runtime/diffusion/（文生图需要 v1.5.0+）"}
+    prompt = str(src.get("prompt") or "").strip()[:MAX_IMAGE_PROMPT]
+    if not prompt:
+        return {"ok": False, "error": "缺少 prompt"}
+    steps = _int(src, "steps", 1, MAX_IMAGE_STEPS, 2)
+    seed = _int(src, "seed", 0, 2 ** 31 - 1, 0)
+    def _side(key: str) -> int:
+        v = _int(src, key, MIN_IMAGE_SIDE, MAX_IMAGE_SIDE, 512)
+        return max(MIN_IMAGE_SIDE, min(MAX_IMAGE_SIDE, int(round(v / IMAGE_SIDE_MULTIPLE)) * IMAGE_SIDE_MULTIPLE))
+    height, width = _side("height"), _side("width")
+    model_dir = (engine / "models" / "sd-turbo").resolve()
+    if not (model_dir / "model_index.json").is_file() or not (model_dir / "unet").is_dir():
+        return {"ok": False,
+                "error": "缺少 models/sd-turbo 权重（运行 python -m runtime.diffusion.download 下载）"}
+    with tempfile.TemporaryDirectory(prefix="kevrai-hyb-sd-") as tmp:
+        out_path = Path(tmp) / "image.png"
+        argv = ["runtime.diffusion.cli", prompt, "--model-dir", str(model_dir),
+                "-o", str(out_path), "--steps", str(steps), "--seed", str(seed),
+                "--size", str(height), str(width), "--quiet"]
+        out, err = _run_cli(python, engine, argv, IMAGE_TIMEOUT_S, label="文生图")
+        if out is None:
+            return {"ok": False, "error": err}
+        if not out_path.is_file() or out_path.stat().st_size == 0:
+            return {"ok": False, "error": "文生图没有生成 png 文件"}
+        png = out_path.read_bytes()
+    return {
+        "ok": True,
+        "real": True,
+        "model": "sd-turbo",
+        "prompt": prompt,
+        "steps": steps,
+        "seed": seed,
+        "width": width,
+        "height": height,
+        "bytes": len(png),
+        "image": "data:image/png;base64," + base64.b64encode(png).decode("ascii"),
+        "info": out.strip().splitlines()[-1][:200] if out.strip() else "",
+        "note": "sd-turbo 真模型（v1.5.0+，CLIP ViT-L + UNet + VAE 全 numpy）；2 核 CPU 512×512 2 步实测约 80 秒，运行时请耐心等待。",
     }
 
 

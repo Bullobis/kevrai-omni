@@ -8,6 +8,7 @@ must pass the right knobs through, clamp bad ones, and shape the answer without
 inventing fields.
 """
 import os
+import pathlib
 import textwrap
 from pathlib import Path
 
@@ -474,7 +475,7 @@ def test_real_runtime_if_present_emits_tokens():
     # The char-level MoE only: a chat container (Qwen) has no .tok.json and
     # must go through chat(), not generate()/bench().
     models = [m for m in hybrid_runtime.list_models(engine)
-              if m["usable"] and not m.get("chat")]
+              if m["usable"] and m.get("kind") == "char" and m.get("role") != "draft"]
     if not models:
         pytest.skip("no usable char-level container in models/")
 
@@ -533,7 +534,14 @@ def test_v110_detection_reads_files_not_the_stale_runtime_version(fake_qwen_engi
     # is a one-line stub, so they read as False there.
     assert st["features"] == {"tiny_moe": True, "qwen": True, "serve": True,
                               "kv_cache": False, "stream": False,
-                              "lookup": False, "max_pos": False}
+                              "lookup": False, "max_pos": False,
+                              # v1.3.0–v1.5.0 modules are absent from this stub
+                              "fast": False, "q35": False, "whisper": False,
+                              "tts": False, "diffusion": False}
+    # Modalities are all "not here, and here is why" — never a dead button.
+    for k in ("asr", "tts", "image", "qwen35", "fast"):
+        assert st["modalities"][k]["available"] is False
+        assert st["modalities"][k]["reason"]
     assert st["chat_models"] == ["qwen05b.hbe"]
 
 
@@ -556,7 +564,12 @@ def test_param_estimate_handles_qwen2_shape():
 
 
 def test_chat_refuses_when_the_checkout_has_no_qwen_runtime(fake_real_engine):
+    # A char-level container is turned away as "not a chat model" ...
     out = hybrid_runtime.chat({"model": "tiny_moe.hbe", "prompt": "hi"})
+    assert out["ok"] is False and "不是聊天模型" in out["error"]
+    # ... and a real chat container without runtime/qwen.py names the missing file.
+    _add_v110(fake_real_engine)
+    out = hybrid_runtime.chat({"model": "qwen05b.hbe", "prompt": "hi"})
     assert out["ok"] is False
     assert "qwen.py" in out["error"]
 
@@ -665,8 +678,9 @@ def test_qwen_chat_if_present_answers():
     engine = hybrid_runtime.find_engine()
     if not engine or not hybrid_runtime.runtime_features(engine).get("qwen"):
         pytest.skip("no v1.1.0 hybrid-engine checkout on this machine")
+    # Qwen2.5 only: Qwen3.5 goes through runtime/q35 (see test_qwen35_chat_if_present).
     chats = [m["name"] for m in hybrid_runtime.list_models(engine)
-             if m.get("chat") and m.get("usable")]
+             if m.get("chat") and m.get("usable") and m.get("kind") == "chat"]
     if not chats:
         pytest.skip("no qwen container (qwen05b.hbe) in models/")
     # dev_layers=4 / n=4 keeps peak RSS near 2.25 GB (upstream Qwen实测.md);
@@ -795,3 +809,166 @@ def test_v120_context_length_error_is_actionable(fake_v120_engine, monkeypatch):
     assert out["code"] == "context_length"
     assert "max_pos=2048" in out["error"] and "缩短" in out["error"]
     assert out["prompt_tokens"] == 3100 and out["max_pos"] == 2048
+
+
+# ---------------------------------------------------------------- v1.5.0 ----
+@pytest.fixture()
+def fake_v150_engine(fake_real_engine):
+    """A stub checkout that mirrors the v1.5.0 layout closely enough for detection."""
+    d = fake_real_engine
+    rt = d / "runtime"
+    (rt / "fastgemv.py").write_text("def gemv(): pass\n", encoding="utf-8")
+    for sub, name in (("q35", "model.py"), ("whisper", "model.py"),
+                      ("tts", "piper.py"), ("diffusion", "pipeline.py")):
+        (rt / sub).mkdir()
+        (rt / sub / name).write_text("# stub\n", encoding="utf-8")
+    (d / "CHANGELOG-v1.5.0.md").write_text("# 1.5.0\n", encoding="utf-8")
+    m = d / "models"
+    (m / "qwen35-q8.hbe").write_bytes(b"hbe" * 4)
+    (m / "qwen35.tokenizer.json").write_text("{}", encoding="utf-8")
+    (m / "qwen35.chat_template.jinja").write_text("{% for m in messages %}{{ m.content }}{% endfor %}", encoding="utf-8")
+    (m / "whisper-tiny.hbe").write_bytes(b"hbe" * 3)
+    (m / "whisper.tokenizer.json").write_text("{}", encoding="utf-8")
+    for lang, voice in (("zh", "zh_CN-huayan-medium"), ("en", "en_US-lessac-medium")):
+        v = m / "voices" / lang
+        v.mkdir(parents=True)
+        (v / f"{voice}.onnx").write_bytes(b"onnx")
+        (v / f"{voice}.onnx.json").write_text("{}", encoding="utf-8")
+    sd = m / "sd-turbo"
+    (sd / "unet").mkdir(parents=True)
+    (sd / "model_index.json").write_text("{}", encoding="utf-8")
+    return d
+
+
+def test_v150_features_and_modalities_detected(fake_v150_engine):
+    st = hybrid_runtime.status()
+    assert st["release"] == "1.5.0"
+    f = st["features"]
+    assert f["fast"] and f["q35"] and f["whisper"] and f["tts"] and f["diffusion"]
+    mod = st["modalities"]
+    assert mod["asr"] == {"available": True, "model": "whisper-tiny.hbe", "reason": ""}
+    assert mod["tts"]["available"] is True and mod["tts"]["langs"] == ["zh", "en"]
+    assert mod["image"]["available"] is True and mod["image"]["model"] == "sd-turbo"
+    assert "qwen35-q8.hbe" in mod["qwen35"]["models"]
+    assert mod["fast"]["available"] is True
+
+
+def test_v150_model_kinds_and_family_tokenizers(fake_v150_engine):
+    by = {m["name"]: m for m in hybrid_runtime.list_models(fake_v150_engine)}
+    q = by["qwen35-q8.hbe"]
+    assert q["kind"] == "qwen35" and q["chat"] is True and q["multimodal"] is True
+    assert q["tokenizer"] == "qwen35.tokenizer.json" and q["usable"] is True
+    w = by["whisper-tiny.hbe"]
+    assert w["kind"] == "asr" and w["chat"] is False and w["asr"] is True
+    assert w["tokenizer"] == "whisper.tokenizer.json"
+    # q8 sorts ahead of the f16 container and ahead of non-chat toys
+    names = [m["name"] for m in hybrid_runtime.list_models(fake_v150_engine)]
+    (fake_v150_engine / "models" / "qwen35.hbe").write_bytes(b"hbe" * 8)
+    names = [m["name"] for m in hybrid_runtime.list_models(fake_v150_engine)]
+    assert names.index("qwen35-q8.hbe") < names.index("qwen35.hbe")
+    assert names.index("qwen35.hbe") < names.index("qwen35-q4.hbe") if "qwen35-q4.hbe" in names else True
+
+
+def test_v150_chat_refuses_whisper_and_routes_qwen35(fake_v150_engine, monkeypatch):
+    out = hybrid_runtime.chat({"model": "whisper-tiny.hbe", "prompt": "hi"})
+    assert out["ok"] is False and "语音识别" in out["error"]
+    seen = {}
+
+    def fake_run(python, engine, cfg, timeout, driver=None, label=""):
+        seen["cfg"] = cfg
+        assert "Q35Chat" in driver and "runtime.q35.cli" in driver
+        return ({"text": " 你好", "prompt_tokens": 5, "new_tokens": 96,
+                 "tok_per_s": 4.0, "prefill_s": 0.5, "decode_s": 0.5,
+                 "load_s": 0.2, "backend": "fast"}, None)
+
+    monkeypatch.setattr(hybrid_runtime, "_run", fake_run)
+    out = hybrid_runtime.chat({"model": "qwen35-q8.hbe", "prompt": "你好", "n": 999, "temp": 5})
+    assert out["ok"] is True and out["engine_kind"] == "qwen35" and out["text"] == "你好"
+    assert out["backend"] == "fast" and out["finish_reason"] == "length"
+    cfg = seen["cfg"]
+    assert cfg["n"] == hybrid_runtime.MAX_Q35_TOKENS and cfg["temp"] == 2.0
+    assert cfg["template"].endswith("qwen35.chat_template.jinja")
+    assert cfg["backend"] == "auto"
+
+
+def test_v150_modalities_refuse_cleanly_without_a_checkout(fake_engine, monkeypatch):
+    # fake_engine has the simulator only: every modality answers ok=False with a reason
+    for fn in (hybrid_runtime.transcribe, hybrid_runtime.tts, hybrid_runtime.text_to_image):
+        out = fn({"audio": "AAAA", "text": "hi", "prompt": "cat"})
+        assert out["ok"] is False and out["error"]
+
+
+def test_v150_transcribe_decodes_and_bounds_audio(fake_v150_engine, monkeypatch, tmp_path):
+    import base64 as _b64
+    seen = {}
+
+    def fake_cli(python, engine, argv, timeout, stdin=None, label=""):
+        seen["argv"] = argv
+        seen["size"] = pathlib.Path(argv[-1]).stat().st_size
+        return ('log line\n{"text": "hello", "tokens": 3, "seconds": 1.5, "lang": "en"}\n', "")
+
+    monkeypatch.setattr(hybrid_runtime, "_run_cli", fake_cli)
+    wav = _b64.b64encode(b"RIFFfake").decode()
+    out = hybrid_runtime.transcribe({"audio": "data:audio/wav;base64," + wav, "filename": "a.wav", "lang": "en"})
+    assert out["ok"] is True and out["text"] == "hello" and out["tokens"] == 3
+    assert seen["size"] == 8 and "--json" in seen["argv"] and "--lang" in seen["argv"]
+    bad = hybrid_runtime.transcribe({"audio": "not base64 !!!"})
+    assert bad["ok"] is False
+    assert hybrid_runtime.transcribe({})["ok"] is False
+
+
+def test_v150_tts_validates_lang_and_returns_wav(fake_v150_engine, monkeypatch):
+    seen = {}
+
+    def fake_cli(python, engine, argv, timeout, stdin=None, label=""):
+        seen["argv"] = argv
+        seen["stdin"] = stdin
+        out_idx = argv.index("-o") + 1
+        pathlib.Path(argv[out_idx]).write_bytes(b"RIFF" + b"\x00" * 40)
+        return ("ok: 1.0s audio\n", "")
+
+    monkeypatch.setattr(hybrid_runtime, "_run_cli", fake_cli)
+    out = hybrid_runtime.tts({"text": "你好", "lang": "zh", "speed": 9})
+    assert out["ok"] is True and out["audio"].startswith("data:audio/wav;base64,")
+    assert out["speed"] == hybrid_runtime.MAX_TTS_SPEED
+    assert seen["stdin"] == "你好" and "-" in seen["argv"]
+    assert hybrid_runtime.tts({"text": "hi", "lang": "fr"})["ok"] is False
+    assert hybrid_runtime.tts({"text": "  "})["ok"] is False
+
+
+def test_v150_text_to_image_clamps_size_and_steps(fake_v150_engine, monkeypatch):
+    seen = {}
+
+    def fake_cli(python, engine, argv, timeout, stdin=None, label=""):
+        seen["argv"] = argv
+        out_idx = argv.index("-o") + 1
+        pathlib.Path(argv[out_idx]).write_bytes(b"\x89PNG" + b"\x00" * 20)
+        return ("512x512 in 1.0s\n", "")
+
+    monkeypatch.setattr(hybrid_runtime, "_run_cli", fake_cli)
+    out = hybrid_runtime.text_to_image({"prompt": "a fox", "steps": 99, "width": 1000, "height": 100})
+    assert out["ok"] is True and out["image"].startswith("data:image/png;base64,")
+    assert out["steps"] == hybrid_runtime.MAX_IMAGE_STEPS
+    assert out["width"] == hybrid_runtime.MAX_IMAGE_SIDE and out["height"] == hybrid_runtime.MIN_IMAGE_SIDE
+    size_idx = seen["argv"].index("--size") + 1
+    assert seen["argv"][size_idx:size_idx + 2] == [str(out["height"]), str(out["width"])]
+    assert hybrid_runtime.text_to_image({"prompt": ""})["ok"] is False
+
+
+def test_v150_api_routes_exist(fake_v150_engine, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main as app_main
+
+    monkeypatch.setattr(hybrid_runtime, "transcribe", lambda p: {"ok": True, "echo": "asr"})
+    monkeypatch.setattr(hybrid_runtime, "tts", lambda p: {"ok": True, "echo": "tts"})
+    monkeypatch.setattr(hybrid_runtime, "text_to_image", lambda p: {"ok": True, "echo": "img"})
+    c = TestClient(app_main.app)
+    assert c.post("/api/hybrid/transcribe", json={"audio": "x"}).json()["echo"] == "asr"
+    assert c.post("/api/hybrid/tts", json={"text": "x"}).json()["echo"] == "tts"
+    assert c.post("/api/hybrid/image", json={"prompt": "x"}).json()["echo"] == "img"
+    # HybridChatReq must carry the v1.2–v1.4 knobs instead of dropping them.
+    got = {}
+    monkeypatch.setattr(hybrid_runtime, "chat", lambda p: got.update(p) or {"ok": True})
+    c.post("/api/hybrid/chat", json={"prompt": "hi", "max_pos": 4096, "lookup": 3})
+    assert got["max_pos"] == 4096 and got["lookup"] == 3

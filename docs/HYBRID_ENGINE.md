@@ -4,13 +4,19 @@
 （MIT），接在已有的 Magnitude 卡片之后。**2026-12-15 该仓库发布 v1.0.0：从公式仿真变成真引擎**；
 **2026-12-16 的 v1.1.0 又接入了真模型 Qwen2.5-0.5B-Instruct 与 OpenAI 兼容服务**；
 **2026-12-18 的 v1.2.0 修掉 float64 泄漏并把 KV 缓存预分配到 `max_pos`、真逐 token SSE、
-prompt-lookup 投机解码与 `ContextLengthError` 一并接入**。这一页讲两半：
+prompt-lookup 投机解码与 `ContextLengthError` 一并接入**；
+**2026-12-19 的 v1.3.0–v1.5.0 又把 AVX-512 C 内核、Qwen3.5-0.8B（文本+图像）、Whisper 转写、
+Piper 语音合成、sd-turbo 文生图接进同一个仓库**，Kevrai 已全部接入。这一页讲两半：
 
 | 半 | 目录 | 它是什么 | 本项目怎么用 |
 | --- | --- | --- | --- |
 | 真引擎 · 字符级 | `runtime/engine.py` | 真权重点盘、真 `pread`、int8 反量化、token 循环、投机回滚 | 选 `tiny_moe.hbe` →「生成」「同机基准」按钮，**真出 token** |
 | 真引擎 · Qwen 对话（v1.1.0） | `runtime/qwen.py` | Qwen2.5-0.5B-Instruct 手写 numpy 前向（GQA / RoPE / SwiGLU / KV 缓存） | 选 `qwen05b.hbe` →「对话（Qwen）」按钮，**真模型回答** |
 | OpenAI 兼容服务（v1.1.0） | `runtime/serve.py` | 把 Qwen 暴露成 `/v1/models`、`/v1/chat/completions`（含 SSE） | 卡片底部的「检测服务 / 设为外部运行时」 |
+| Qwen3.5 对话（v1.4.0） | `runtime/q35/` | Qwen3.5-0.8B：18 层 Gated DeltaNet + 6 层 GQA + 12 层视觉塔，文本+图像 | 选 `qwen35-q8.hbe` →「对话」按钮，**真模型回答** |
+| 语音转文字（v1.5.0） | `runtime/whisper/` | Whisper-tiny，log-mel + 编码器/解码器全手写 | 卡片「语音转文字」区，选音频 →「开始转写」 |
+| 语音合成（v1.5.0） | `runtime/tts/` | Piper VITS（espeak 音素 + onnxruntime），zh / en 音色 | 卡片「语音合成」区，填文本 →「合成语音」 |
+| 文生图（v1.5.0） | `runtime/diffusion/` | sd-turbo（CLIP ViT-L + UNet + VAE 全 numpy） | 卡片「文生图」区，填提示词 →「生成图片」 |
 | 策略仿真 | `hybrid_engine/` | 用公式代替硬件的调度仿真 | 「运行仿真」「扫 K×W」「容量→预览」 |
 
 **两半的 tok/s 不可互相引用**：真引擎是 3 层 / 8 专家 / 2.6 M 参数的字符级模型，
@@ -33,6 +39,32 @@ prompt-lookup 投机解码与 `ContextLengthError` 一并接入**。这一页讲
 - 本机实测（`qwen05b.hbe`，2 核 4 GB）：`dev_layers=8 / max_pos=1024 / lookup=4` 回答「2」，
   prefill 1.99 s；`dev_layers=24 / max_pos=512` 12.1 tok/s；prompt 419 tokens 超过
   `max_pos=256` 时返回 `code=context_length` 可读错误。
+
+## v1.3.0–v1.5.0 接入要点（2026-12-19）
+
+- `status.features` 再增 5 个源码级特征：`fast`（`runtime/fastgemv.py`，AVX-512 C 内核，首次自动
+  gcc 编译，失败静默回退 numpy）、`q35`（`runtime/q35/model.py`）、`whisper`（`runtime/whisper/model.py`）、
+  `tts`（`runtime/tts/piper.py`）、`diffusion`（`runtime/diffusion/pipeline.py`），共 12 项，卡片底部逐项显示。
+- `status.modalities` 给出每种模态**现在是否真能跑**：`asr` 要 `models/whisper-tiny.hbe`、`tts` 要
+  `models/voices/<lang>/*.onnx(.json)`、`image` 要 `models/sd-turbo/{model_index.json,unet/}`、
+  `qwen35` 要 `qwen35-*.hbe` + `qwen35.chat_template.jinja`；缺什么就在 `reason` 写明，前端按钮禁用并悬停显示原因。
+- **模型分类**：`list_models` 每项新增 `kind`（`char | chat | qwen35 | asr`）、`asr`、`multimodal`；
+  `qwen35-q8.hbe` / `whisper-tiny.hbe` 自动找家族词表 `qwen35.tokenizer.json` / `whisper.tokenizer.json`；
+  排序为「可用 → 非 draft → 对话/多模态 → 非 q4 → 含 q8 → 大文件优先」。
+- **分派**：`chat()` 遇 `qwen35` 走 `runtime.q35.cli.Q35Chat` 驱动（`n` ≤ 96，`temp` ≤ 2，`backend=auto|fast|numpy`，
+  多轮历史拍平为「用户：/助手：」文本），遇 `whisper` 明确拒绝并指向语音转文字；`generate()`/`bench()`
+  对对话/ASR 容器给出可读错误而不是「缺少 .tok.json」。
+- **新增接口**：`POST /api/hybrid/transcribe`（base64 或 data URI 音频，≤ 25 MB，`--json` 解析）、
+  `POST /api/hybrid/tts`（文本经 stdin，`-lang zh|en`，语速 0.5–2.0，返回 `data:audio/wav;base64,…`）、
+  `POST /api/hybrid/image`（提示词 ≤ 400 字，步数 1–4，边长 256–768 且为 64 的倍数，H W 顺序传入，
+  返回 `data:image/png;base64,…`）；`HybridChatReq` 补上此前被 pydantic 丢弃的 `max_pos`/`lookup`，并新增
+  `threads`/`backend`。Electron 新增 `api:hybrid:transcribe|tts|image` 三个 IPC（240s / 240s / 480s 超时）。
+- **本机实测（2 核 4 GB，hybrid-engine v1.5.0 真实 checkout）**：Whisper 转写 `jfk.flac` 2.0 s 得
+  “And so my fellow Americans ask not what your country can do for you…”，整请求 2.6 s；Piper zh 4.2 s 生成
+  2.24 s 音频（RTF ≈ 1.7）、en 3.8 s 生成 2.04 s 音频；sd-turbo 512×512 2 步 82 s 出 PNG（540 KB）；
+  `qwen35-q8.hbe` 17 提示 token / 43 生成 token，prefill 4.6 s、decode 5.2 tok/s（backend=fast），
+  整请求 14 s。**上游 `runtime/serve.py` 的 `--engine q35` 目前尚无 `/v1/audio/*`、`/v1/images/generations` 端点**，
+  因此这三种模态在 Kevrai 侧只走子进程 CLI。
 
 ## 真引擎这一半（v1.0.0，2026-12-15 发布）
 
@@ -153,11 +185,14 @@ POST /api/hybrid/recommend    # 仿真
 POST /api/hybrid/models       # 真引擎：读容器头部
 POST /api/hybrid/generate     # 真引擎：真出 token
 POST /api/hybrid/bench        # 真引擎：resident / stream / spec 同机对比
-POST /api/hybrid/chat         # v1.1.0 Qwen2.5-0.5B 对话（real=true）
+POST /api/hybrid/chat         # v1.1.0 Qwen2.5 / v1.4.0 Qwen3.5 对话（real=true）
+POST /api/hybrid/transcribe   # v1.5.0 Whisper-tiny 转写（real=true）
+POST /api/hybrid/tts          # v1.5.0 Piper VITS 合成，返回 wav data URI（real=true）
+POST /api/hybrid/image        # v1.5.0 sd-turbo 文生图，返回 png data URI（real=true）
 ```
 
-Electron / 渲染层：`api:hybrid:*` 9 个 IPC（simulate 180s、sweep 600s、generate/bench 180s、
-chat 300s 超时），`preload.js` 与 `api.js` 同名桥，引擎页的 hybrid 卡片
+Electron / 渲染层：`api:hybrid:*` 12 个 IPC（simulate 180s、sweep 600s、generate/bench 180s、
+chat 300s、transcribe/tts 240s、image 480s 超时），`preload.js` 与 `api.js` 同名桥，引擎页的 hybrid 卡片
 「hybrid-engine · 真模型 + 调度仿真」。卡片按所选容器切换控件：
 `chat` 容器（带 `.tokenizer.json`）用「问题 / 回答 token 上限 / 驻留层数 dev_layers」和「对话（Qwen）」按钮，
 字符级 MoE 用原来的「提示词 / 投机草稿 K / 驻留记录数」和「生成 / 同机基准对比」。

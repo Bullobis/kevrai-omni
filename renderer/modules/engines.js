@@ -540,6 +540,43 @@ function mountHybridCard() {
       </div>
       <pre class="hybrid-gen" id="hybrid-gen-out" aria-live="polite"></pre>
 
+      <!-- v1.5.0 多模态：Whisper 转写 / Piper 语音合成 / sd-turbo 文生图 -->
+      <div class="hybrid-modalities" id="hybrid-modalities">
+        <div class="hybrid-subhead">
+          <strong>${t("engines.hybridModalityTitle")}</strong>
+          <span class="pill" id="hybrid-mod-state">${t("app.detecting")}</span>
+        </div>
+        <p class="hint">${t("engines.hybridModalityHint")}</p>
+
+        <div class="hybrid-modality" id="hyb-asr-box">
+          <div class="hybrid-subhead"><strong>${t("engines.hybridAsrTitle")}</strong><span class="pill" id="hyb-asr-pill">—</span></div>
+          <div class="form-row"><label for="hyb-asr-file">${t("engines.hybridAsrFile")}</label><input id="hyb-asr-file" type="file" accept="audio/*,.wav,.flac,.ogg,.mp3"></div>
+          <div class="form-row"><label for="hyb-asr-lang">${t("engines.hybridAsrLang")}</label><select id="hyb-asr-lang"><option value="">${t("engines.hybridAsrAuto")}</option><option value="zh">中文</option><option value="en">English</option></select></div>
+          <button class="primary small" id="hyb-asr-run" type="button">${t("engines.hybridAsrRun")}</button>
+          <pre class="hybrid-gen" id="hyb-asr-out" aria-live="polite"></pre>
+        </div>
+
+        <div class="hybrid-modality" id="hyb-tts-box">
+          <div class="hybrid-subhead"><strong>${t("engines.hybridTtsTitle")}</strong><span class="pill" id="hyb-tts-pill">—</span></div>
+          <div class="form-row"><label for="hyb-tts-text">${t("engines.hybridTtsText")}</label><input id="hyb-tts-text" type="text" maxlength="500" value="你好，我是 Kevrai 的本地语音。"></div>
+          <div class="form-row"><label for="hyb-tts-lang">${t("engines.hybridTtsLang")}</label><select id="hyb-tts-lang"><option value="zh">中文（huayan）</option><option value="en">English（lessac）</option></select></div>
+          <div class="form-row"><label for="hyb-tts-speed">${t("engines.hybridTtsSpeed")}</label><input id="hyb-tts-speed" type="number" min="0.5" max="2" step="0.1" value="1"></div>
+          <button class="primary small" id="hyb-tts-run" type="button">${t("engines.hybridTtsRun")}</button>
+          <audio id="hyb-tts-audio" controls hidden style="width:100%;margin-top:6px"></audio>
+          <p class="mut tiny" id="hyb-tts-out" aria-live="polite"></p>
+        </div>
+
+        <div class="hybrid-modality" id="hyb-img-box">
+          <div class="hybrid-subhead"><strong>${t("engines.hybridImgTitle")}</strong><span class="pill" id="hyb-img-pill">—</span></div>
+          <div class="form-row"><label for="hyb-img-prompt">${t("engines.hybridImgPrompt")}</label><input id="hyb-img-prompt" type="text" maxlength="400" value="a red fox sitting in snow, photo"></div>
+          <div class="form-row"><label for="hyb-img-steps">${t("engines.hybridImgSteps")}</label><input id="hyb-img-steps" type="number" min="1" max="4" value="2"></div>
+          <div class="form-row"><label for="hyb-img-seed">${t("engines.hybridImgSeed")}</label><input id="hyb-img-seed" type="number" min="0" value="0"></div>
+          <button class="primary small" id="hyb-img-run" type="button">${t("engines.hybridImgRun")}</button>
+          <img id="hyb-img-out" alt="" hidden style="max-width:100%;border-radius:8px;margin-top:6px">
+          <p class="mut tiny" id="hyb-img-info" aria-live="polite"></p>
+        </div>
+      </div>
+
       <div class="hybrid-serve">
         <div class="hybrid-subhead">
           <strong>${t("engines.hybridServeTitle")}</strong>
@@ -638,7 +675,12 @@ function mountHybridCard() {
         (feats.serve ? ` · OpenAI 兼容服务可用` : "") +
         (feats.kv_cache ? ` · KV 预分配` : "") +
         (feats.lookup ? ` · lookup 投机解码` : "") +
-        (feats.max_pos ? ` · 上下文上限可调` : "")
+        (feats.max_pos ? ` · 上下文上限可调` : "") +
+        (feats.fast ? ` · AVX-512 C 内核` : "") +
+        (feats.q35 ? ` · Qwen3.5 文本+图像` : "") +
+        (feats.whisper ? ` · Whisper 转写` : "") +
+        (feats.tts ? ` · Piper 语音` : "") +
+        (feats.diffusion ? ` · sd-turbo 文生图` : "")
       : (status.missing || []).join("；") || t("engines.hybridMissing");
 
     // Real half: only claim "engine ready" when runtime/ is actually there.
@@ -651,23 +693,77 @@ function mountHybridCard() {
       rtPill.textContent = status.available ? t("engines.hybridRealMissing") : t("engines.hybridMissing");
       rtPill.className = "pill warn";
     }
+    statusRuntime = !!status.runtime;
+    usableAny = usable.length > 0;
     const keep = modelSel.value;
+    const kindLabel = (m) => {
+      if (m.kind === "qwen35") return t("engines.hybridKindQ35");
+      if (m.kind === "asr") return t("engines.hybridKindAsr");
+      if (m.kind === "chat") return t("engines.hybridKindChat");
+      return t("engines.hybridKindChar");
+    };
     modelSel.innerHTML = usable.length
-      ? usable.map((m) => `<option value="${escapeHtml(m.name)}" data-chat="${m.chat ? "1" : "0"}">${escapeHtml(m.name)} · ${m.size_mb} MB${m.chat ? " · 对话" : ""}</option>`).join("")
+      ? usable.map((m) => `<option value="${escapeHtml(m.name)}" data-chat="${m.chat ? "1" : "0"}" data-asr="${m.asr ? "1" : "0"}">${escapeHtml(m.name)} · ${m.size_mb} MB · ${kindLabel(m)}</option>`).join("")
       : `<option value="">${t("engines.hybridNoModels")}</option>`;
     if (keep && usable.some((m) => m.name === keep)) modelSel.value = keep;
-    card.querySelector("#hybrid-generate").disabled = !status.runtime || !usable.length;
-    card.querySelector("#hybrid-bench").disabled = !status.runtime || !usable.length;
     applyMode();
+    paintModalities(status);
+  }
+
+  // v1.5.0 多模态区：按钮只在运行时真的能跑时可用，否则写明缺什么。
+  const modState = card.querySelector("#hybrid-mod-state");
+  function paintModalities(status) {
+    const m = (status && status.modalities) || {};
+    const set = (pillSel, btnSel, info, label) => {
+      const pill = card.querySelector(pillSel);
+      const btn = card.querySelector(btnSel);
+      const ok = !!(info && info.available);
+      pill.textContent = ok ? t("engines.hybridModReady") : t("engines.hybridModMissing");
+      pill.className = "pill " + (ok ? "ok" : "warn");
+      pill.title = ok ? "" : (info && info.reason) || "";
+      btn.disabled = !ok;
+      return ok;
+    };
+    const asrOk = set("#hyb-asr-pill", "#hyb-asr-run", m.asr);
+    const ttsOk = set("#hyb-tts-pill", "#hyb-tts-run", m.tts);
+    const imgOk = set("#hyb-img-pill", "#hyb-img-run", m.image);
+    if (m.tts && Array.isArray(m.tts.langs)) {
+      const sel = card.querySelector("#hyb-tts-lang");
+      [...sel.options].forEach((o) => { o.disabled = !m.tts.langs.includes(o.value); });
+      if (!m.tts.langs.includes(sel.value) && m.tts.langs.length) sel.value = m.tts.langs[0];
+    }
+    const n = [asrOk, ttsOk, imgOk].filter(Boolean).length;
+    if (status && status.runtime) {
+      modState.textContent = `${t("engines.hybridModCount", { n })}`;
+      modState.className = "pill " + (n ? "ok" : "warn");
+    } else {
+      modState.textContent = t("engines.hybridRealMissing");
+      modState.className = "pill warn";
+    }
+    card.querySelector("#hyb-asr-pill").title = (m.asr && m.asr.reason) || "";
+    card.querySelector("#hyb-tts-pill").title = (m.tts && m.tts.reason) || "";
+    card.querySelector("#hyb-img-pill").title = (m.image && m.image.reason) || "";
   }
 
   // A chat container (Qwen, .tokenizer.json) and the char-level MoE share the
   // card but not the controls: K / dev_records / bench only mean something for
   // the tiny MoE; dev_layers / question only for Qwen.
   let chatMode = false;
+  let statusRuntime = false;
+  let usableAny = false;
   function applyMode() {
     const opt = modelSel.options[modelSel.selectedIndex];
+    const asrMode = !!(opt && opt.dataset.asr === "1");
     chatMode = !!(opt && opt.dataset.chat === "1");
+    if (statusRuntime && usableAny && !asrMode) genBtn.disabled = false;
+    if (asrMode) {
+      genBtn.disabled = true;
+      genBtn.textContent = t("engines.hybridKindAsr");
+      promptLabel.textContent = t("engines.hybridAsrHint");
+      ["#hyb-maxpos", "#hyb-lookup", "#hyb-devlayers"].forEach((sel) => { const el = card.querySelector(sel); if (el) el.closest(".form-row").hidden = true; });
+      genOut.textContent = "";
+      return;
+    }
     card.querySelectorAll(".hyb-tiny-only").forEach((el) => { el.hidden = chatMode; });
     card.querySelectorAll(".hyb-chat-only").forEach((el) => { el.hidden = !chatMode; });
     benchBtn.hidden = chatMode;
@@ -833,8 +929,22 @@ function mountHybridCard() {
           dev_layers: Math.min(Math.max(num("#hyb-devlayers") || 24, 1), 64),
           max_pos: Math.min(Math.max(num("#hyb-maxpos") || 2048, 256), 8192),
           lookup: Math.min(Math.max(num("#hyb-lookup") || 0, 0), 8),
+          threads: 2,
+          backend: "auto",
         })).body || {};
         if (!p.ok) { genOut.textContent = `${t("engines.hybridFailed")}：${p.error || "?"}`; return; }
+        if (p.engine_kind === "qwen35") {
+          // Qwen3.5（v1.4.0）：stats 字段与 Qwen2 不同，没有 residency/read_mb。
+          const q = t("engines.hybridQ35Stats", {
+            toks: Number(p.tok_per_s || 0).toFixed(2),
+            prefill: Number(p.prefill_s || 0).toFixed(1),
+            n: p.new_tokens ?? p.completion_tokens ?? 0,
+            pt: p.prompt_tokens ?? 0,
+            backend: p.backend || "auto",
+          });
+          genOut.textContent = `${p.text || ""}\n\n${q}${p.finish_reason ? ` · ${p.finish_reason}` : ""}\n${p.note || ""}`;
+          return;
+        }
         const res = p.residency || {};
         const line = t("engines.hybridChatStats", {
           toks: Number(p.tok_per_s || 0).toFixed(2),
@@ -949,6 +1059,96 @@ function mountHybridCard() {
       toast(first ? t("engines.hybridServeUsed") : `${t("engines.hybridServeUsed")}（${t("engines.hybridServeDown")}）`, { kind: "ok" });
     } catch (e) {
       toast(`${t("engines.hybridServeUseFailed")}：${e.message || e}`, { kind: "err" });
+    } finally {
+      b.disabled = false;
+    }
+  });
+
+  // ---- v1.5.0 多模态事件 ----
+  function readAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || ""));
+      fr.onerror = () => reject(new Error("读取文件失败"));
+      fr.readAsDataURL(file);
+    });
+  }
+
+  card.querySelector("#hyb-asr-run").addEventListener("click", async (ev) => {
+    const b = ev.currentTarget;
+    const file = card.querySelector("#hyb-asr-file").files[0];
+    const asrOut = card.querySelector("#hyb-asr-out");
+    if (!file) { asrOut.textContent = t("engines.hybridAsrNoFile"); return; }
+    if (file.size > 25 * 1024 * 1024) { asrOut.textContent = t("engines.hybridAsrTooBig"); return; }
+    b.disabled = true;
+    asrOut.textContent = t("engines.hybridAsrRunning");
+    try {
+      const dataUrl = await readAsBase64(file);
+      const p = (await api.hybridTranscribe({
+        engine_dir: dir.value.trim(), audio: dataUrl, filename: file.name,
+        lang: card.querySelector("#hyb-asr-lang").value || undefined,
+      })).body || {};
+      if (!p.ok) { asrOut.textContent = `${t("engines.hybridFailed")}：${p.error || "?"}`; return; }
+      asrOut.textContent = `${p.text || ""}\n\n${t("engines.hybridAsrStats", {
+        sec: Number(p.seconds || 0).toFixed(1), tok: p.tokens ?? "—", model: p.model || "",
+      })}`;
+    } catch (e) {
+      asrOut.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
+    } finally {
+      b.disabled = false;
+    }
+  });
+
+  card.querySelector("#hyb-tts-run").addEventListener("click", async (ev) => {
+    const b = ev.currentTarget;
+    const ttsOut = card.querySelector("#hyb-tts-out");
+    const audio = card.querySelector("#hyb-tts-audio");
+    const text = card.querySelector("#hyb-tts-text").value.trim();
+    if (!text) { ttsOut.textContent = t("engines.hybridTtsEmpty"); return; }
+    b.disabled = true;
+    ttsOut.textContent = t("engines.hybridTtsRunning");
+    try {
+      const p = (await api.hybridTts({
+        engine_dir: dir.value.trim(), text,
+        lang: card.querySelector("#hyb-tts-lang").value,
+        speed: Math.min(Math.max(num("#hyb-tts-speed") || 1, 0.5), 2),
+      })).body || {};
+      if (!p.ok) { ttsOut.textContent = `${t("engines.hybridFailed")}：${p.error || "?"}`; return; }
+      audio.src = p.audio;
+      audio.hidden = false;
+      ttsOut.textContent = `${t("engines.hybridTtsStats", { kb: (Number(p.bytes || 0) / 1024).toFixed(1), lang: p.lang || "" })}\n${p.info || ""}`;
+    } catch (e) {
+      ttsOut.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
+    } finally {
+      b.disabled = false;
+    }
+  });
+
+  card.querySelector("#hyb-img-run").addEventListener("click", async (ev) => {
+    const b = ev.currentTarget;
+    const imgOut = card.querySelector("#hyb-img-out");
+    const imgInfo = card.querySelector("#hyb-img-info");
+    const prompt = card.querySelector("#hyb-img-prompt").value.trim();
+    if (!prompt) { imgInfo.textContent = t("engines.hybridImgEmpty"); return; }
+    b.disabled = true;
+    imgInfo.textContent = t("engines.hybridImgRunning");
+    try {
+      const t0 = Date.now();
+      const p = (await api.hybridImage({
+        engine_dir: dir.value.trim(), prompt,
+        steps: Math.min(Math.max(num("#hyb-img-steps") || 2, 1), 4),
+        seed: Math.max(num("#hyb-img-seed") || 0, 0),
+        width: 512, height: 512,
+      })).body || {};
+      if (!p.ok) { imgInfo.textContent = `${t("engines.hybridFailed")}：${p.error || "?"}`; return; }
+      imgOut.src = p.image;
+      imgOut.hidden = false;
+      imgInfo.textContent = `${t("engines.hybridImgStats", {
+        w: p.width, h: p.height, steps: p.steps, seed: p.seed,
+        sec: ((Date.now() - t0) / 1000).toFixed(0),
+      })}\n${p.note || ""}`;
+    } catch (e) {
+      imgInfo.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
     } finally {
       b.disabled = false;
     }

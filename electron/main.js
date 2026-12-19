@@ -2038,6 +2038,13 @@ function registerIpc() {
   // v1.1.0: Qwen2.5-0.5B 真模型对话。CPU 上约 1 tok/s，96 token 上限 + 300s。
   ipcMain.handle("api:hybrid:chat", async (_e, payload) =>
     sidecarFetch("/api/hybrid/chat", { method: "POST", body: payload || {}, timeoutMs: 300_000 }));
+  // v1.5.0 多模态：Whisper 转写 / Piper 合成 / sd-turbo 文生图（各自独立子进程）
+  ipcMain.handle("api:hybrid:transcribe", async (_e, payload) =>
+    sidecarFetch("/api/hybrid/transcribe", { method: "POST", body: payload || {}, timeoutMs: 240_000 }));
+  ipcMain.handle("api:hybrid:tts", async (_e, payload) =>
+    sidecarFetch("/api/hybrid/tts", { method: "POST", body: payload || {}, timeoutMs: 240_000 }));
+  ipcMain.handle("api:hybrid:image", async (_e, payload) =>
+    sidecarFetch("/api/hybrid/image", { method: "POST", body: payload || {}, timeoutMs: 480_000 }));
 
   // 3D 生成
   ipcMain.handle("api:3d:capabilities", async () =>
