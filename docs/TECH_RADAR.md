@@ -171,3 +171,12 @@
 | **Sculta**（`wrong-nebula/sculta`，原 Forma；GPL-3.0；v0.4.7 / `sculta-3d@0.4.7`，2026-12-14） | **adopt（已接入）** | 纯 Rust 无头多边形建模引擎：Sculta-Pipe 声明式脚本、水密流形 CSG、确定性 lint（壁厚/干涉接触图）、零 GPU 四视图 PNG + SVG 工程图、原生导出 GLB/STL/OBJ/STEP/3MF，原生 CLI + WASM(npm) + MCP。与神经 3D 生成互补（尺寸对 vs 长得像）。Kevrai 接入见 `docs/SCULTA.md`：`sculta_runtime.py` + `/api/sculta/*` + Electron IPC + 3D 页 Sculta 卡片；官方原生二进制下载 + SHA-256 校验，npx 回退；实测 0.03 s 全流程、5 种格式 + PNG + SVG。 |
 
 来源：<https://github.com/wrong-nebula/sculta>（README、Release v0.4.7 资产与 `.sha256`）、npm `sculta-3d@0.4.7`
+
+
+## 2026-12-20 增补：LLM-as-a-Verifier（斯坦福自验证 best-of-N）
+
+| 项 | 结论 | 说明 |
+|---|---|---|
+| **LLM-as-a-Verifier**（`llm-as-a-verifier/llm-as-a-verifier`，MIT，v0.3.0，arXiv:2607.05391） | **adopt（已移植接入）** | 细粒度奖励（A–T 20 级量表 token logprob 分布取期望）+ 概率枢轴锦标赛 PPT O(N·k)。Terminal-Bench 2.1：DeepSeek V4 Flash 自验证 Best-of-5 Pass@1 78.7% → 88.0%，高于 Claude Fable 5，单任务成本约 1/11；代价是 N 条轨迹 + 成对校验使 token 消耗成倍增加。Kevrai 纯标准库移植见 `docs/VERIFIER.md`：`verifier_runtime.py` + `/api/verifier/*` + 引擎页卡片，兼容本地 vLLM/SGLang 与 DeepSeek API。 |
+
+来源：<https://github.com/llm-as-a-verifier/llm-as-a-verifier>（README、CHANGELOG v0.3.0、`llm_verifier/fine_grained_reward.py`、`pivot_tournament.py`、`criteria/terminal_bench.md`）

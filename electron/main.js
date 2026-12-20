@@ -2081,6 +2081,18 @@ function registerIpc() {
     return sidecarFetch(`/api/sculta/spec${qs}`);
   });
 
+  // LLM-as-a-Verifier 自验证择优（成对校验可能较慢：单次 600s / 锦标赛 600s）
+  ipcMain.handle("api:verifier:status", async (_e, probe) =>
+    sidecarFetch(`/api/verifier/status${probe === false ? "?probe=false" : ""}`, { timeoutMs: 20_000 }));
+  ipcMain.handle("api:verifier:config", async (_e, payload) =>
+    sidecarFetch("/api/verifier/config", { method: "POST", body: payload || {}, timeoutMs: 20_000 }));
+  ipcMain.handle("api:verifier:compare", async (_e, payload) =>
+    sidecarFetch("/api/verifier/compare", { method: "POST", body: payload || {}, timeoutMs: 600_000 }));
+  ipcMain.handle("api:verifier:select", async (_e, payload) =>
+    sidecarFetch("/api/verifier/select", { method: "POST", body: payload || {}, timeoutMs: 600_000 }));
+  ipcMain.handle("api:verifier:usage-reset", async () =>
+    sidecarFetch("/api/verifier/usage/reset", { method: "POST", body: {}, timeoutMs: 10_000 }));
+
   // ComfyUI 通用后端
   ipcMain.handle("api:comfyui:status", async (_e, baseUrl) => {
     const qs = isString(baseUrl, 512) ? `?base_url=${encodeURIComponent(baseUrl)}` : "";

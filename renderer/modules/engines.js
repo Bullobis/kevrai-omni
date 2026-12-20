@@ -1,6 +1,7 @@
 // renderer/modules/engines.js — engine panel rendering + install/uninstall/update.
 "use strict";
 import { api } from "./api.js";
+import { mountVerifierCard } from "./verifier.js";
 import { toast } from "./toast.js";
 import { state } from "./state.js";
 import { escapeHtml } from "./net.js";
@@ -89,6 +90,7 @@ export function renderEngines() {
   mountExternalRuntimeCard();
   mountMagnitudeCard();
   mountHybridCard();
+  mountVerifierCard();
   el.querySelectorAll("button[data-action=uninstall]").forEach((b) =>
     b.addEventListener("click", async () => {
       const id = b.dataset.id;

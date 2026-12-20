@@ -89,6 +89,7 @@ from . import (
     rerank_runtime,
     sculta_runtime,
     special_runtime,
+    verifier_runtime,
     vllm_runtime,
     world_pipeline,
 )
@@ -5168,6 +5169,91 @@ def hybrid_tts(req: HybridTtsReq) -> dict[str, Any]:
 def hybrid_image(req: HybridImageReq) -> dict[str, Any]:
     """sd-turbo 真模型文生图（runtime/diffusion，v1.5.0+），返回 png data URI。"""
     return hybrid_runtime.text_to_image(req.model_dump())
+
+
+# ===========================================================================
+# LLM-as-a-Verifier — 自验证 / 概率枢轴锦标赛 best-of-N 择优（斯坦福开源框架移植）
+# ===========================================================================
+
+class VerifierConfigReq(BaseModel):
+    base_url: str | None = Field(default=None, max_length=512)
+    model: str | None = Field(default=None, max_length=200)
+    api_key: str | None = Field(default=None, max_length=400)
+    effort: str | None = Field(default=None, max_length=16)
+    max_tokens: int | None = Field(default=None, ge=1024, le=65536)
+
+
+class VerifierCompareReq(BaseModel):
+    problem: str = Field(default="", max_length=20000)
+    candidate_a: str = Field(default="", max_length=120000)
+    candidate_b: str = Field(default="", max_length=120000)
+    criteria: Any = None
+    n_evaluations: int = 1
+    base_url: str | None = None
+    model: str | None = None
+    api_key: str | None = None
+    effort: str | None = None
+    on_error: str = "tie"
+
+
+class VerifierSelectReq(BaseModel):
+    problem: str = Field(default="", max_length=20000)
+    candidates: list[str] = Field(default_factory=list)
+    criteria: Any = None
+    n_evaluations: int = 2
+    pivots: int = 1
+    seed: int = 0
+    max_workers: int = 4
+    base_url: str | None = None
+    model: str | None = None
+    api_key: str | None = None
+    effort: str | None = None
+    on_error: str = "tie"
+
+
+@app.get("/api/verifier/status")
+def verifier_status(probe: bool = True) -> dict[str, Any]:
+    """自验证择优后端状态：配置、可达性与模型列表（复用 vLLM 配置作回退）。"""
+    return verifier_runtime.status(probe=probe)
+
+
+@app.post("/api/verifier/config")
+def verifier_config(req: VerifierConfigReq) -> dict[str, Any]:
+    try:
+        cfg = verifier_runtime.save_config(
+            base_url=req.base_url, model=req.model, api_key=req.api_key,
+            effort=req.effort, max_tokens=req.max_tokens,
+        )
+    except verifier_runtime.VerifierError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, "config": cfg}
+
+
+@app.post("/api/verifier/compare")
+def verifier_compare(req: VerifierCompareReq) -> dict[str, Any]:
+    """两条候选的细粒度成对奖励（R_a, R_b ∈ [0,1]）。"""
+    return verifier_runtime.compare(
+        req.problem, req.candidate_a, req.candidate_b, criteria=req.criteria,
+        n_evaluations=req.n_evaluations, base_url=req.base_url, model=req.model,
+        api_key=req.api_key, effort=req.effort, on_error=req.on_error,
+    )
+
+
+@app.post("/api/verifier/select")
+def verifier_select(req: VerifierSelectReq) -> dict[str, Any]:
+    """概率枢轴锦标赛：从 N 条候选中选出最优（token 消耗随 N 增长）。"""
+    return verifier_runtime.select(
+        req.problem, req.candidates, criteria=req.criteria,
+        n_evaluations=req.n_evaluations, pivots=req.pivots, seed=req.seed,
+        max_workers=req.max_workers, base_url=req.base_url, model=req.model,
+        api_key=req.api_key, effort=req.effort, on_error=req.on_error,
+    )
+
+
+@app.post("/api/verifier/usage/reset")
+def verifier_usage_reset() -> dict[str, Any]:
+    return verifier_runtime.reset_usage()
+
 
 
 @app.get("/api/engines/external-scan")

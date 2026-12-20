@@ -176,6 +176,12 @@ export const api = {
   scultaLint:    wrap("scultaLint",    (payload) => k().scultaLint(payload)),
   scultaInspect: wrap("scultaInspect", (path) => k().scultaInspect(path)),
   scultaSpec:    wrap("scultaSpec",    (topic) => k().scultaSpec(topic || "")),
+  // LLM-as-a-Verifier 自验证择优（斯坦福开源框架移植，MIT）
+  verifierStatus:     wrap("verifierStatus",     (probe) => k().verifierStatus(probe !== false)),
+  verifierConfig:     wrap("verifierConfig",     (payload) => k().verifierConfig(payload)),
+  verifierCompare:    wrap("verifierCompare",    (payload) => k().verifierCompare(payload)),
+  verifierSelect:     wrap("verifierSelect",     (payload) => k().verifierSelect(payload)),
+  verifierUsageReset: wrap("verifierUsageReset", () => k().verifierUsageReset()),
   comfyuiStatus:         wrap("comfyuiStatus", (u) => k().comfyuiStatus(u)),
   comfyuiMusicTemplates: wrap("comfyuiMusicTemplates", () => k().comfyuiMusicTemplates()),
   comfyuiMusicBuild:     wrap("comfyuiMusicBuild", (p) => k().comfyuiMusicBuild(p)),

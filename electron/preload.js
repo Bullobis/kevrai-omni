@@ -316,6 +316,12 @@ const api = {
   scultaLint:    (payload) => invoke("api:sculta:lint", payload),
   scultaInspect: (path) => invoke("api:sculta:inspect", path),
   scultaSpec:    (topic) => invoke("api:sculta:spec", topic || ""),
+  // LLM-as-a-Verifier 自验证择优
+  verifierStatus:     (probe) => invoke("api:verifier:status", probe !== false),
+  verifierConfig:     (payload) => invoke("api:verifier:config", payload),
+  verifierCompare:    (payload) => invoke("api:verifier:compare", payload),
+  verifierSelect:     (payload) => invoke("api:verifier:select", payload),
+  verifierUsageReset: () => invoke("api:verifier:usage-reset"),
   // ComfyUI 通用后端
   comfyuiStatus:         (baseUrl) => invoke("api:comfyui:status", baseUrl || ""),
   comfyuiMusicTemplates: () => invoke("api:comfyui:music-templates"),

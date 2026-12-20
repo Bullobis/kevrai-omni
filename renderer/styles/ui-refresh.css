@@ -1757,3 +1757,19 @@ html[data-theme="dark"] .agent-actions #agent-new-btn { color: #0b1020; }
 .sculta-facts { margin: 6px 0 8px 18px; font-size: 12.5px; }
 .sculta-diff { font-size: 12px; }
 @media (max-width: 760px) { #sculta-card .sculta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ===== LLM-as-a-Verifier card (AI 引擎页) ===== */
+#verifier-card { margin-top: 16px; }
+#verifier-card .verifier-body { margin-top: 12px; }
+#verifier-card textarea { width: 100%; resize: vertical; }
+#verifier-card textarea.mono { font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12.5px; }
+#verifier-card .verifier-ranks { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+#verifier-card .verifier-rank { display: flex; align-items: center; gap: 8px; font-size: 12.5px; flex-wrap: wrap; }
+#verifier-card .verifier-rank.best .verifier-cand { font-weight: 600; }
+#verifier-card .verifier-pos { min-width: 28px; font-weight: 600; opacity: .75; }
+#verifier-card .verifier-cand { flex: 1 1 220px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#verifier-card .verifier-bar { flex: 0 0 120px; height: 8px; border-radius: 4px; background: rgba(127,127,127,.18); overflow: hidden; }
+#verifier-card .verifier-bar > span { display: block; height: 100%; background: var(--acc, #2563eb); border-radius: 4px; }
+#verifier-card .verifier-score { min-width: 56px; text-align: right; font-variant-numeric: tabular-nums; }
+#verifier-card .verifier-result:empty { display: none; }
+#verifier-card .verifier-result { margin-top: 10px; }
