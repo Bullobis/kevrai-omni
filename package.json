@@ -2,7 +2,7 @@
   "name": "kevrai-omni",
   "productName": "Kevrai Omni",
   "desktopName": "kevrai-omni.desktop",
-  "version": "4.19.3",
+  "version": "4.19.4",
   "description": "Kevrai Omni — one-click local AI workstation (LLM/TTS/Image/Video/3D/Audio/Super-Resolution). MiniMax-Music3 music generation, LTX-2.5 video, super search, llama.cpp + MNN dual engine, hardware-aware recommendation.",
   "main": "electron/main.js",
   "scripts": {
@@ -31,12 +31,12 @@
   },
   "devDependencies": {
     "cross-env": "^7.0.3",
-    "electron": "45.3.3",
+    "electron": "^45.8.2",
     "electron-builder": "26.18.0",
-    "jsdom": "^30.1.1"
+    "jsdom": "^30.1.3"
   },
   "dependencies": {
-    "electron-updater": "^6.3.0"
+    "electron-updater": "^6.8.11"
   },
   "overrides": {
     "tar": "8.0.4"

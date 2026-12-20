@@ -180,3 +180,34 @@
 | **LLM-as-a-Verifier**（`llm-as-a-verifier/llm-as-a-verifier`，MIT，v0.3.0，arXiv:2607.05391） | **adopt（已移植接入）** | 细粒度奖励（A–T 20 级量表 token logprob 分布取期望）+ 概率枢轴锦标赛 PPT O(N·k)。Terminal-Bench 2.1：DeepSeek V4 Flash 自验证 Best-of-5 Pass@1 78.7% → 88.0%，高于 Claude Fable 5，单任务成本约 1/11；代价是 N 条轨迹 + 成对校验使 token 消耗成倍增加。Kevrai 纯标准库移植见 `docs/VERIFIER.md`：`verifier_runtime.py` + `/api/verifier/*` + 引擎页卡片，兼容本地 vLLM/SGLang 与 DeepSeek API；**默认关闭、可随时关闭**，界面常驻提示速度更慢、token 消耗更大。 |
 
 来源：<https://github.com/llm-as-a-verifier/llm-as-a-verifier>（README、CHANGELOG v0.3.0、`llm_verifier/fine_grained_reward.py`、`pivot_tournament.py`、`criteria/terminal_bench.md`）
+
+
+## 2026-12-20 维护轮：检索结论、依赖安全与月度对比
+
+本轮实际检索词（12 组，分 3 轮，中英文混合）：
+`DeepSeek V4.1 Flash 开源 权重 HuggingFace 2026` · `Model Context Protocol specification 2026 update A2A agent protocol` · `Electron security best practices 2026 autoUpdater electron-updater vulnerability` · `vLLM SGLang 2026 release notes new features speculative decoding` · `3D Gaussian Splatting open source 2026 street view reconstruction license github` · `阿里 通义 Qwen 2026 开源模型 最新 发布 ModelScope` · `B站 视频投稿 AI生成内容 标识 规则 2026 强制声明` · `DeepSeek Harness 3 开源 agent 框架 源码 2026` · `local AI desktop app 2026 comparison LM Studio Ollama Jan Cherry Studio open source` · `npm supply chain attack 2026 CVE Electron Chromium security release` · `MNN 3.x 2026 release on-device inference Qwen llama.cpp release 2026`
+
+| 项 | 结论 | 说明与接入判断 |
+|---|---|---|
+| **Electron 45.8.2 / electron-updater 6.8.11 / electron-builder 26.18.0** | **adopt（已升级）** | 核对 GHSA/CVE：electron-updater <9.7.0 的跨域重定向凭据泄漏（CVE-2026-54673，CVSS 8.2）与 electron-builder <26.15.0 的 AppImage LD_LIBRARY_PATH 任意代码执行（CVE-2026-54672）本仓库原本已满足（builder-util-runtime 9.7.0 / builder 26.18.0）；Electron 已修复 eMudhra 中间证书问题（CVE-2026-115570，<42.11.16 / <43.8.1 / <44.9.1 / <45.0.0-beta.6）与 macOS Squirrel TOCTOU（CVE-2026-102672，<39.8.10 / <41.10.5）。本轮把 electron 45.3.3→45.8.2、electron-updater 6.8.9→6.8.11、jsdom 30.1.1→30.1.3（均补丁级，无 API 变更）。硬件门槛无，回滚=改回 package.json 三个版本并 `npm ci`。来源：NVD CVE-2026-54673/54672/115570、SentinelOne CVE-2026-102672 说明、npm registry。 |
+| **npm 供应链投毒（axios 2026-03、Mastra 2026-06）** | **hold（风险提示，非阻塞）** | 本仓库 `package-lock.json` 锁定版本、无 axios 直接依赖；仍建议 CI 用 `npm ci` 而非 `npm install`，不随意加新依赖。来源：CISA 2026-04-20 Axios 通告、Microsoft Security Blog 2026-06-17。 |
+| **llama.cpp v1.2.0（2026-12-16，MIT）** | **trial（等待引擎升级包）** | MoE cache 重构（图内 expert 查找、pipelined direct I/O、prefill scratch 复用）、`llama-server --service-sock` 服务模式、MCP 内置扩展、DSpark/新建模架构；Kevrai 的 llama.cpp 引擎由下载器按官方 Release 拉取，升级即可获益，无需改代码；需在 2 核 4 GB 上实测启动与 Qwen2.5-0.5B 对话后切换默认版本。来源：starstruk.ai release 摘要、localmodelwatch 2026-12-16（均指向 ggml-org/llama.cpp v1.2.0）。 |
+| **vLLM v0.34.0 suffix decoding / SGLang v0.5.21** | **hold（仅外部服务端优化）** | vLLM MRV2 无草稿模型后缀投机（离线 1.05–1.22×，高并发 1.19–1.33×）；SGLang v0.5.21 支持 Mistral 5（Nano 95B/7B active、Flash 422B/24B，1M 上下文，NextN 投机）与 DeepSeek-V4.1 优化。Kevrai 只把 vLLM/SGLang 当外部 OpenAI 兼容后端，不打包也不改调用协议（现有 `/v1` 兼容）。来源：vllm-project.github.io 2026-11-30、sglang.io 版本亮点。 |
+| **MNN 3.6.1（2026-07）** | **hold** | 新增 Hexagon NPU 后端、Transformer C4 Fuse 全后端、QLoRA；Kevrai 的 MNN 走 `mnnruntime` 外部二进制/服务发现，等上游 3.6.x 预编译包稳定后再作为可下载引擎候选；对无 NPU 的普通 PC 无收益。来源：SourceForge MNN 3.6.1 镜像、MNN 文档。 |
+| **Qwen4-35B-A3B（2026-12-04，Apache-2.0）** | **adopt（目录已收录）** | 35B 主参数 / 约 3.8B 激活 + 20.5B PLE，原生文本/图片/视频、1M 上下文；Day-0 支持 llama.cpp / vLLM / SGLang / MLX，官方 GGUF Q4_K_M/Q6_K/Q8_0；`catalog/models.json` 已有 `qwen4-35b-a3b`（含 GGUF 与 Q4_K_M 32.9 GB 等条目）。需要 24 GB+ 显存或 64 GB 内存，普通 8 GB 机器只做目录展示。来源：huggingface.co/Qwen/Qwen4-35B-A3B、modelscope 组织页、凤凰科技 2026-12-04。 |
+| **DeepSeek V4.1-Flash-1214 / 1017（MIT）** | **hold（目录已收录）** | 1214 为 `deepseek-flash` 新检查点（2026-12-14），552B 主干 + 196B Engram、1M 上下文、原生图像，官方权重 ~510 GB、unsloth GGUF 最低 233 GB；个人机不可跑，仅目录与 API 形态。来源：DeepSeek API docs news261017、HF 模型卡、arXiv:2609.19969。 |
+| **MCP 2026-07-28 无状态核心 / A2A v1.0（2026-03-12）** | **trial（待兼容层）** | MCP 改为无状态 request/response、header 路由（Mcp-Method/Mcp-Name）、MRTR、list 可缓存、授权硬化（RFC 9207、CIMD 取代 DCR）；A2A v1.0 以 a2a.proto 为单一规范，支持 Agent Card 签名、多租户、版本协商，并有 v1.0.1 修复。Kevrai 现有 MCP 管理器仍按旧初始化/会话模型，列为 P2 兼容项（不改协议，仅支持新字段/新握手回退）。来源：blog.modelcontextprotocol.io/posts/2026-07-28、a2a-protocol.org 博文、agent2agent.info v1.0 迁移页。 |
+| **3DGS 街景/单图重建：OOOSplat / Idol / MoonSplat / dashsplat** | **trial（不打包，仅登记）** | OOOSplat（Rust+Tauri 桌面、Apache-2.0）可离线把普通/360 ERP 视频转 PLY/SPZ/SOG；Idol 1.2B（Apache-2.0）单图 1 秒出米制高斯；MoonSplat（SIGGRAPH'26）在线单目 voxel 3DGS；dashsplat 仅 1 天 WIP、重度依赖 NVIDIA Difix。与 Kevrai 现有 Three.js/SparkJS 点云世界互补而非替代；许可证与硬件（大显存 CUDA）适合作为后续可选引擎登记，不纳入本版。来源：studio.aifilms.ai 2026-11-22、github TrickyGo/MoonSplat、radiancefields.com 2026-11-30。 |
+| **B 站/短视频 AI 标注新规（2026-05）** | **adopt（流程已符合）** | 中央网信办要求平台提供 6 类必选标签（含虚构演绎、含 AI 生成内容、含营销信息、转载、个人观点、无需标注），发布必选其一，存量回溯。账号「橙市橘」稿件已按平台实际记录保留 `ai_declare=true`/creation_statement="含AI生成内容"，不绕过；后续投稿保持声明与内容一致。来源：网信办 cac.gov.cn 2026-05-12 答记者问、新华网/央广网 2026-05-12。 |
+
+### 2026-12 月度判断：我们落后了吗（12-20 复核）
+
+| 对比对象 | 差距 | 可追平项 | 不值得追 / 未核实 |
+|---|---|---|---|
+| **LM Studio**（闭源桌面 + Bionic agent + MCP 客户端 + LM Link 跨设备路由） | 模型运行体验与 MCP 客户端生态成熟；我们没有 DMG/Windows 原生安装体验的同等打磨与跨设备路由 | 模型市场过滤与硬件推荐已具备；MCP 客户端可补状态化→无状态兼容；本地 OpenAI 兼容服务已有 | LM Link 云端/局域网路由、闭源 agent 商业功能——不是我们的本地优先定位 |
+| **Ollama**（MIT CLI + OpenAI API + 云套餐） | 命令行一键与社区生态；我们以 Electron GUI 为主 | 已有外部服务发现与 OpenAI 兼容端点 | 云套餐与账户体系；不追 |
+| **Jan**（Apache-2.0 桌面客户端 + MCP 扩展） | 扩展商店/社区插件；我们插件市场已有基础 | 模型目录、本地推理、知识库、Agent 均已有 | 全量延伸插件平台；成本高于收益 |
+| **DeepSeek Harness**（MIT，Cordis 全插件化、会话事件流、多运行模式、trace） | 插件契约/会话可回放的事件流、code mode 的成熟度；我们目前是 Python 单进程 + 有限 spill | spill、工具结果落盘已落地；可继续补会话事件轨迹导出 | Cordis 容器与 Worktree 编排对 4 GB 目标机过重（已评估不采） |
+| **Open WebUI / AnythingLLM**（RAG/多用户） | 多用户 RBAC、文档工作区成熟；我们单机单用户 | RAG 检索、文件导入已有，可补 citation 展示 | 多用户部署与 Docker 服务端形态，不是桌面本地优先重点 |
+
+结论：核心差异（模型市场 + Agent + 3D/Sculta + 本地优先一体化）仍成立；落后项集中在 **MCP 新协议兼容**、**会话可观测/回放**与**桌面安装体验细节**，均列 P2/P3，不阻塞当前版本。证据不足/未核实：LM Studio Bionic 的本地工具权限边界、Jan 扩展商店当前插件数量。

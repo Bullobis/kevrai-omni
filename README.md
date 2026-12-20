@@ -1,8 +1,8 @@
 # Kevrai Omni
 
-> **官网：** <https://kevrai.dpdns.org/> · <https://kevrai-omni.pages.dev/> · **当前源码版本：v4.19.2** · 一键本地 AI 工作站：LLM / TTS / 图像 / 视频 / 3D / 音频 / 超分辨率 / 音乐 / 音源分离 / ASR，多引擎（llama.cpp + MNN + vLLM + ComfyUI），硬件感知推荐，内置 LTX-2.5 视频、Agent 助手、知识库与超级搜索。
+> **官网：** <https://kevrai.dpdns.org/> · <https://kevrai-omni.pages.dev/> · **当前源码版本：v4.19.4** · 一键本地 AI 工作站：LLM / TTS / 图像 / 视频 / 3D / 音频 / 超分辨率 / 音乐 / 音源分离 / ASR，多引擎（llama.cpp + MNN + vLLM + ComfyUI），硬件感知推荐，内置 LTX-2.5 视频、Agent 助手、知识库与超级搜索。
 >
-> v4.19.0 已发布 Linux（deb / AppImage）、macOS（arm64 / x64 dmg）和 Windows（x64 exe / zip）安装包：<https://github.com/Bullobis/kevrai-omni/releases/tag/v4.19.0>。安装包内置完整的 PyInstaller onedir sidecar；Release 同时提供 `sidecar-linux-x64.tar.gz` 完整 onedir。新增开源世界实验室、可漫游点云/骨骼角色舞台，以及受 MiniMax MFlashKV 启发的 KV 缓存 SSD 分层。
+> v4.19.4 已发布 Linux（deb / AppImage）、macOS（arm64 / x64 dmg）和 Windows（x64 exe / zip）安装包：<https://github.com/Bullobis/kevrai-omni/releases/tag/v4.19.4>。安装包内置完整的 PyInstaller onedir sidecar；Release 同时提供 `sidecar-linux-x64.tar.gz` 完整 onedir。本版要点：hybrid-engine v1.5.0（Qwen3.5-0.8B 文本+图像、Whisper 语音转写、Piper 语音合成、sd-turbo 文生图）、引擎可运行性判定、本机外部推理服务自动发现，以及开源世界实验室、可漫游点云/骨骼角色舞台与 KV 缓存 SSD 分层。
 
 Kevrai Omni 是一个 **Electron + 原生 HTML/CSS/JS** 的桌面应用，搭配一个本地 Python（FastAPI）sidecar 负责模型目录、下载、引擎与推理。所有数据默认落在本机，不依赖远程服务即可使用已下载的模型。
 
@@ -12,7 +12,7 @@ Kevrai Omni 是一个 **Electron + 原生 HTML/CSS/JS** 的桌面应用，搭配
 - **模型市场**：浏览 / 搜索 / 筛选模型，支持模糊匹配、拼音式缩写、中文搜索；按分类、排序（相关度 / 热门 / 名称 / 体积）、热门开关过滤；虚拟滚动网格。
 - **模型收藏与最近使用**：一键收藏模型（上限 200 个），记录最近打开的模型（上限 20 条），可在工具栏「收藏 / 最近使用」筛选。
 - **本地模型管理**：从硬盘导入 GGUF / safetensors 文件或整个文件夹，也可直接把文件拖入窗口；市场下载完成后自动登记为本地模型（原地引用，不重复复制权重）。
-- **运行状态**：每张模型卡会把“本地可直接运行 / 需外置引擎”如实标出；目录 259 条已全部清零 `unsupported`，不再把“能下载”当成“能跑”。
+- **运行状态**：每张模型卡会把“本地可直接运行 / 需外置引擎”如实标出；目录 263 条已全部清零 `unsupported`，不再把“能下载”当成“能跑”。
 - **通用本地推理**：Transformers 因果语言模型目录可直接对话，Diffusers 管线目录可直接出图、出视频、出音频；llama.cpp / MNN / vLLM / SGLang / ComfyUI / ONNX 等仍按各自入口接入。
 - **GGUF 仓库**：列出所有可用 GGUF 量化文件，按需单独下载，由 llama.cpp 或 MNN 加载。
 - **KV 缓存 SSD 分层**：把长上下文会话的 KV 快照写到本地 SSD，模型重启或切回会话时先恢复再推理，跳过重复预填充；支持 q8_0 / q4_0 量化、4 KiB 块计量、LRU 淘汰与命中统计。思路来自 MiniMax 开源的 MFlashKV，落地的是桌面端可移植子集（见 [docs/KV_CACHE_SSD.md](./docs/KV_CACHE_SSD.md)）。
@@ -23,6 +23,7 @@ Kevrai Omni 是一个 **Electron + 原生 HTML/CSS/JS** 的桌面应用，搭配
 - **LTX-2.5 视频生成**：文生视频 / 图生视频，质量预设、宽高 / 帧数 / FPS / 步数 / CFG / 种子可调，MP4 / GIF 输出，任务进度与结果画廊。
 - **ComfyUI 图像生成**：接入本地 ComfyUI，支持文生图 / 图生图，含流式 WebSocket（逐帧采样进度）、模板预设与历史画廊。
 - **3D 生成**：Hunyuan3D / TRELLIS / TripoSR / Direct3D-S2 / TripoSG / PartCrafter 等引擎，支持图像 / 文本生成 3D 模型，导出 PLY / GLB。
+- **Sculta 参数化建模**：接入 GPL-3.0 开源无头建模引擎 Sculta（`/api/sculta/*` + 3D 页卡片），按脚本做水密 CSG、lint 与四视图 PNG / SVG 工程图，导出 GLB / STL / OBJ / STEP / 3MF（见 [docs/SCULTA.md](./docs/SCULTA.md)）。
 - **开源平替实验室**：Panoramax 开放街景（实时拉取、不预置图片、选中后可下载）、DA3 单图/1–6 图融合点云与 PLY 导出、点云第三人称漫游（WASD/Shift/鼠标）、文字描述的程序化角色，以及骨骼角色舞台（GLB/FBX + AnimationMixer + 第三人称 WASD；HY-World 2.0 / Hunyuan3D / UniRig / HY-Motion 只做真实环境探测，未装就明说）、播客/听力音频工坊、BFS 贪吃蛇与海龟汤主持；世界模型雷达只列真实仓库、许可证与显存门槛。
 - **音乐生成**：ComfyUI-FL-MiniMaxMusic3，支持文本生成音乐，多模板与参数预设。
 - **TTS 语音合成**：Piper / Kokoro / Fish-Speech / F5-TTS / CosyVoice / Spark-TTS / Chatterbox / IndexTTS / GPT-SoVITS / Ming-3.0（MNN），以及 MOSS-TTS / dots.tts / VoxCPM2 / Qwen3-TTS / Orpheus 专用适配器；支持声音克隆、语气控制。
@@ -30,6 +31,7 @@ Kevrai Omni 是一个 **Electron + 原生 HTML/CSS/JS** 的桌面应用，搭配
 - **语音转写（ASR）**：faster-whisper 本地转写。
 - **超分辨率**：Real-ESRGAN / APISR / SUPIR 等图像增强。
 - **AI Agent 助手**：通用 ReAct 助手面板，内置技能（含短剧工坊），技能可从本地目录 / zip / git 导入并启停。
+- **自验证择优（可选，默认关闭）**：移植斯坦福 MIT 开源的 LLM-as-a-Verifier——同一任务的 N 条候选轨迹用同模型 A–T 20 级 logprob 细粒度打分 + 概率枢轴锦标赛选最优；开启后速度更慢、token 消耗更大，可随时关闭（见 [docs/VERIFIER.md](./docs/VERIFIER.md)）。
 - **知识库**：本地 RAG 问答，支持文档（PDF / DOCX / TXT）导入、向量化检索与流式回答。
 - **超级搜索**：跨 HuggingFace / 魔搭 / GitHub 多源搜索模型，国内镜像自动切换。
 - **ClawdChat 集成**：接入 ClawdChat Agent 社交网络，支持发帖 / 评论 / 私信等。
