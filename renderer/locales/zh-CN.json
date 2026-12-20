@@ -541,7 +541,10 @@
     "verifierTie": "平局",
     "verifierBetter": "候选 {n} 更优",
     "verifierCompareTitle": "成对细粒度奖励",
-    "verifierCriteriaUsed": "评分标准：{crit} · 每对重复 {rep} 次"
+    "verifierCriteriaUsed": "评分标准：{crit} · 每对重复 {rep} 次",
+    "verifierToggle": "启用自验证择优（可选，默认关闭）",
+    "verifierToggleHint": "提示：开启后速度会更慢、token 消耗成倍增加（N 条候选轨迹 + 多次成对校验）；关闭后不产生任何 verifier 调用。",
+    "verifierDisabled": "已关闭"
   },
   "local": {
     "title": "本地模型",

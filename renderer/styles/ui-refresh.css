@@ -1773,3 +1773,10 @@ html[data-theme="dark"] .agent-actions #agent-new-btn { color: #0b1020; }
 #verifier-card .verifier-score { min-width: 56px; text-align: right; font-variant-numeric: tabular-nums; }
 #verifier-card .verifier-result:empty { display: none; }
 #verifier-card .verifier-result { margin-top: 10px; }
+
+.verifier-switch { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid rgba(240,180,60,.45); border-radius: 10px; background: rgba(240,180,60,.10); }
+.verifier-toggle { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+.verifier-toggle input { width: 16px; height: 16px; }
+.verifier-warn { margin: 4px 0 0; font-size: 12px; opacity: .82; line-height: 1.45; }
+.verifier-body.verifier-off { opacity: .5; }
+.verifier-body.verifier-off input, .verifier-body.verifier-off textarea, .verifier-body.verifier-off button { cursor: not-allowed; }

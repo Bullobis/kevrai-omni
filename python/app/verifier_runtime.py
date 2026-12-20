@@ -203,6 +203,13 @@ def _usage_delta(before: dict[str, Any]) -> dict[str, Any]:
     } | {"cache_hit_rate": now["cache_hit_rate"]}
 
 
+VERIFIER_COST_WARNING = (
+    "开启自验证择优后速度会更慢、token 消耗成倍增加："
+    "N 条候选轨迹 + n_comparisons × 评分标准数 × K 次 verifier 调用。"
+    "可随时关闭；关闭后不会发出任何 verifier 调用。"
+)
+
+
 def _usage_from_response(data: dict[str, Any]) -> tuple[int, int, int, int]:
     usage = data.get("usage") or {}
     if not isinstance(usage, dict):
@@ -237,15 +244,23 @@ def _valid_base_url(url: str) -> bool:
     return u.scheme in ("http", "https") and bool(u.netloc) and len(url) <= 512
 
 
+def _parse_bool(raw: Any) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    return str(raw or "").strip().lower() in ("1", "true", "yes", "on", "enable", "enabled")
+
+
 def load_config() -> dict[str, Any]:
     """Env overrides → saved ``config/verifier.json`` → Kevrai's vLLM config."""
     vllm = vllm_runtime.load_config()
+    env_enabled = os.environ.get("KEVRAI_VERIFIER_ENABLED")
     cfg: dict[str, Any] = {
         "base_url": os.environ.get("KEVRAI_VERIFIER_BASE_URL", "") or vllm.get("base_url", ""),
         "api_key": os.environ.get("KEVRAI_VERIFIER_API_KEY", "") or vllm.get("api_key", ""),
         "model": os.environ.get("KEVRAI_VERIFIER_MODEL", "") or vllm.get("model", ""),
         "effort": os.environ.get("KEVRAI_VERIFIER_EFFORT", DEFAULT_EFFORT),
         "max_tokens": os.environ.get("KEVRAI_VERIFIER_MAX_TOKENS", ""),
+        "enabled": _parse_bool(env_enabled) if env_enabled is not None else False,
     }
     try:
         saved = json.loads(_config_path().read_text(encoding="utf-8"))
@@ -254,6 +269,8 @@ def load_config() -> dict[str, Any]:
                 # Env wins over the saved file for the same key
                 if saved.get(k) not in (None, "") and not os.environ.get(f"KEVRAI_VERIFIER_{k.upper()}"):
                     cfg[k] = saved[k]
+            if env_enabled is None and "enabled" in saved:
+                cfg["enabled"] = _parse_bool(saved.get("enabled"))
     except (OSError, ValueError):
         pass
     base_url = str(cfg.get("base_url") or "").strip().rstrip("/")
@@ -274,8 +291,10 @@ def load_config() -> dict[str, Any]:
 
 def save_config(base_url: str | None = None, model: str | None = None,
                 api_key: str | None = None, effort: str | None = None,
-                max_tokens: int | None = None) -> dict[str, Any]:
+                max_tokens: int | None = None, enabled: bool | None = None) -> dict[str, Any]:
     cur = _read_saved()
+    if enabled is not None:
+        cur["enabled"] = bool(enabled)
     if base_url is not None:
         url = base_url.strip().rstrip("/")
         if url and not _valid_base_url(url):
@@ -312,6 +331,7 @@ def public_config() -> dict[str, Any]:
         "max_tokens": cfg["max_tokens"],
         "has_api_key": bool(cfg.get("api_key")),
         "deepseek_mode": "api.deepseek.com" in cfg["base_url"],
+        "enabled": bool(cfg.get("enabled")),
     }
 
 
@@ -341,14 +361,19 @@ def status(probe: bool = True) -> dict[str, Any]:
     cfg = load_config()
     reachable, err = False, ""
     models: list[str] = []
-    if probe and cfg["base_url"]:
+    enabled = bool(cfg.get("enabled"))
+    if probe and enabled and cfg["base_url"]:
         reachable, models, err = _probe_models(cfg["base_url"], cfg.get("api_key", ""))
+    elif probe and not enabled:
+        err = "自验证择优已关闭"
     return {
         "ok": True,
         "configured": bool(cfg["base_url"]),
-        "available": bool(cfg["base_url"]) and (reachable or not probe),
+        "enabled": enabled,
+        "available": enabled and bool(cfg["base_url"]) and (reachable or not probe),
         "reachable": reachable,
         "error": err,
+        "cost_warning": VERIFIER_COST_WARNING,
         "config": public_config(),
         "models": models,
         "defaults": {
@@ -737,6 +762,10 @@ def _prepare(cfg_overrides: dict[str, Any] | None = None) -> dict[str, Any]:
             v = cfg_overrides.get(k)
             if v not in (None, ""):
                 cfg[k] = v
+    if not cfg.get("enabled"):
+        raise VerifierError(
+            "自验证择优已关闭（开启后速度更慢、token 消耗更大）；"
+            "如确需使用，请在「AI 引擎 → 自验证择优」打开开关")
     base_url = str(cfg.get("base_url") or "").strip().rstrip("/")
     if not _valid_base_url(base_url):
         raise VerifierError("未配置 verifier 后端：请先在「AI 引擎 → 自验证择优」填写 base_url（本地 vLLM/SGLang 或 https://api.deepseek.com）")

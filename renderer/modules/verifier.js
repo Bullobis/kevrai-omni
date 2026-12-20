@@ -68,6 +68,13 @@ export function mountVerifierCard() {
       <span class="pill" id="verifier-state">${t("app.detecting")}</span>
     </div>
     <p class="mut tiny" id="verifier-detail" aria-live="polite"></p>
+    <div class="verifier-switch">
+      <label class="verifier-toggle" for="verifier-enabled">
+        <input type="checkbox" id="verifier-enabled" />
+        <span>${t("engines.verifierToggle")}</span>
+      </label>
+      <p class="verifier-warn" id="verifier-warn">${t("engines.verifierToggleHint")}</p>
+    </div>
     <div class="form-grid">
       <div class="form-row wide">
         <label for="verifier-base">${t("engines.verifierBaseUrl")}</label>
@@ -137,7 +144,19 @@ export function mountVerifierCard() {
   const keyInput = card.querySelector("#verifier-key");
   const effortInput = card.querySelector("#verifier-effort");
   const maxTokInput = card.querySelector("#verifier-maxtok");
+  const enabledInput = card.querySelector("#verifier-enabled");
+  const bodyEl = card.querySelector(".verifier-body");
+  const selectBtn = card.querySelector("#verifier-select");
+  const compareBtn = card.querySelector("#verifier-compare");
   const usageEl = card.querySelector("#verifier-usage");
+
+  function applyEnabled(enabled) {
+    enabledInput.checked = !!enabled;
+    if (bodyEl) {
+      bodyEl.classList.toggle("verifier-off", !enabled);
+      bodyEl.querySelectorAll("input, textarea, button").forEach((el) => { el.disabled = !enabled; });
+    }
+  }
   const out = card.querySelector("#verifier-result");
 
   function paintUsage(u) {
@@ -154,9 +173,11 @@ export function mountVerifierCard() {
     if (cfg.effort) effortInput.value = cfg.effort;
     if (cfg.max_tokens) maxTokInput.value = cfg.max_tokens;
     keyInput.placeholder = cfg.has_api_key ? t("engines.verifierKeySet") : "sk-…";
-    st.textContent = s.reachable ? t("engines.verifierReachable")
+    applyEnabled(!!s.enabled);
+    st.textContent = !s.enabled ? t("engines.verifierDisabled")
+      : s.reachable ? t("engines.verifierReachable")
       : s.configured ? t("engines.verifierUnreachable") : t("engines.verifierNotConfigured");
-    st.className = "pill " + (s.reachable ? "ok" : s.configured ? "warn" : "");
+    st.className = "pill " + (!s.enabled ? "" : s.reachable ? "ok" : s.configured ? "warn" : "");
     detail.textContent = (cfg.base_url || "") +
       (s.models && s.models.length ? " · " + s.models.slice(0, 6).join(", ") : "") +
       (s.error ? " · " + s.error : "") +
@@ -191,6 +212,23 @@ export function mountVerifierCard() {
     } catch (e) { toast(e.message, { kind: "err" }); }
   });
   card.querySelector("#verifier-probe").addEventListener("click", () => refresh(true));
+  enabledInput.addEventListener("change", async () => {
+    const want = enabledInput.checked;
+    applyEnabled(want);
+    try {
+      const res = body(await api.verifierConfig({ enabled: want }));
+      if (res && res.ok === false) {
+        applyEnabled(!want);
+        toast(res.error || t("engines.verifierSaveFailed"), { kind: "err" });
+        return;
+      }
+      toast(t("engines.verifierSaved"), { kind: "ok" });
+      await refresh(want);
+    } catch (e) {
+      applyEnabled(!want);
+      toast(e.message || String(e), { kind: "err" });
+    }
+  });
   card.querySelector("#verifier-usage-reset").addEventListener("click", async () => {
     try {
       const res = body(await api.verifierUsageReset());

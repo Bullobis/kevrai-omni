@@ -541,7 +541,10 @@
     "verifierTie": "tie",
     "verifierBetter": "Candidate {n} is better",
     "verifierCompareTitle": "Pairwise fine-grained rewards",
-    "verifierCriteriaUsed": "Criteria: {crit} · {rep} repeats per pair"
+    "verifierCriteriaUsed": "Criteria: {crit} · {rep} repeats per pair",
+    "verifierToggle": "Enable self-verification (optional, off by default)",
+    "verifierToggleHint": "Heads-up: when enabled it is slower and uses far more tokens (N candidate trajectories + multiple pairwise checks). When off, no verifier calls are made.",
+    "verifierDisabled": "Off"
   },
   "local": {
     "title": "Local Models",

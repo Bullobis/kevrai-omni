@@ -140,9 +140,11 @@ def mock_server():
 def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("KEVRAI_DATA_ROOT", str(tmp_path))
     for k in ("KEVRAI_VERIFIER_BASE_URL", "KEVRAI_VERIFIER_API_KEY", "KEVRAI_VERIFIER_MODEL",
-              "KEVRAI_VERIFIER_EFFORT", "KEVRAI_VERIFIER_MAX_TOKENS",
+              "KEVRAI_VERIFIER_EFFORT", "KEVRAI_VERIFIER_MAX_TOKENS", "KEVRAI_VERIFIER_ENABLED",
               "KEVRAI_VLLM_BASE_URL", "KEVRAI_VLLM_MODEL", "KEVRAI_VLLM_API_KEY"):
         monkeypatch.delenv(k, raising=False)
+    # The feature is opt-in: tests that exercise compare/select enable it here.
+    monkeypatch.setenv("KEVRAI_VERIFIER_ENABLED", "1")
     vr.USAGE.reset()
     yield tmp_path
     vr.USAGE.reset()
@@ -490,3 +492,56 @@ def test_routes_roundtrip(isolated: Path, mock_server):
     assert bad["ok"] is False
     bad2 = c.post("/api/verifier/select", json={"problem": "p", "candidates": []}).json()
     assert bad2["ok"] is False
+
+
+# ---------------------------------------------------------------------------
+# Opt-in toggle: slower + more tokens, can be turned off at any time
+# ---------------------------------------------------------------------------
+
+
+def test_disabled_by_default_and_guards_calls(isolated, monkeypatch):
+    monkeypatch.delenv("KEVRAI_VERIFIER_ENABLED", raising=False)
+    assert vr.load_config()["enabled"] is False
+    st = vr.status(probe=True)
+    assert st["enabled"] is False and st["available"] is False
+    assert st["reachable"] is False
+    assert "更慢" in st["cost_warning"] and "token" in st["cost_warning"]
+    bad = vr.compare("fix", "a", "b", n_evaluations=1)
+    assert bad["ok"] is False and "已关闭" in bad["error"]
+    bad2 = vr.select("fix", ["a", "b"], n_evaluations=1)
+    assert bad2["ok"] is False and "已关闭" in bad2["error"]
+
+
+def test_toggle_persists_and_env_overrides(isolated, monkeypatch):
+    monkeypatch.delenv("KEVRAI_VERIFIER_ENABLED", raising=False)
+    cfg = vr.save_config(enabled=True)
+    assert cfg["enabled"] is True
+    assert vr.load_config()["enabled"] is True
+    assert vr.status(probe=False)["enabled"] is True
+    cfg = vr.save_config(enabled=False)
+    assert cfg["enabled"] is False and vr.load_config()["enabled"] is False
+    # explicit env wins over the saved file
+    vr.save_config(enabled=True)
+    monkeypatch.setenv("KEVRAI_VERIFIER_ENABLED", "0")
+    assert vr.load_config()["enabled"] is False
+    monkeypatch.setenv("KEVRAI_VERIFIER_ENABLED", "1")
+    assert vr.load_config()["enabled"] is True
+
+
+def test_routes_can_turn_feature_on_and_off(isolated, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    monkeypatch.delenv("KEVRAI_VERIFIER_ENABLED", raising=False)
+    with TestClient(app) as c:
+        s0 = c.get("/api/verifier/status?probe=false").json()
+        assert s0["enabled"] is False
+        off = c.post("/api/verifier/select", json={"problem": "p", "candidates": ["a", "b"]}).json()
+        assert off["ok"] is False and "已关闭" in off["error"]
+        on = c.post("/api/verifier/config", json={"enabled": True}).json()
+        assert on["ok"] is True and on["config"]["enabled"] is True
+        s1 = c.get("/api/verifier/status?probe=false").json()
+        assert s1["enabled"] is True
+        off2 = c.post("/api/verifier/config", json={"enabled": False}).json()
+        assert off2["ok"] is True and off2["config"]["enabled"] is False

@@ -36,6 +36,12 @@
 - **HTTP 路由**（`main.py`）：`GET /api/verifier/status?probe=`、`POST /api/verifier/config`、`POST /api/verifier/compare`、`POST /api/verifier/select`、`POST /api/verifier/usage/reset`。
 - **Electron / 界面**：`api:verifier:status|config|compare|select|usage-reset`；「AI 引擎」页底部卡片 `#verifier-card`（`renderer/modules/verifier.js`）：后端配置（地址 / 模型 / Key / 推理强度 / max_tokens）、任务描述、候选轨迹（`---` 分隔）、自定义评分标准、K / 枢轴 k / 种子、择优与两两比较结果（排名条 + 最优候选预览 + 调用数 + token 用量）。
 
+## 开关（默认关闭）
+
+这是一个**可选**功能：默认 `enabled=false`，卡片里打开「启用自验证择优」开关并保存后才生效；关闭后 `/api/verifier/compare`、`/api/verifier/select` 直接返回 `自验证择优已关闭`，不会发出任何网络请求，`/api/verifier/status` 也不会去探测后端。
+
+卡片常驻提示：**开启后速度会更慢、token 消耗成倍增加**（N 条候选轨迹 + 多次成对校验），不用时随时关掉。配置保存在 `<data_root>/config/verifier.json` 的 `enabled` 字段，也可用环境变量 `KEVRAI_VERIFIER_ENABLED=1/0` 强制覆盖（环境变量优先于保存的配置）。
+
 ## 使用前提
 
 需要一个**返回 token logprobs** 的 OpenAI 兼容 `/chat/completions`：

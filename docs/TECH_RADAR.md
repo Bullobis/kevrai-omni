@@ -177,6 +177,6 @@
 
 | 项 | 结论 | 说明 |
 |---|---|---|
-| **LLM-as-a-Verifier**（`llm-as-a-verifier/llm-as-a-verifier`，MIT，v0.3.0，arXiv:2607.05391） | **adopt（已移植接入）** | 细粒度奖励（A–T 20 级量表 token logprob 分布取期望）+ 概率枢轴锦标赛 PPT O(N·k)。Terminal-Bench 2.1：DeepSeek V4 Flash 自验证 Best-of-5 Pass@1 78.7% → 88.0%，高于 Claude Fable 5，单任务成本约 1/11；代价是 N 条轨迹 + 成对校验使 token 消耗成倍增加。Kevrai 纯标准库移植见 `docs/VERIFIER.md`：`verifier_runtime.py` + `/api/verifier/*` + 引擎页卡片，兼容本地 vLLM/SGLang 与 DeepSeek API。 |
+| **LLM-as-a-Verifier**（`llm-as-a-verifier/llm-as-a-verifier`，MIT，v0.3.0，arXiv:2607.05391） | **adopt（已移植接入）** | 细粒度奖励（A–T 20 级量表 token logprob 分布取期望）+ 概率枢轴锦标赛 PPT O(N·k)。Terminal-Bench 2.1：DeepSeek V4 Flash 自验证 Best-of-5 Pass@1 78.7% → 88.0%，高于 Claude Fable 5，单任务成本约 1/11；代价是 N 条轨迹 + 成对校验使 token 消耗成倍增加。Kevrai 纯标准库移植见 `docs/VERIFIER.md`：`verifier_runtime.py` + `/api/verifier/*` + 引擎页卡片，兼容本地 vLLM/SGLang 与 DeepSeek API；**默认关闭、可随时关闭**，界面常驻提示速度更慢、token 消耗更大。 |
 
 来源：<https://github.com/llm-as-a-verifier/llm-as-a-verifier>（README、CHANGELOG v0.3.0、`llm_verifier/fine_grained_reward.py`、`pivot_tournament.py`、`criteria/terminal_bench.md`）

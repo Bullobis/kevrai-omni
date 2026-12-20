@@ -5181,6 +5181,7 @@ class VerifierConfigReq(BaseModel):
     api_key: str | None = Field(default=None, max_length=400)
     effort: str | None = Field(default=None, max_length=16)
     max_tokens: int | None = Field(default=None, ge=1024, le=65536)
+    enabled: bool | None = None
 
 
 class VerifierCompareReq(BaseModel):
@@ -5222,7 +5223,7 @@ def verifier_config(req: VerifierConfigReq) -> dict[str, Any]:
     try:
         cfg = verifier_runtime.save_config(
             base_url=req.base_url, model=req.model, api_key=req.api_key,
-            effort=req.effort, max_tokens=req.max_tokens,
+            effort=req.effort, max_tokens=req.max_tokens, enabled=req.enabled,
         )
     except verifier_runtime.VerifierError as exc:
         return {"ok": False, "error": str(exc)}
