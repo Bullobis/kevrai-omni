@@ -56,6 +56,26 @@ bili comment pin BV1xxxxxxxxx <rpid>
 
 > [活动名] 的结果和领取方式都在这条评论里：[规则/时间]。没中到的别急，下一条视频还会放 [数量] 个名额；有问题直接在这条下面问。
 
+## 创作声明（发布页必选，与首评无关但每次投稿都要确认）
+
+B 站发布页「创作声明（必选）」共 6 项，另有可选的「内容授权声明」：
+
+| 选项 | 何时选 | bili CLI 1.4.0 是否支持 |
+|---|---|---|
+| 内容无需标注（默认选中） | 代码渲染、实拍录屏，无生成式 AI 画面，也无其他声明情形 | 支持：`--no-ai-declare` |
+| 含AI生成内容 | 画面/配音/文案由 Seedance、即梦等生成式 AI 参与制作 | 支持：`--ai-declare`（**CLI 默认开启**，不需要时必须显式传 `--no-ai-declare`） |
+| 含虚构演绎内容 | 剧情演绎、虚构情节 | 不支持，需在 App/网页端手选 |
+| 内容含营销信息 | 带货、推广、商业植入 | 不支持，需在 App/网页端手选 |
+| 个人观点，仅供参考 | 评论、观点输出为主 | 不支持，需在 App/网页端手选 |
+| 内容为转载 | 非自制、搬运或二创引用 | 不支持（`--repost` 只是来源链接），需在 App/网页端手选 |
+| （可选）内容为自制：未经作者允许，禁止转载 | 自制稿件想加转载限制时 | 支持：`--no-reprint` |
+
+操作约定：
+- 新投稿按内容判定声明；Kevrai 自己的代码渲染演示视频用 `bili upload video ... --no-ai-declare`，不要用默认值。
+- 用 CLI 提交后，必须用 `bili upload status <BV>` 核对 `ai_declare` 与 `creation_statement` 是否与提交一致，再记入 `docs/bilibili-first-comments.md`。
+- 已发布的旧稿件若平台保留「含AI生成内容」，只如实记录，不通过换分区等方式绕过。
+- 实证（2026-12-20）：BV1QmUBzeEMp 以 `--no-ai-declare` 投稿，平台记录 `creation_statement="内容无需标注"`、`ai_declare=false`；2026-12-08 默认 AI 声明投稿的 BV1KTCczzEfV 两次提交 `upload edit --no-ai-declare`（第二次同时去掉简介里“含 AI 生成内容声明”字样）并重新过审回 `state=0`，平台仍保留「含AI生成内容」。
+
 ## 记录
 
 每次发布后在 `docs/bilibili-first-comments.md` 追加一行：日期、BV 号、rpid、是否置顶、可见性、内容摘要。不要只留在聊天记录里。
