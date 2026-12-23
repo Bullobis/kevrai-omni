@@ -49,3 +49,15 @@
 
 - 升级：安装 4.19.7 安装包或替换 sidecar 与前端资源；数据目录（会话 SQLite、MCP 配置、依赖 lock）无破坏性变更。
 - 回滚：安装 4.19.6 即可；新增端点不被旧版本使用，无数据迁移。
+
+## 发布资产 SHA256（v4.19.7 实际构建）
+
+- `88b64f673486db3dea958278d51614209d99551fa8dbc9e1cd1f1d5900aa694b`  `Kevrai-Omni-4.19.7-amd64.deb`
+- `ab2bb43ceaf97d9dd74ebbd790d453498f2a45a8f6e29ed48ed33b2be808ceb6`  `Kevrai-Omni-4.19.7-arm64.dmg`
+- `524a6d7f3ec5b8ef5efef8dfd63d2dd38f6631f334f02d6d78d492aa62a77ec4`  `Kevrai-Omni-4.19.7-x64.dmg`
+- `641f4de70311a2fdfadb3c766e55fdac2f8d0138a8ae442aac677a1c570dbc3e`  `Kevrai-Omni-4.19.7-x64.exe`
+- `6e74a677bf3fbf3966edda2ff8ddfdf9e986763df29f11a87e3c2cdd9074514f`  `Kevrai-Omni-4.19.7-x64.zip`
+- `7f9959363829e45d989a82e2c1ad39d35beb43ccdc72a8e659a21f02e33a25d3`  `Kevrai-Omni-4.19.7-x86_64.AppImage`
+- `675b85a8f9fd7b33cf093e98f1dbd4492c5ef0df6ba2d2efb2273cfcb9e3c7fa`  `sidecar-linux-x64.tar.gz`
+
+- 发布页：<https://github.com/Bullobis/kevrai-omni/releases/tag/v4.19.7>
