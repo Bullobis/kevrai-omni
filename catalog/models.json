@@ -1,7 +1,7 @@
 {
-  "version": "4.19.4",
-  "updated": "2026-12-17",
-  "notice": "2026-12-17 增补 DeepSeek-V4.1-Flash-1214 / -1017（MIT，约 763B / 510.3 GB，1M 上下文，原生图像；含 unsloth GGUF 量化大小），旧版 v4.1-flash 标注为被取代；去掉源列表内 13 处重复链接。2026-12 增补 Qwen4-35B-A3B（Apache-2.0，35B MoE、约 3.8B 激活，1M 上下文）。",
+  "version": "4.19.5",
+  "updated": "2026-12-23",
+  "notice": "2026-12-23 增补经 HF API 核实的 8 个新模型：Mistral 5 Nano/Flash Preview（NemoChonk 95B-A7B / 422B-A24B，2026-12-17，Mistral 5 Ecosystem Open-Weight License）、Nemotron-Labs Cascade-3-30B-A3B（2026-12-18，OpenMDW-1.1）、Ling-3.2-flash（2026-12-07，MIT，560B-A25B）、ZAYA1.5-8B-Diffusion（2026-12-09，Apache-2.0）、Apple FLiTo（2026-12，apple-amlr 仅限非商业研究）、VisionPsy2-850M/490M（2026-12-03，Apache-2.0）。2026-12-17 增补 DeepSeek-V4.1-Flash-1214 / -1017（MIT，约 763B / 510.3 GB，1M 上下文，原生图像；含 unsloth GGUF 量化大小），旧版 v4.1-flash 标注为被取代；去掉源列表内 13 处重复链接。2026-12 增补 Qwen4-35B-A3B（Apache-2.0，35B MoE、约 3.8B 激活，1M 上下文）。",
   "categories": [
     {
       "id": "llm",
@@ -21743,6 +21743,748 @@
         ],
         "source": "huggingface:MiniMaxAI/MiniMax-H3-Image (pipeline_tag=text-to-image)",
         "confidence": "official-pipeline+standard-cfg"
+      }
+    },
+    {
+      "id": "nemochonk-nano-95b-a7b",
+      "category": "llm",
+      "name": "Mistral 5 Nano Preview (NemoChonk 95B-A7B)",
+      "repo": "mistralai/NemoChonk-Nano-95B-A7B-Preview",
+      "gguf_repo": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+      "size_gb": 63.3,
+      "engine": [
+        "llama.cpp",
+        "vllm",
+        "sglang",
+        "mlx",
+        "transformers"
+      ],
+      "license": "Mistral 5 Ecosystem Open-Weight License（other, mistral-5-ecosystem-open-weight-license；年收入>10亿美元或模型即服务需另签协议）",
+      "trending": true,
+      "description": "Mistral 与 NVIDIA 联合预训练的 Mistral 5 Nano 预览版（2026-12-17 发布开放权重）：95.2B 总参数 / 6.7B 激活的 MoE，1M 上下文，文本+图像输入、文本输出，可调推理强度（low/high/max），原生单卡 H100/H200（FP8）。注意：修改版 MIT 许可，非标准开源许可。",
+      "sources": [
+        "https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/",
+        "https://hf-mirror.com/mistralai/NemoChonk-Nano-95B-A7B-Preview/",
+        "https://modelscope.cn/models/mistralai/NemoChonk-Nano-95B-A7B-Preview",
+        "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/"
+      ],
+      "primary_url": "https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/",
+      "hardware": {
+        "vram_gb": 80,
+        "min_vram_gb": 32,
+        "ram_gb": 128,
+        "disk_gb": 65,
+        "notes": "官方：1x H100/H200（FP8），仓库合计约 63.3 GB；unsloth GGUF UD-IQ2_XXS 26.8 GB 可在约 32 GB 显存/内存运行，UD-Q4_K_XL 53.4 GB"
+      },
+      "modality": {
+        "multimodal": true,
+        "understand": [
+          "image"
+        ],
+        "generate": [
+          "text"
+        ],
+        "notes": "image-text-to-text：文本+图像输入，文本输出"
+      },
+      "tags": [
+        "LLM",
+        "chat",
+        "vllm",
+        "sglang",
+        "llama.cpp",
+        "trending",
+        "moe",
+        "reasoning",
+        "mistral",
+        "多模态",
+        "大模型",
+        "热门",
+        "语言模型"
+      ],
+      "quantizations": [
+        {
+          "id": "UD-IQ2_XXS",
+          "label": "UD-IQ2_XXS（极限压缩）",
+          "file_quant": "UD-IQ2_XXS",
+          "size_gb": 26.8,
+          "vram_gb": 30.8,
+          "recommended": false
+        },
+        {
+          "id": "UD-Q4_K_XL",
+          "label": "UD-Q4_K_XL（推荐）",
+          "file_quant": "UD-Q4_K_XL",
+          "size_gb": 53.4,
+          "vram_gb": 61.4,
+          "recommended": true
+        },
+        {
+          "id": "UD-Q8_K_XL",
+          "label": "UD-Q8_K_XL（高保真）",
+          "file_quant": "UD-Q8_K_XL",
+          "size_gb": 58.0,
+          "vram_gb": 66.7,
+          "recommended": false
+        }
+      ],
+      "notes": "仓库 blobs=true 合计 63.3 GB（10 个文件，含 4 个 consolidated safetensors），HF API 于 2026-12-23 核实；unsloth GGUF 各档大小同源核实。许可为 Mistral 5 Ecosystem Open-Weight License（LICENSE.md 自称 modified MIT）。",
+      "capability": {
+        "tasks": [
+          "image-understanding"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          },
+          "image": {
+            "required": false,
+            "role": "reference",
+            "max": 4
+          }
+        },
+        "outputs": {
+          "text": {}
+        },
+        "controls": [
+          "prompt",
+          "image"
+        ],
+        "source": "huggingface:mistralai/NemoChonk-Nano-95B-A7B-Preview (pipeline_tag=image-text-to-text)",
+        "confidence": "official-pipeline"
+      }
+    },
+    {
+      "id": "nemochonk-flash-422b-a24b",
+      "category": "llm",
+      "name": "Mistral 5 Flash Preview (NemoChonk 422B-A24B)",
+      "repo": "mistralai/NemoChonk-Flash-422B-A24B-Preview",
+      "gguf_repo": "ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF",
+      "size_gb": 258.3,
+      "engine": [
+        "llama.cpp",
+        "vllm",
+        "sglang",
+        "mlx",
+        "transformers"
+      ],
+      "license": "Mistral 5 Ecosystem Open-Weight License（other, mistral-5-ecosystem-open-weight-license；年收入>10亿美元或模型即服务需另签协议）",
+      "trending": true,
+      "description": "Mistral 5 Flash 预览版（2026-12-17 发布开放权重）：422.1B 总参数 / 24.1B 激活的 MoE，1M 上下文，文本+图像输入、文本输出，主打智能体与编码、多步工具调用；官方最低 8xH100 / 4xH200 / 2xB200 / 2xB300。修改版 MIT 许可。",
+      "sources": [
+        "https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview/",
+        "https://hf-mirror.com/mistralai/NemoChonk-Flash-422B-A24B-Preview/",
+        "https://modelscope.cn/models/mistralai/NemoChonk-Flash-422B-A24B-Preview",
+        "https://huggingface.co/ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF/"
+      ],
+      "primary_url": "https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview/",
+      "hardware": {
+        "vram_gb": 640,
+        "min_vram_gb": 256,
+        "ram_gb": 1024,
+        "disk_gb": 260,
+        "notes": "官方：8xH100 / 4xH200 / 2xB200 / 2xB300；仓库合计约 258.3 GB；ggml-org GGUF 仅 Q2_K 192.1 GB 与 MXFP4 242.8 GB 两档"
+      },
+      "modality": {
+        "multimodal": true,
+        "understand": [
+          "image"
+        ],
+        "generate": [
+          "text"
+        ],
+        "notes": "image-text-to-text：文本+图像输入，文本输出"
+      },
+      "tags": [
+        "LLM",
+        "chat",
+        "vllm",
+        "sglang",
+        "llama.cpp",
+        "trending",
+        "moe",
+        "reasoning",
+        "agent",
+        "mistral",
+        "多模态",
+        "大模型",
+        "热门",
+        "语言模型"
+      ],
+      "quantizations": [
+        {
+          "id": "Q2_K",
+          "label": "Q2_K（极限压缩）",
+          "file_quant": "Q2_K",
+          "size_gb": 192.1,
+          "vram_gb": 221.0,
+          "recommended": false
+        },
+        {
+          "id": "MXFP4",
+          "label": "MXFP4（官方精度）",
+          "file_quant": "MXFP4",
+          "size_gb": 242.8,
+          "vram_gb": 279.0,
+          "recommended": true
+        }
+      ],
+      "notes": "仓库 blobs=true 合计 258.3 GB（19 个文件，13 个 consolidated safetensors），HF API 于 2026-12-23 核实；ggml-org GGUF 含 Q2_K 192.1 GB、MXFP4 242.8 GB。许可为 Mistral 5 Ecosystem Open-Weight License。",
+      "capability": {
+        "tasks": [
+          "image-understanding"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          },
+          "image": {
+            "required": false,
+            "role": "reference",
+            "max": 4
+          }
+        },
+        "outputs": {
+          "text": {}
+        },
+        "controls": [
+          "prompt",
+          "image"
+        ],
+        "source": "huggingface:mistralai/NemoChonk-Flash-422B-A24B-Preview (pipeline_tag=image-text-to-text)",
+        "confidence": "official-pipeline"
+      }
+    },
+    {
+      "id": "nemotron-cascade-3-30b-a3b",
+      "category": "llm",
+      "name": "Nemotron-Labs Cascade-3 30B-A3B (Agentic Coding)",
+      "repo": "nvidia/Nemotron-Labs-Cascade-3-30B-A3B",
+      "gguf_repo": "mradermacher/Nemotron-Labs-Cascade-3-30B-A3B-GGUF",
+      "size_gb": 63.2,
+      "engine": [
+        "llama.cpp",
+        "vllm",
+        "sglang",
+        "transformers"
+      ],
+      "license": "OpenMDW-1.1（other, openmdw-1.1）",
+      "trending": true,
+      "description": "NVIDIA 2026-12-18 发布的 30B MoE（约 3B 激活）智能体编码模型：基于 Nemotron-3-Nano-30B-A3B，用 Cascade RL + 多域 on-policy 蒸馏训练，覆盖软件工程、终端、前端、网络安全与 3D 创作近 100 万个环境/任务；官方 SWE-bench Verified 75.7，支持 Claude Code / OpenCode / OpenHands / mini-swe-agent 等 harness。",
+      "sources": [
+        "https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B/",
+        "https://hf-mirror.com/nvidia/Nemotron-Labs-Cascade-3-30B-A3B/",
+        "https://modelscope.cn/models/nvidia/Nemotron-Labs-Cascade-3-30B-A3B",
+        "https://research.nvidia.com/labs/nemotron/nemotron-cascade-3/"
+      ],
+      "primary_url": "https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B/",
+      "hardware": {
+        "vram_gb": 32,
+        "min_vram_gb": 20,
+        "ram_gb": 48,
+        "disk_gb": 64,
+        "notes": "BF16 仓库合计约 63.2 GB（31.58B 参数）；社区 GGUF Q4_K_M 24.5 GB 约需 28 GB 显存，Q2_K 17.9 GB 约 21 GB"
+      },
+      "modality": {
+        "multimodal": false,
+        "understand": [],
+        "generate": [
+          "text"
+        ],
+        "notes": "纯文本输入输出，含 reasoning / tool-use"
+      },
+      "tags": [
+        "LLM",
+        "chat",
+        "vllm",
+        "sglang",
+        "llama.cpp",
+        "trending",
+        "moe",
+        "reasoning",
+        "agent",
+        "coding",
+        "nvidia",
+        "大模型",
+        "热门",
+        "语言模型"
+      ],
+      "quantizations": [
+        {
+          "id": "Q2_K",
+          "label": "Q2_K（极致压缩）",
+          "file_quant": "Q2_K",
+          "size_gb": 17.9,
+          "vram_gb": 20.6,
+          "recommended": false
+        },
+        {
+          "id": "Q4_K_M",
+          "label": "Q4_K_M（推荐）",
+          "file_quant": "Q4_K_M",
+          "size_gb": 24.5,
+          "vram_gb": 28.2,
+          "recommended": true
+        },
+        {
+          "id": "Q8_0",
+          "label": "Q8_0（高保真）",
+          "file_quant": "Q8_0",
+          "size_gb": 33.6,
+          "vram_gb": 38.6,
+          "recommended": false
+        }
+      ],
+      "notes": "仓库 blobs=true 合计 63.2 GB（31 个文件；safetensors 31,577,937,344 参数），HF API 于 2026-12-23 核实；mradermacher GGUF 各档大小同源核实。许可 OpenMDW-1.1（Linux Foundation，允许免费使用/修改/分发）。",
+      "capability": {
+        "tasks": [
+          "text-generation"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          }
+        },
+        "outputs": {
+          "text": {}
+        },
+        "controls": [
+          "prompt"
+        ],
+        "source": "huggingface:nvidia/Nemotron-Labs-Cascade-3-30B-A3B (pipeline_tag=text-generation)",
+        "confidence": "official-pipeline"
+      }
+    },
+    {
+      "id": "ling-3.2-flash",
+      "category": "llm",
+      "name": "Ling-3.2-flash (560B-A25B, MIT)",
+      "repo": "inclusionAI/Ling-3.2-flash",
+      "gguf_repo": "",
+      "size_gb": 574.7,
+      "engine": [
+        "vllm",
+        "sglang",
+        "transformers"
+      ],
+      "license": "MIT",
+      "trending": true,
+      "description": "蚂蚁 inclusionAI 2026-12-07 发布的原生多模态 MoE：560B 总参数 / 25B 激活，文本+图像+视频输入、文本输出，1M 上下文（配置 262,144，YaRN 扩到 1M），MIT 许可；DeepSWE 72.1%、Terminal-Bench-Science 0.1 19.1%、OmniDocBench 1.5 92.1。",
+      "sources": [
+        "https://huggingface.co/inclusionAI/Ling-3.2-flash/",
+        "https://hf-mirror.com/inclusionAI/Ling-3.2-flash/",
+        "https://modelscope.cn/models/inclusionAI/Ling-3.2-flash"
+      ],
+      "primary_url": "https://huggingface.co/inclusionAI/Ling-3.2-flash/",
+      "hardware": {
+        "vram_gb": 640,
+        "min_vram_gb": 320,
+        "ram_gb": 1024,
+        "disk_gb": 575,
+        "notes": "FP8 权重合计约 574.7 GB（54 个权重分片，71 个文件）；官方建议 8 卡 141GB 级 GPU 或 4 卡 Blackwell 节点；1M 上下文非常吃内存"
+      },
+      "modality": {
+        "multimodal": true,
+        "understand": [
+          "image",
+          "video"
+        ],
+        "generate": [
+          "text"
+        ],
+        "notes": "原生图文/视频输入、文本输出"
+      },
+      "tags": [
+        "LLM",
+        "chat",
+        "vllm",
+        "sglang",
+        "trending",
+        "moe",
+        "reasoning",
+        "agent",
+        "inclusionai",
+        "多模态",
+        "大模型",
+        "热门",
+        "语言模型"
+      ],
+      "notes": "仓库 blobs=true 合计 574.7 GB、71 个文件（54 个 safetensors 分片），HF API 于 2026-12-23 核实；ModelScope 同步可访问。未写入未经官方确认的 GGUF 量化（社区有转换但未核实可用性）。",
+      "capability": {
+        "tasks": [
+          "image-understanding",
+          "video-understanding"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          },
+          "image": {
+            "required": false,
+            "role": "reference",
+            "max": 4
+          },
+          "video": {
+            "required": false,
+            "role": "reference"
+          }
+        },
+        "outputs": {
+          "text": {}
+        },
+        "controls": [
+          "prompt",
+          "image",
+          "video"
+        ],
+        "source": "huggingface:inclusionAI/Ling-3.2-flash (pipeline_tag=none; model card states text, image, and video inputs)",
+        "confidence": "official-readme"
+      }
+    },
+    {
+      "id": "zaya1.5-8b-diffusion",
+      "category": "llm",
+      "name": "ZAYA1.5-8B-Diffusion (self-speculative diffusion LM)",
+      "repo": "Zyphra/ZAYA1.5-8B-Diffusion",
+      "gguf_repo": "",
+      "size_gb": 19.1,
+      "engine": [
+        "vllm",
+        "transformers"
+      ],
+      "license": "Apache-2.0",
+      "trending": true,
+      "description": "Zyphra 2026-12-09 发布的自投机扩散语言模型：8.8B 总参数 / 1.3B 激活（MoE）+ 0.67B 扩散草稿头，单次前向同时草拟并验证 token，131k 上下文，工具调用与 Agent 训练（SWE-bench Verified 61.1%）；vLLM Day-0 支持（Blackwell / H200 / DGX Spark / AMD MI355X）。注意：需 vLLM 或 transformers，官方 GGUF 不代表 llama.cpp 原生支持。",
+      "sources": [
+        "https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion/",
+        "https://hf-mirror.com/Zyphra/ZAYA1.5-8B-Diffusion/",
+        "https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion-GGUF/"
+      ],
+      "primary_url": "https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion/",
+      "hardware": {
+        "vram_gb": 12,
+        "min_vram_gb": 8,
+        "ram_gb": 32,
+        "disk_gb": 20,
+        "notes": "BF16 仓库合计约 19.1 GB（含 0.67B 草稿头）；官方 GGUF：bf16 17.8 GB、Q8_0 9.5 GB、Q4_K_M 5.6 GB"
+      },
+      "modality": {
+        "multimodal": false,
+        "understand": [],
+        "generate": [
+          "text"
+        ],
+        "notes": "纯文本生成（扩散式自投机解码）"
+      },
+      "tags": [
+        "LLM",
+        "chat",
+        "vllm",
+        "trending",
+        "moe",
+        "reasoning",
+        "agent",
+        "diffusion",
+        "zyphra",
+        "大模型",
+        "热门",
+        "语言模型"
+      ],
+      "quantizations": [
+        {
+          "id": "Q4_K_M",
+          "label": "Q4_K_M（推荐）",
+          "file_quant": "Q4_K_M",
+          "size_gb": 5.6,
+          "vram_gb": 6.4,
+          "recommended": true
+        },
+        {
+          "id": "Q8_0",
+          "label": "Q8_0（高保真）",
+          "file_quant": "Q8_0",
+          "size_gb": 9.5,
+          "vram_gb": 10.9,
+          "recommended": false
+        }
+      ],
+      "notes": "仓库 blobs=true 合计 19.1 GB、55 个文件（safetensors 9,511,905,784 参数），HF API 于 2026-12-23 核实；官方 GGUF 各档大小同源核实，但 llama.cpp 对扩散 LM 的支持未核实，故 engine 只列 vllm/transformers。",
+      "capability": {
+        "tasks": [
+          "text-generation"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          }
+        },
+        "outputs": {
+          "text": {}
+        },
+        "controls": [
+          "prompt"
+        ],
+        "source": "huggingface:Zyphra/ZAYA1.5-8B-Diffusion (pipeline_tag=text-generation)",
+        "confidence": "official-pipeline"
+      }
+    },
+    {
+      "id": "apple-flito",
+      "category": "3d",
+      "name": "FLiTo (Apple, 单图一步 3D 生成)",
+      "repo": "apple/FLiTo",
+      "gguf_repo": "",
+      "size_gb": 6,
+      "engine": [
+        "mlx"
+      ],
+      "license": "Apple Machine Learning Research Model License（apple-amlr，仅限非商业研究）",
+      "trending": true,
+      "description": "Apple Machine Learning Research 与 UC Riverside 2026-12 发布的单图一步 3D 生成模型（ICLR 2027）：从单张 518×518 图片蒸馏生成 LiTo 3D latent，解码为 3D Gaussian 或网格；B200 约 0.2 秒、M5 Max 约 3.2 秒。注意：权重与默认抠图模型均为 apple-amlr，仅限非商业研究，不能直接用于产品。",
+      "sources": [
+        "https://huggingface.co/apple/FLiTo/",
+        "https://hf-mirror.com/apple/FLiTo/",
+        "https://github.com/apple-aiml-research/ml-flito",
+        "https://arxiv.org/abs/2612.29504"
+      ],
+      "primary_url": "https://huggingface.co/apple/FLiTo/",
+      "hardware": {
+        "vram_gb": 8,
+        "min_vram_gb": 6,
+        "ram_gb": 16,
+        "disk_gb": 10,
+        "notes": "单步生成器 flito_1step.ckpt 4.1 GB + LiTo tokenizer/解码器约 1.4 GB，另需 DINOv2 等；演示需 macOS 14+ / Apple Silicon（MLX）或 Linux + NVIDIA GPU"
+      },
+      "modality": {
+        "multimodal": false,
+        "understand": [
+          "image"
+        ],
+        "generate": [
+          "3d"
+        ],
+        "notes": "单图 → 3D Gaussian（.ply/.spz）或网格（.glb）"
+      },
+      "tags": [
+        "3D",
+        "3d生成",
+        "3d模型",
+        "image-to-3d",
+        "gaussian-splatting",
+        "mlx",
+        "apple",
+        "trending",
+        "热门",
+        "三维"
+      ],
+      "notes": "仓库 blobs=true 合计 33.5 GB（12 个文件，含多个训练/教师检查点）；推理只需 flito_1step.ckpt 4.1 GB + lito_new_ft_voxel.ckpt 1.1 GB + lito_ovoxel_head.ckpt 0.33 GB。应用内尚无 FLiTo 专用 3D 适配器，仅在 macOS MLX 外部运行时路径下可用（未在应用内实测）。",
+      "capability": {
+        "tasks": [
+          "image-to-3d"
+        ],
+        "inputs": {
+          "image": {
+            "required": true,
+            "role": "reference",
+            "max": 1
+          }
+        },
+        "outputs": {
+          "3d": {
+            "format": "glb"
+          }
+        },
+        "controls": [
+          "image",
+          "format"
+        ],
+        "source": "huggingface:apple/FLiTo (pipeline_tag=image-to-3d)",
+        "confidence": "official-pipeline"
+      }
+    },
+    {
+      "id": "visionpsy2-850m",
+      "category": "vision",
+      "name": "VisionPsy2 850M (Tether QVAC, 端侧 VLM)",
+      "repo": "qvac/VisionPsy2-850M",
+      "gguf_repo": "qvac/VisionPsy2-850M-GGUF",
+      "size_gb": 1.7,
+      "engine": [
+        "llama.cpp",
+        "transformers"
+      ],
+      "license": "Apache-2.0",
+      "trending": true,
+      "description": "Tether AI Research（QVAC）2026-12-03 发布的端侧视觉语言模型 850M 版（基于 Qwen3.5-0.8B 的混合 Gated DeltaNet + 全注意力骨干 + Qwen3.5 ViT）：文档/OCR、视觉感知、推理与指令跟随，官方称 26 项基准均值 69.30，为评测中 4B 以下最高；手机端约 1.2 GB 内存。",
+      "sources": [
+        "https://huggingface.co/qvac/VisionPsy2-850M/",
+        "https://hf-mirror.com/qvac/VisionPsy2-850M/",
+        "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/"
+      ],
+      "primary_url": "https://huggingface.co/qvac/VisionPsy2-850M/",
+      "hardware": {
+        "vram_gb": 2,
+        "min_vram_gb": 0,
+        "ram_gb": 4,
+        "disk_gb": 2,
+        "notes": "safetensors 合计 1.7 GB；GGUF Q4_K_M 约 0.5 GB + mmproj 0.12 GB，CPU / 手机可跑"
+      },
+      "modality": {
+        "multimodal": true,
+        "understand": [
+          "image"
+        ],
+        "generate": [
+          "text"
+        ],
+        "notes": "图文输入、文本输出"
+      },
+      "tags": [
+        "VLM",
+        "multimodal",
+        "vision",
+        "端侧",
+        "小模型",
+        "视觉",
+        "qvac",
+        "tether",
+        "trending",
+        "热门",
+        "多模态"
+      ],
+      "quantizations": [
+        {
+          "id": "Q4_K_M",
+          "label": "Q4_K_M（推荐）",
+          "file_quant": "Q4_K_M",
+          "size_gb": 0.5,
+          "vram_gb": 0.6,
+          "recommended": true
+        },
+        {
+          "id": "Q8_0",
+          "label": "Q8_0（高保真）",
+          "file_quant": "Q8_0",
+          "size_gb": 0.8,
+          "vram_gb": 0.9,
+          "recommended": false
+        }
+      ],
+      "notes": "仓库 blobs=true 合计 1.7 GB（13 个文件），HF API 于 2026-12-23 核实；GGUF 仓库含 mmproj 视觉投影文件（q8 约 0.12 GB），llama.cpp 运行时需一并下载。",
+      "capability": {
+        "tasks": [
+          "image-understanding"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          },
+          "image": {
+            "required": true,
+            "role": "reference",
+            "max": 4
+          }
+        },
+        "outputs": {
+          "text": {}
+        },
+        "controls": [
+          "prompt",
+          "image"
+        ],
+        "source": "huggingface:qvac/VisionPsy2-850M (pipeline_tag=image-text-to-text)",
+        "confidence": "official-pipeline"
+      }
+    },
+    {
+      "id": "visionpsy2-490m",
+      "category": "vision",
+      "name": "VisionPsy2 490M (Tether QVAC, 端侧 VLM)",
+      "repo": "qvac/VisionPsy2-490M",
+      "gguf_repo": "qvac/VisionPsy2-490M-GGUF",
+      "size_gb": 1.0,
+      "engine": [
+        "llama.cpp",
+        "transformers"
+      ],
+      "license": "Apache-2.0",
+      "trending": false,
+      "description": "Tether AI Research（QVAC）2026-12-03 发布的端侧视觉语言模型紧凑版：从 Qwen3.5-0.8B 剪枝约 44% 参数后为 490M，官方称 26 项基准均值 60.98，高于原 0.8B 的 59.70；适合手机/边缘设备离线读图与 OCR。",
+      "sources": [
+        "https://huggingface.co/qvac/VisionPsy2-490M/",
+        "https://hf-mirror.com/qvac/VisionPsy2-490M/",
+        "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/"
+      ],
+      "primary_url": "https://huggingface.co/qvac/VisionPsy2-490M/",
+      "hardware": {
+        "vram_gb": 1,
+        "min_vram_gb": 0,
+        "ram_gb": 2,
+        "disk_gb": 1,
+        "notes": "safetensors 合计 1.0 GB；GGUF Q4_K_M 约 0.24 GB + mmproj 约 0.11 GB，CPU / 手机可跑"
+      },
+      "modality": {
+        "multimodal": true,
+        "understand": [
+          "image"
+        ],
+        "generate": [
+          "text"
+        ],
+        "notes": "图文输入、文本输出"
+      },
+      "tags": [
+        "VLM",
+        "multimodal",
+        "vision",
+        "端侧",
+        "小模型",
+        "视觉",
+        "qvac",
+        "tether",
+        "多模态"
+      ],
+      "quantizations": [
+        {
+          "id": "Q4_K_M",
+          "label": "Q4_K_M（推荐）",
+          "file_quant": "Q4_K_M",
+          "size_gb": 0.24,
+          "vram_gb": 0.3,
+          "recommended": true
+        },
+        {
+          "id": "Q8_0",
+          "label": "Q8_0（高保真）",
+          "file_quant": "Q8_0",
+          "size_gb": 0.43,
+          "vram_gb": 0.5,
+          "recommended": false
+        }
+      ],
+      "notes": "仓库 blobs=true 合计 1.0 GB（13 个文件），HF API 于 2026-12-23 核实；GGUF 仓库含 mmproj（q8 约 0.11 GB），llama.cpp 运行时需一并下载。",
+      "capability": {
+        "tasks": [
+          "image-understanding"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          },
+          "image": {
+            "required": true,
+            "role": "reference",
+            "max": 4
+          }
+        },
+        "outputs": {
+          "text": {}
+        },
+        "controls": [
+          "prompt",
+          "image"
+        ],
+        "source": "huggingface:qvac/VisionPsy2-490M (pipeline_tag=image-text-to-text)",
+        "confidence": "official-pipeline"
       }
     }
   ],

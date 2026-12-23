@@ -211,3 +211,57 @@
 | **Open WebUI / AnythingLLM**（RAG/多用户） | 多用户 RBAC、文档工作区成熟；我们单机单用户 | RAG 检索、文件导入已有，可补 citation 展示 | 多用户部署与 Docker 服务端形态，不是桌面本地优先重点 |
 
 结论：核心差异（模型市场 + Agent + 3D/Sculta + 本地优先一体化）仍成立；落后项集中在 **MCP 新协议兼容**、**会话可观测/回放**与**桌面安装体验细节**，均列 P2/P3，不阻塞当前版本。证据不足/未核实：LM Studio Bionic 的本地工具权限边界、Jan 扩展商店当前插件数量。
+
+## 2026-12-23 维护轮：16 组检索、模型目录增补与审计脚本 429 修复
+
+本轮实际检索词（16 组，分多轮中英文混合；8 个面：3D/模型市场/Agent 协议/前沿模型/Electron 与打包/B 站运营/网站与部署/供应链）：
+1. `DeepSeek V4.1 Flash 1214 open weights MIT release`
+2. `Qwen4-35B-A3B release license Apache 2.0 GGUF`
+3. `Model Context Protocol specification latest 2026 changelog`
+4. `Electron latest stable release 2026 security CVE`
+5. `DeepSeek Harness 3 release open source agent harness` / `DeepSeek Harness 3 发布 开源 源码 智能体框架`
+6. `llama.cpp release December 2026 github`
+7. `vLLM SGLang release December 2026`
+8. `B站 创作声明 内容无需标注 规则 2026`
+9. `3D Gaussian Splatting open source photogrammetry December 2026 GitHub license`
+10. `npm supply chain attack December 2026 compromised package`
+11. `Hugging Face trending open models December 2026 new release`
+12. `LM Studio Ollama Jan local AI desktop app update December 2026`
+13. `open source video generation model release December 2026 weights`
+14. `AI agent sandbox evaluation observability open source December 2026`
+15. `端侧模型 开源 发布 2026年12月 量化 手机`
+16. 逐仓库 API 核实：`hf-mirror.com/api/models/<repo>?blobs=true`（mistralai/NemoChonk-*、nvidia/Nemotron-Labs-Cascade-3-30B-A3B、inclusionAI/Ling-3.2-flash、Zyphra/ZAYA1.5-8B-Diffusion、apple/FLiTo、qvac/VisionPsy2-850M/490M + 对应 GGUF 仓库）与 ModelScope 页面 HTTP 状态。
+
+| 项 | 结论 | 说明（问题 / 接入点 / 成本 / 失败模式 / 回滚 / 证据） |
+|---|---|---|
+| **Mistral 5 Nano/Flash Preview（NemoChonk-Nano-95B-A7B / NemoChonk-Flash-422B-A24B，2026-12-16/17）** | **hold（个人机不可跑，目录已收录）** | 95.2B/6.7B 激活与 422.1B/24.1B 激活，1M 上下文、图文输入、推理强度 low/high/max。HF API 核实：Nano 仓库 63.3 GB、unsloth GGUF UD-Q4_K_XL 53.4 GB（约 61 GB 显存）；Flash 258.3 GB、ggml-org 只有 Q2_K 192.1 GB / MXFP4 242.8 GB。许可为 Mistral 5 Ecosystem Open-Weight License（modified MIT，年收入 >$1B 或运营 MaaS 需另签协议，非 OSI）。接入点：`catalog/models.json` 两条 + vLLM/SGLang/llama.cpp 外部后端；失败模式=普通 8 GB 机器加载即 OOM；回滚=删除两条目录项。来源：<https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview>、<https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview>、<https://onthewire.ai/article/mistral-releases-previews-of-mistral-5-nano-and-flash-open-weight-models-pretrai>、<https://nowucca.com/research/a-modified-mit-license/> |
+| **Nemotron-Labs Cascade-3-30B-A3B（NVIDIA，2026-12-18）** | **adopt（目录已收录）** | 31,577,937,344 参数、约 3B 激活，基于 Nemotron-3-Nano-30B-A3B，OpenMDW-1.1；仓库 63.2 GB，社区 GGUF Q4_K_M 24.5 GB 约 28 GB 显存，是 24–32 GB 显卡上可跑的智能体编码模型（自报 SWE-bench Verified 75.7，未独立复现）。接入点：llama.cpp 原生对话；失败模式=量化后工具调用格式漂移（未核实）；回滚=删除目录项。来源：<https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B>、<https://research.nvidia.com/labs/nemotron/nemotron-cascade-3/>、<https://huggingface.co/mradermacher/Nemotron-Labs-Cascade-3-30B-A3B-GGUF> |
+| **Ling-3.2-flash（inclusionAI，2026-12-07，MIT）** | **hold（目录已收录）** | HF API：572,572,234,288 参数、574.7 GB、71 文件；文本/图像/视频输入、262,144 原生（YaRN 1M）、需 8×H200 或 4×GB300 级节点；ModelScope 同步 200。接入点：vLLM/SGLang 外部服务；失败模式=显存不足；未核实社区 GGUF。来源：<https://huggingface.co/inclusionAI/Ling-3.2-flash>、<https://modelscope.cn/models/inclusionAI/Ling-3.2-flash> |
+| **ZAYA1.5-8B-Diffusion（Zyphra，2026-12-09，Apache-2.0）** | **trial（目录已收录）** | HF API：19.1 GB、9,511,905,784 参数（8.8B total/1.3B active + 0.67B 扩散草稿头），131k 上下文，vLLM Day-0；官方 GGUF Q4_K_M 5.6 GB 可下载，但 llama.cpp 对扩散 LM 的原生支持未核实，故 engine 只列 vllm/transformers。接入点：外部 vLLM/Transformers；失败模式=格式不支持时运行按钮报错；回滚=删除目录项。来源：<https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion>、<https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion-GGUF> |
+| **Apple FLiTo（2026-12，image→3D，单步）** | **hold（许可仅限非商业研究，目录已收录）** | HF API：33.5 GB 仓库，推理核心 flito_1step 4.1 GB + tokenizer 1.1 GB + ovoxel head 0.33 GB；apple-amlr 许可（仅非商业研究），不满足“可商用”；代码 github.com/apple-aiml-research/ml-flito（200），MLX/Apple Silicon 或 Linux CUDA。接入点：3D 类目展示 + 未来可选 3D 适配器；应用内无专用适配器（未实测）。来源：<https://huggingface.co/apple/FLiTo>、<https://arxiv.org/html/2612.29504v1>、<https://github.com/apple-aiml-research/ml-flito> |
+| **VisionPsy2 850M / 490M（Tether QVAC，2026-12-03，Apache-2.0）** | **adopt（目录已收录）** | 基于 Qwen3.5-0.8B 的端侧 VLM；HF API：1.7 GB / 1.0 GB，GGUF Q4_K_M 0.5 GB / 0.24 GB + mmproj 约 0.1 GB，CPU/手机可跑（官方称手机约 1.2 GB 内存；26 基准均值 69.30/60.98 为自报，未独立复现）。接入点：llama.cpp 对话（需同时下载 mmproj）；失败模式=只下主 GGUF 缺 mmproj 时无法读图；回滚=删除两条目录项。来源：<https://huggingface.co/qvac/VisionPsy2-850M>、<https://huggingface.co/qvac/VisionPsy2-490M>、<https://qvac.tether.io/blog/on-device-vision-ai-visionpsy2> |
+| **DeepSeek-V4.1-Flash-1214 & Qwen4-35B-A3B** | **hold / adopt（均已在目录）** | 复核：V4.1-Flash-1214 权重 MIT、~510 GB、1M 上下文、API 名仍 `deepseek-flash` 价格不变；Qwen4-35B-A3B Apache-2.0、35B/3.8B 激活、GGUF 4-bit 约 21–25 GB、Ollama 0.40.21 起支持。无新增目录动作。来源：<https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214> 系列报道、<https://enjoy.dev/blog/qwen4-35b-a3b/> |
+| **MCP 2026-07-28 规范** | **trial（兼容层仍未做）** | 复核官方 changelog：无状态核心、移除 initialize 握手与 Mcp-Session-Id、新增 `server/discover`、MRTR `input_required`、`subscriptions/listen`、JSON Schema 2020-12、`ttlMs`/`cacheScope`、tasks 降为扩展。Kevrai 现有 MCP 客户端仍按旧会话模型，列为 P2；失败模式=接新服务器握手失败；回滚=保留旧路径回退。来源：<https://modelcontextprotocol.io/specification/2026-07-28/changelog> |
+| **Electron 45.8.2（2026-12-18）** | **adopt（已在用，无动作）** | Latest Stable 45.8.2 含 Chromium 156.0.8078.159 / Node 24.24.0；12 月为 Quiet Month（稳定功能版停发，安全更新继续）；CVE-2026-113798 / 113797 / 114124 修复线均在 45.8.2 之下。来源：<https://releases.electronjs.org/release/v45.8.2>、<https://nvd.nist.gov/vuln/detail/cve-2026-113798> |
+| **DeepSeek Harness（dsh）v0.3.0-rc.4（2026-12-17，MIT）** | **trial（只借鉴，不引入）** | 未找到名为“Harness 3”的正式版本（中文传闻未核实）；实际最新 rc.4：代码审阅页、MCP/CLI 连接器、IM 插件、Linux AppImage、“一切皆插件” Cordis DI、AGENTS.md 64 KiB 预算。arXiv 2608.23953 对比指出其缺外部可验证性。与现有 `docs/DSH-REFERENCE.md` 判断一致：继续只借鉴 spill/事件轨迹，不引入插件容器。来源：<https://github.com/deepseek-ai/deepseek-harness>、<https://arxiv.org/html/2608.23953v1> |
+| **llama.cpp v1.2.0（2026-12-16）** | **trial（等待引擎包切换）** | service mode、MoE cache 扩展、ggml v1.3.0（PTQ1_0 ternary、Metal/Vulkan 原生 FP8）、llama-server 内置 shell 工具后台任务与 MCP 扩展。Kevrai 走官方 Release 下载器，升级无需改代码；需在 2 核 4 GB 上实测启动与 Qwen2.5-0.5B 对话后再切默认。来源：<https://starstruk.ai/repository/ggml-org/llama.cpp/release/v1.2.0>、<https://traictory.com/news/2026-12-18-llama-cpp-v1-2-0> |
+| **SGLang v1.0.0 / vLLM v0.35.0** | **hold（仅外部服务端）** | SGLang 1.0.0（12-04）单一路由器、磁盘分层可 16 GB GPU+62 GB RAM 跑 167 GB DeepSeek-V4-Flash（约 14 tok/s）；vLLM 0.35.0（12-08）默认 Python 3.14 / CUDA 13.2.1。Kevrai 只做 OpenAI 兼容外部后端，不改协议、不打包。来源：<https://www.lmsys.org/blog/2026-12-04-sglang-v1>、<https://gpuwerk.com/blog/inference-engine-updates-december-2026/> |
+| **本地桌面竞品更新** | **hold（观察）** | LM Studio 0.4.30–0.4.32（DeepSeek V4.1 reasoning/tool-call 解析、GGUF lazy-read 显存估算）、Ollama 0.40.21/.22（Qwen4）、Open WebUI 0.14.0、AnythingLLM 1.21.0、Msty 3.0.2、Chatbox 1.25.0、Jan 仍 0.8.8（10-28，无更新）。可借鉴：模型级引擎版本选择、GGUF 显存估算；我们已有每模型量化体积/显存表。来源：<https://lmstudio.ai/changelog/lmstudio>、<https://blog.printemps.tokyo/blog/local-llm-runtime-comparison-2026> |
+| **3DGS / 摄影测量开源（2026-12）** | **hold（登记，不换轨）** | SkySplat 0.5.3（MIT，Blender 节点式 COLMAP+Brush）；Spirula Studio v2026.11.27（GPL-3.0，Vulkan 单二进制训练，1000 万高斯 8 GB VRAM）；LichtFeld Studio（GPLv3，Windows 预编译付费 $30）；SCOP（Rust 摄影测量，产物含 3DGS）；ColmapView 0.26（浏览器 WebGPU 3DGS 训练，未核实与本机 GPU 兼容性）。与现有 SparkJS/Three.js 路线不换轨；Spirula 的 GPL-3.0 不适合直接链接进产品（仅可作独立外部程序登记）。来源：<https://radiancefields.com/skysplat-rebuilds-its-blender-splat-pipeline-as-nodes>、<https://izutsuya.io/3d4d-news/2026/11/29/01.html>、<https://gitlab.com/heig-vd-geo/scop/-/blob/main/README.md> |
+| **开源视频/音频生成（2026-12）** | **hold（显存门槛过高）** | LTX-2.5（22B，32 GB FP8 / 80 GB 推荐，gated）；Vidu S3 开放权重（12-07，130B 级，免费商用至年收入 $1M 但许可排除 EU/UK/US/KR——不满足本地普惠）；ACE-Step 1.5 XL Turbo（MIT）；Diffusers.js（浏览器本地，实验）；SparkStreamer（arXiv 2612.04263，RTX 5090 单卡 33B 流式，未复现）。Kevrai 现有 LTX 视频运行时不动。来源：<https://ltx.io/blog/open-source-video-generation-models-guide>、<https://mer.vin/news/vidu-s3-open-weights-real-time-1080p-avatar-video-editing> |
+| **Agent 评测/沙箱/可观测性（2026-12）** | **trial（借鉴，不打包）** | METR Hawk（开源评测平台，基于 UK AISI Inspect，多容器/长时任务/网关遥测，12-17）；Google 开源 Harbor 接入 Gemini 平台（gVisor 沙箱、ATIF 轨迹）；AISI 12-02 报告称可监控性在弱化。Kevrai 已有 AI 调用追踪/评测基线，可借鉴“轨迹导出（ATIF 风格）”作为后续 P2；Hawk 依赖重型容器，不纳入打包。来源：<https://metr.org/blog/2026-12-17-hawk/>、<https://labs.cloudsecurityalliance.org/research/csa-research-note-aisi-monitorability-erosion-oversight-cont/> |
+| **npm 供应链（2026-12-18 CryRaster）** | **adopt（已核对，无代码变更）** | `raster-svg` 86 MB SVG 元数据内藏加密 64 MB Windows 安装包（假微软签名 Electron）+ `raster-decode`/`raster-run` 投放 CryBound RAT；Databricks 称 2025-12 至 2026-10 约 5400 恶意包，被劫持合法包占 7% 数量但 >99% 下载；CloudSEK 称 3852 个 NAMESAKE 可抢注 npm 名。核对本仓库 `package.json`/`package-lock.json`：未依赖上述包；继续 `npm ci`、不随意增依赖。来源：<https://safedep.io/blog/raster-svg-npm-svg-dropper>、<https://www.databricks.com/blog/what-5400-malicious-npm-packages-reveal-about-software-supply-chain-risk-2026>、<https://www.cloudsek.com/blog/namesake-npm-3852-unclaimed-package-names-supply-chain-risk> |
+| **B 站创作声明规则（2026-05）** | **adopt（文档已对齐）** | 网信办 2026-05-12 答记者问 + B 站 2026-06-01 公告：6 类必选标签、发布必经；“内容无需标注”是为真实生活记录类设置的，且不展示在视频页。`docs/bilibili-playbook.md` 已补措辞注意；BV1QmUBzeEMp 实际为「内容无需标注」，BV1KTCczzEfV 平台保留「含AI生成内容」，不绕过。来源：<https://www.cac.gov.cn/2026-05/12/c_1780328273108117.htm>、<https://www.bilibili.com/opus/1208869908996161576> |
+| **目录链接存活审计脚本 429 误判** | **已修复（P1 工具正确性）** | 12-23 以 `--concurrency 16` 跑 `scripts/audit_catalog_liveness.py`（271 个模型前为 263 模型 / 39 引擎 / 1181 URL）：OK 677、REDIRECT_OK 59、GATED 57、TIMEOUT 13、SERVER_ERROR 1、SUSPICIOUS 374——其中 374 条全是 HF/hf-mirror 自带 429 被记成 “unexpected HTTP 429”，并非真实可疑链接。修复：429 先退避重试 2 次，仍 429 记 `RATE_LIMITED` 而非 `SUSPICIOUS`；默认并发 12→8；新增 2 条 MockTransport 测试。回滚=还原 `scripts/audit_catalog_liveness.py` 与 `python/tests/test_v432_audit_range.py`。 |
+
+### 2026-12 月度判断：我们落后了吗（12-23 复核）
+
+| 对比对象 | 差距 | 可追平项 | 不值得追 / 未核实 |
+|---|---|---|---|
+| **LM Studio 0.4.32** | 对话侧解析（DeepSeek V4.1 reasoning/tool-call、NemoChonk 模板）与模型级引擎版本选择 | GGUF 显存估算（我们已有量化/显存表）、Anthropic 兼容 API（已有 OpenAI 兼容） | 闭源商业功能；LM Link 跨设备路由 |
+| **Ollama 0.40.22** | 新模型 Day-0 上线速度、命令行一键体验 | 外部服务发现已具备；Qwen4 GGUF 已入目录 | 云套餐/账号体系 |
+| **DeepSeek Harness 0.3.0-rc.4** | 代码审阅 UI、MCP/CLI 连接器生态、IM 插件 | 事件轨迹导出（可输出 ATIF 风格）列为 P2 | Cordis 插件容器、Worktree 编排（对 4 GB 目标机过重）；“Harness 3”未核实 |
+| **SGLang 1.0 / vLLM 0.35** | 超长上下文磁盘分层卸载（16 GB GPU + 62 GB RAM 跑 167 GB 模型） | 我们的外部 vLLM/SGLang 后端无需改动即可受益 | 不自建推理服务端 |
+| **Jan / AnythingLLM / Open WebUI** | 扩展生态与多用户 RBAC | 本地优先单机体验、内置模型市场与 3D/Sculta 工具 | 多用户服务端形态 |
+
+结论（12-23）：相对 12-20 评判无代际变化；本轮补齐了目录对新模型的“可核实收录”（8 条），修复了审计工具把限流当可疑链接的误报，并把 B 站「内容无需标注」措辞与官方口径对齐。仍落后：MCP 无状态协议兼容、Agent 会话轨迹导出/回放、对话侧新模型模板解析。未核实项：DeepSeek Harness 是否存在“3”版本、Apple FastFrames 许可、NVIDIA Nemotron-Labs-Image-30B-A3B 许可细节、ZAYA1.5 的 llama.cpp 原生支持、sgl-project.github.io 单次 503（倾向瞬时错误，未复现）。

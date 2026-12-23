@@ -1,8 +1,8 @@
 # Kevrai Omni
 
-> **官网：** <https://kevrai.dpdns.org/> · <https://kevrai-omni.pages.dev/> · **当前源码版本：v4.19.4** · 一键本地 AI 工作站：LLM / TTS / 图像 / 视频 / 3D / 音频 / 超分辨率 / 音乐 / 音源分离 / ASR，多引擎（llama.cpp + MNN + vLLM + ComfyUI），硬件感知推荐，内置 LTX-2.5 视频、Agent 助手、知识库与超级搜索。
+> **官网：** <https://kevrai.dpdns.org/> · <https://kevrai-omni.pages.dev/> · **当前源码版本：v4.19.5** · 一键本地 AI 工作站：LLM / TTS / 图像 / 视频 / 3D / 音频 / 超分辨率 / 音乐 / 音源分离 / ASR，多引擎（llama.cpp + MNN + vLLM + ComfyUI），硬件感知推荐，内置 LTX-2.5 视频、Agent 助手、知识库与超级搜索。
 >
-> v4.19.4 已发布 Linux（deb / AppImage）、macOS（arm64 / x64 dmg）和 Windows（x64 exe / zip）安装包：<https://github.com/Bullobis/kevrai-omni/releases/tag/v4.19.4>。安装包内置完整的 PyInstaller onedir sidecar；Release 同时提供 `sidecar-linux-x64.tar.gz` 完整 onedir。本版要点：hybrid-engine v1.5.0（Qwen3.5-0.8B 文本+图像、Whisper 语音转写、Piper 语音合成、sd-turbo 文生图）、引擎可运行性判定、本机外部推理服务自动发现，以及开源世界实验室、可漫游点云/骨骼角色舞台与 KV 缓存 SSD 分层。
+> v4.19.5 已发布 Linux（deb / AppImage）、macOS（arm64 / x64 dmg）和 Windows（x64 exe / zip）安装包：<https://github.com/Bullobis/kevrai-omni/releases/tag/v4.19.5>。安装包内置完整的 PyInstaller onedir sidecar；Release 同时提供 `sidecar-linux-x64.tar.gz` 完整 onedir。本版要点：模型市场新增 8 个经 Hugging Face API 核实的模型（Mistral 5 Nano/Flash Preview、Nemotron-Labs Cascade-3-30B-A3B、Ling-3.2-flash、ZAYA1.5-8B-Diffusion、Apple FLiTo、VisionPsy2 850M/490M），修复目录链接存活审计把 HTTP 429 限流误报为可疑链接的问题，并更新技术雷达与 B 站运营记录。
 
 Kevrai Omni 是一个 **Electron + 原生 HTML/CSS/JS** 的桌面应用，搭配一个本地 Python（FastAPI）sidecar 负责模型目录、下载、引擎与推理。所有数据默认落在本机，不依赖远程服务即可使用已下载的模型。
 
@@ -12,7 +12,7 @@ Kevrai Omni 是一个 **Electron + 原生 HTML/CSS/JS** 的桌面应用，搭配
 - **模型市场**：浏览 / 搜索 / 筛选模型，支持模糊匹配、拼音式缩写、中文搜索；按分类、排序（相关度 / 热门 / 名称 / 体积）、热门开关过滤；虚拟滚动网格。
 - **模型收藏与最近使用**：一键收藏模型（上限 200 个），记录最近打开的模型（上限 20 条），可在工具栏「收藏 / 最近使用」筛选。
 - **本地模型管理**：从硬盘导入 GGUF / safetensors 文件或整个文件夹，也可直接把文件拖入窗口；市场下载完成后自动登记为本地模型（原地引用，不重复复制权重）。
-- **运行状态**：每张模型卡会把“本地可直接运行 / 需外置引擎”如实标出；目录 263 条已全部清零 `unsupported`，不再把“能下载”当成“能跑”。
+- **运行状态**：每张模型卡会把“本地可直接运行 / 需外置引擎”如实标出；目录 271 条已全部清零 `unsupported`，不再把“能下载”当成“能跑”。
 - **通用本地推理**：Transformers 因果语言模型目录可直接对话，Diffusers 管线目录可直接出图、出视频、出音频；llama.cpp / MNN / vLLM / SGLang / ComfyUI / ONNX 等仍按各自入口接入。
 - **GGUF 仓库**：列出所有可用 GGUF 量化文件，按需单独下载，由 llama.cpp 或 MNN 加载。
 - **KV 缓存 SSD 分层**：把长上下文会话的 KV 快照写到本地 SSD，模型重启或切回会话时先恢复再推理，跳过重复预填充；支持 q8_0 / q4_0 量化、4 KiB 块计量、LRU 淘汰与命中统计。思路来自 MiniMax 开源的 MFlashKV，落地的是桌面端可移植子集（见 [docs/KV_CACHE_SSD.md](./docs/KV_CACHE_SSD.md)）。

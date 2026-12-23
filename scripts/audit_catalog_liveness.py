@@ -15,6 +15,7 @@ classifies each unique URL:
     TIMEOUT       exceeded deadline
     DNS_ERROR     name does not resolve / no route
     SUSPICIOUS    parked/ad/placeholder, or malformed for its intended use
+    RATE_LIMITED  HTTP 429 after two backed-off retries (host throttling, not a bad URL)
     UNCHECKED     not checked (e.g. --limit)
 
 Outputs machine-readable JSON and a human Markdown report. Every verdict
@@ -197,6 +198,16 @@ async def probe(client: httpx.AsyncClient, url: str, timeout: float) -> Result:
         await resp.aclose()
         resp, err = await one("GET", plain_headers)
 
+    # HTTP 429 means the host throttled us (usually because of this run's own
+    # concurrency), not that the URL is wrong. Back off and retry twice, then
+    # report RATE_LIMITED instead of lumping it into SUSPICIOUS.
+    for attempt in range(2):
+        if resp is None or resp.status_code != 429:
+            break
+        await resp.aclose()
+        await asyncio.sleep(1.5 * (attempt + 1))
+        resp, err = await one("GET", plain_headers)
+
     r.elapsed_ms = int((time.monotonic() - t0) * 1000)
     if err is not None:
         r.verdict = {"TIMEOUT": "TIMEOUT", "DNS_ERROR": "DNS_ERROR"}.get(err, "SUSPICIOUS")
@@ -240,6 +251,9 @@ async def probe(client: httpx.AsyncClient, url: str, timeout: float) -> Result:
         elif code in (404, 410):
             r.verdict = "DEAD"
             r.detail = f"HTTP {code}"
+        elif code == 429:
+            r.verdict = "RATE_LIMITED"
+            r.detail = "HTTP 429 (host rate limit after 2 retries — lower --concurrency or re-run)"
         elif 400 <= code < 500:
             r.verdict = "SUSPICIOUS"
             r.detail = f"unexpected HTTP {code}"
@@ -325,7 +339,7 @@ def to_markdown(data: dict) -> str:
     ]
     problem = [r for r in data["results"] if r["verdict"] not in ("OK", "REDIRECT_OK")]
     order = {"DEAD": 0, "SUSPICIOUS": 1, "DNS_ERROR": 2, "TIMEOUT": 3,
-             "SERVER_ERROR": 4, "GATED": 5, "UNCHECKED": 6}
+             "SERVER_ERROR": 4, "RATE_LIMITED": 5, "GATED": 6, "UNCHECKED": 7}
     for r in sorted(problem, key=lambda x: order.get(x["verdict"], 9)):
         used = ", ".join(sorted(set(r["refs"]))[:4])
         lines.append("| {v} | {cf} | `{u}` | {s} | {d} | {used} |".format(
@@ -362,7 +376,7 @@ def main(argv=None) -> int:
     ap.add_argument("--catalog-dir", default=str(here / "catalog"))
     ap.add_argument("--json-out", default=None)
     ap.add_argument("--md-out", default=None)
-    ap.add_argument("--concurrency", type=int, default=12)
+    ap.add_argument("--concurrency", type=int, default=8)
     ap.add_argument("--timeout", type=float, default=15.0)
     ap.add_argument("--limit", type=int, default=None, help="check only first N unique URLs (debug)")
     args = ap.parse_args(argv)

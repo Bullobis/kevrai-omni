@@ -72,6 +72,7 @@ B 站发布页「创作声明（必选）」共 6 项，另有可选的「内容
 
 操作约定：
 - 新投稿按内容判定声明；Kevrai 自己的代码渲染演示视频用 `bili upload video ... --no-ai-declare`，不要用默认值。
+- 措辞注意（2026-12-23 复核）：网信办 2026-05-12 答记者问与 B 站 2026-06-01 公告把 6 类标签列为发布必选，并说明「内容无需标注」是为大量真实生活记录类短视频设置的，且该标签不会在视频页面展示。它仍是按内容如实选择的一个选项，但对外不要表述成“可以任意自选/随便不标”；只要画面/配音/文案有生成式 AI 参与，就选「含AI生成内容」。
 - 用 CLI 提交后，必须用 `bili upload status <BV>` 核对 `ai_declare` 与 `creation_statement` 是否与提交一致，再记入 `docs/bilibili-first-comments.md`。
 - 已发布的旧稿件若平台保留「含AI生成内容」，只如实记录，不通过换分区等方式绕过。
 - 实证（2026-12-20）：BV1QmUBzeEMp 以 `--no-ai-declare` 投稿，平台记录 `creation_statement="内容无需标注"`、`ai_declare=false`；2026-12-08 默认 AI 声明投稿的 BV1KTCczzEfV 两次提交 `upload edit --no-ai-declare`（第二次同时去掉简介里“含 AI 生成内容声明”字样）并重新过审回 `state=0`，平台仍保留「含AI生成内容」。

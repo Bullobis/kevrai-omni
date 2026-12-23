@@ -95,3 +95,35 @@ async def test_unlisted_but_healthy_page_is_not_suspicious():
     assert r.status == 200
     assert "unlisted host" in (r.detail or "")
 
+
+
+@pytest.mark.asyncio
+async def test_http_429_is_rate_limited_not_suspicious():
+    """A host throttling us (429) is not evidence of a bad URL."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        r = await audit.probe(client, "https://hf-mirror.com/some/model/", 10.0)
+    assert r.status == 429
+    assert r.verdict == "RATE_LIMITED"
+    assert "rate limit" in (r.detail or "").lower()
+
+
+@pytest.mark.asyncio
+async def test_http_429_recovers_after_backoff():
+    """A single 429 followed by 200 must be reported as healthy, not flagged."""
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(429)
+        return httpx.Response(200, headers={"content-type": "text/html"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        r = await audit.probe(client, "https://huggingface.co/some/model", 10.0)
+    assert r.status == 200
+    assert r.verdict in ("OK", "REDIRECT_OK")
+    assert calls["n"] >= 2
