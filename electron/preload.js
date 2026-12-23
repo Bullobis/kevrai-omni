@@ -625,6 +625,10 @@ const api = {
     assertString(sessionId, "sessionId", 128);
     return invoke("kevrai:agent-export-session", sessionId);
   },
+  agentExportTrace: (sessionId) => {
+    assertString(sessionId, "sessionId", 128);
+    return invoke("kevrai:agent-export-trace", sessionId);
+  },
   // ----- Remote MCP servers -----
   mcpListServers: () => invoke("kevrai:mcp-list-servers"),
   mcpAddServer: (server) => invoke("kevrai:mcp-add-server", server),

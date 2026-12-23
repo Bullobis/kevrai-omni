@@ -83,6 +83,7 @@ function _renderShell() {
           <button id="agent-new-btn" class="btn btn-sm" title="${t("agent.newSessionTitle")}">${t("agent.newSession")}</button>
           <button id="agent-rename-btn" class="btn btn-sm ghost" title="${t("agent.renameTitle")}">${t("agent.rename")}</button>
           <button id="agent-export-btn" class="btn btn-sm ghost" title="${t("agent.exportSessionTitle")}">${t("agent.exportSession")}</button>
+          <button id="agent-trace-btn" class="btn btn-sm ghost" title="${t("agent.exportTraceTitle")}">${t("agent.exportTrace")}</button>
         </div>
       </header>
       <div class="agent-brain-bar" role="group" aria-label="${t("agent.brain")} / ${t("agent.persona")}">
@@ -327,6 +328,28 @@ function _wireEvents(root) {
         toast(t("agent.exportDone"), { kind: "ok" });
       } catch (err) {
         toast(t("agent.exportFailed", { err: err.message || err }), { kind: "err" });
+      }
+    });
+  }
+
+  const traceBtn = $("#agent-trace-btn", root);
+  if (traceBtn) {
+    traceBtn.addEventListener("click", async () => {
+      try {
+        const trace = unwrap(await api.agentExportTrace(_sessionId));
+        const text = typeof trace === "string" ? trace : JSON.stringify(trace, null, 2);
+        const blob = new Blob([text], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `session-${_sessionId.slice(0, 8)}-trace.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 1000);
+        toast(t("agent.exportTraceDone"), { kind: "ok" });
+      } catch (err) {
+        toast(t("agent.exportTraceFailed", { err: err.message || err }), { kind: "err" });
       }
     });
   }

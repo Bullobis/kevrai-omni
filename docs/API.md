@@ -527,6 +527,13 @@ curl http://127.0.0.1:17890/v1/chat/completions \
 
 ---
 
+## Agent 轨迹与模板检查（4.19.6）
+
+- `GET /api/agent/sessions/{session_id}/trace`：下载会话的 ATIF-v1.0 轨迹 JSON（`steps` 含 source/message/tool_calls/observation 与 `validation`）。加 `?replay=1` 返回 `{trace, summary, events}` 扁平回放时间线（不重跑工具）。
+- `GET /api/chat-template/inspect?path=<相对 MODELS_DIR 的路径>`：读取本地模型 GGUF 元数据或 `tokenizer_config.json`，返回模板家族、推理/工具标记、BOS/EOS id；路径被限制在 models 目录内，越界返回 400。
+
+---
+
 ## 快速自检清单
 
 ```bash

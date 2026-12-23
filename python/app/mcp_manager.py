@@ -92,6 +92,20 @@ class MCPManager:
         self.dir.mkdir(parents=True, exist_ok=True)
         if not self.path.exists():
             self._write({"servers": []})
+        # Optional MRTR handler: called as ``handler(request_dict) -> value``
+        # for every ``input_required`` request a 2026-07-28 server sends back.
+        # Without one, elicitation requests are declined (never auto-accepted).
+        self._input_handler: Any = None
+
+    def set_input_handler(self, handler: Any) -> None:
+        """Register a callback for MRTR ``input_required`` requests.
+
+        The handler receives a plain dict describing the request and returns
+        either a response dict (``{"action": "accept", "content": {...}}`` for
+        elicitation, or a list of root URIs for ``roots/list``) or ``None`` to
+        decline.  Raising aborts the tool call with an MCPError.
+        """
+        self._input_handler = handler
 
     # ------------------------------------------------------------------ config
     def _read(self) -> dict[str, Any]:
@@ -320,20 +334,122 @@ class MCPManager:
             await self._safe_close(session)
             await self._safe_close(ctx)
 
+    @staticmethod
+    def _is_input_required(result: Any) -> bool:
+        return getattr(result, "result_type", "") == "input_required"
+
+    async def _resolve_input_required(self, session: Any, tool: str,
+                                      result: Any) -> tuple[dict[str, Any], str | None]:
+        """Turn an MRTR ``input_required`` result into ``input_responses``.
+
+        Elicitation requests go to the registered input handler; without one
+        they are *declined*, never silently accepted.  Sampling / roots
+        requests are answered with what the mcp SDK's typed responses allow.
+        """
+        import mcp.types as mt
+        reqs = getattr(result, "input_requests", None) or {}
+        responses: dict[str, Any] = {}
+        for req_id, req in reqs.items():
+            method = getattr(req, "method", "")
+            params = getattr(req, "params", None)
+            if method == "elicitation/create":
+                info = {
+                    "id": req_id,
+                    "method": method,
+                    "message": getattr(params, "message", "") or "",
+                    "requestedSchema": getattr(params, "requested_schema", None)
+                    or getattr(params, "requestedSchema", None),
+                    "url": getattr(params, "url", None),
+                }
+                value = None
+                if self._input_handler is not None:
+                    try:
+                        value = self._input_handler(info)
+                        if asyncio.iscoroutine(value):
+                            value = await value
+                    except MCPError:
+                        raise
+                    except Exception as e:  # noqa: BLE001
+                        raise MCPError(
+                            f"input handler failed for {tool}: {e}") from None
+                if isinstance(value, mt.ElicitResult):
+                    responses[req_id] = value
+                elif isinstance(value, dict) and value.get("action") in (
+                        "accept", "decline", "cancel"):
+                    responses[req_id] = mt.ElicitResult(
+                        action=value["action"], content=value.get("content"))
+                elif isinstance(value, dict):
+                    responses[req_id] = mt.ElicitResult(
+                        action="accept", content=value)
+                else:
+                    responses[req_id] = mt.ElicitResult(action="decline")
+            elif method == "roots/list":
+                roots = []
+                if self._input_handler is not None:
+                    value = self._input_handler({"id": req_id, "method": method})
+                    if asyncio.iscoroutine(value):
+                        value = await value
+                    for uri in (value or []):
+                        roots.append(mt.Root.model_validate({"uri": str(uri)}))
+                responses[req_id] = mt.ListRootsResult(roots=roots)
+            else:
+                raise MCPError(
+                    f"MCP server requires unsupported input for {tool}: "
+                    f"{method or 'unknown'}")
+        return responses, getattr(result, "request_state", None)
+
     async def a_call(self, server_id: str, tool: str,
                      arguments: dict[str, Any] | None) -> dict[str, Any]:
         server = self.get_server(server_id)
         session, ctx = await self._session(server)
         try:
-            try:
-                result = await asyncio.wait_for(
-                    session.call_tool(tool, arguments or {}), timeout=CALL_TIMEOUT)
-            except asyncio.TimeoutError:
+            # 2026-07-28 MRTR: tools/call may answer `input_required`; resolve
+            # the input requests and retry the same call with the echoed state
+            # (bounded rounds so a misbehaving server cannot loop forever).
+            input_responses: dict[str, Any] | None = None
+            request_state: str | None = None
+            result: Any = None
+            for _round in range(4):
+                try:
+                    kwargs: dict[str, Any] = {}
+                    if input_responses is not None:
+                        kwargs["input_responses"] = input_responses
+                        kwargs["request_state"] = request_state
+                    try:
+                        # allow_input_required makes the SDK hand back the
+                        # InputRequiredResult instead of raising; older SDKs
+                        # predate the kwarg and fall back to the plain call.
+                        call = session.call_tool(
+                            tool, arguments or {}, allow_input_required=True,
+                            **kwargs)
+                    except TypeError:
+                        if kwargs:
+                            raise MCPError(
+                                f"{tool} needs interactive input (MRTR) but "
+                                f"this MCP SDK is too old to supply it") from None
+                        call = session.call_tool(tool, arguments or {})
+                    result = await asyncio.wait_for(call, timeout=CALL_TIMEOUT)
+                except asyncio.TimeoutError:
+                    raise MCPError(
+                        f"tool call timed out after {CALL_TIMEOUT:.0f}s: {tool}"
+                    ) from None
+                except RuntimeError as e:
+                    # Older SDKs (or allow_input_required absent) raise when the
+                    # server returns input_required: surface a readable message.
+                    if "input_required" in str(e):
+                        raise MCPError(
+                            f"{tool} needs interactive input (MRTR) but this "
+                            f"MCP client cannot supply it: {e}") from None
+                    raise MCPError(f"tool call failed: {e}") from None
+                except BaseException as e:  # noqa: BLE001
+                    raise MCPError(f"tool call failed: {e}") from None
+                if not self._is_input_required(result):
+                    break
+                input_responses, request_state = \
+                    await self._resolve_input_required(session, tool, result)
+            if self._is_input_required(result):
                 raise MCPError(
-                    f"tool call timed out after {CALL_TIMEOUT:.0f}s: {tool}"
-                ) from None
-            except BaseException as e:  # noqa: BLE001
-                raise MCPError(f"tool call failed: {e}") from None
+                    f"{tool} still requires input after 4 rounds (MRTR)")
         finally:
             await self._safe_close(session)
             await self._safe_close(ctx)

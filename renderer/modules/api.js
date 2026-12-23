@@ -301,6 +301,7 @@ export const api = {
   agentSetPersona:      wrap("agentSetPersona",      (persona) => k().agentSetPersona(persona)),
   agentRenameSession:   wrap("agentRenameSession",   (id, title) => k().agentRenameSession(id, title)),
   agentExportSession:   wrap("agentExportSession",   (id) => k().agentExportSession(id)),
+  agentExportTrace:     wrap("agentExportTrace",     (id) => k().agentExportTrace(id)),
   mcpListServers:       wrap("mcpListServers",       () => k().mcpListServers()),
   mcpAddServer:         wrap("mcpAddServer",         (server) => k().mcpAddServer(server)),
   mcpRemoveServer:      wrap("mcpRemoveServer",      (id) => k().mcpRemoveServer(id)),

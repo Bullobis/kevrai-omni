@@ -3044,6 +3044,8 @@ function registerIpc() {
       { method: "POST", body: { title } }));
   ipcMain.handle("kevrai:agent-export-session", async (_e, sessionId) =>
     sidecarFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/export`));
+  ipcMain.handle("kevrai:agent-export-trace", async (_e, sessionId) =>
+    sidecarFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/trace`));
   // ----- Remote MCP servers -----
   ipcMain.handle("kevrai:mcp-list-servers", async () =>
     sidecarFetch("/api/mcp/servers"));

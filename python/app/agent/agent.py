@@ -405,6 +405,35 @@ class Agent:
         from .session_export import export_session
         return export_session(self.memory, session_id)
 
+    def export_session_trace(self, session_id: str) -> dict[str, Any]:
+        """Export a conversation as an ATIF-v1.0 trajectory document."""
+        from .trace_export import build_trace, validate_trace
+        session = self.memory.get_session(session_id)
+        if not session:
+            raise KeyError(session_id)
+        messages = self.memory.get_messages(session_id, limit=100000)
+        trace = build_trace(
+            messages,
+            session_id=session_id,
+            title=session.get("title") or "",
+            created_at=session.get("created_at"),
+        )
+        trace["validation"] = {
+            "ok": not validate_trace(trace),
+            "issues": validate_trace(trace),
+        }
+        return trace
+
+    def replay_session_trace(self, session_id: str) -> dict[str, Any]:
+        """Flat replay timeline for a stored session's trace."""
+        from .trace_export import replay_trace, trace_summary
+        trace = self.export_session_trace(session_id)
+        return {
+            "trace": trace,
+            "summary": trace_summary(trace),
+            "events": replay_trace(trace),
+        }
+
     def set_step_callback(self, cb: Callable[[AgentStep], None] | None) -> None:
         """Set a callback invoked after each ReAct step (for streaming UI)."""
         self._step_callback = cb

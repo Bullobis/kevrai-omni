@@ -265,3 +265,16 @@
 | **Jan / AnythingLLM / Open WebUI** | 扩展生态与多用户 RBAC | 本地优先单机体验、内置模型市场与 3D/Sculta 工具 | 多用户服务端形态 |
 
 结论（12-23）：相对 12-20 评判无代际变化；本轮补齐了目录对新模型的“可核实收录”（8 条），修复了审计工具把限流当可疑链接的误报，并把 B 站「内容无需标注」措辞与官方口径对齐。仍落后：MCP 无状态协议兼容、Agent 会话轨迹导出/回放、对话侧新模型模板解析。未核实项：DeepSeek Harness 是否存在“3”版本、Apple FastFrames 许可、NVIDIA Nemotron-Labs-Image-30B-A3B 许可细节、ZAYA1.5 的 llama.cpp 原生支持、sgl-project.github.io 单次 503（倾向瞬时错误，未复现）。
+
+### 2026-12-23 追平轮：四项 P2 差距的落地（v4.19.6）
+
+用户对“仍落后：MCP 无状态协议兼容、Agent 会话轨迹导出/回放、对话侧新模型模板解析”明确要求追平。本轮不新增外部结论，按已有证据直接实现并测试：
+
+| 差距 | 落地内容 | 状态 | 证据/入口 |
+|---|---|---|---|
+| MCP 2026-07-28 无状态核心 | `mcp_manager.a_call` 处理 `input_required`（MRTR elicitation/roots），带 `input_responses`+`request_state` 重试≤4 轮；默认 decline；`set_input_handler` 可注册处理器；不支持类型报错 | adopt→已接入（trial 观察） | `python/app/mcp_manager.py`、`tests/test_v4196_agent_upgrades.py` |
+| Agent 轨迹导出/回放（ATIF 风格） | `trace_export.py`：ATIF-v1.0 文档、结构校验、无副作用回放；API `/api/agent/sessions/{id}/trace`；Electron IPC + Agent 页“导出轨迹”按钮 | adopt→已接入 | `python/app/agent/trace_export.py`、`renderer/modules/agent.js` |
+| 对话侧模板解析 | `chat_template.py`：纯 Python 读 GGUF KV（`tokenizer.chat_template`/tokenizer/BOS/EOS），回退 `tokenizer_config.json`；家族/推理/工具标记识别；5 类家族兜底渲染；API `/api/chat-template/inspect`（限 MODELS_DIR） | trial（渲染兜底仅 5 类） | `python/app/chat_template.py` |
+| 审阅 UI / 连接器生态（DSH） | 轨迹 JSON 可下载供离线审阅；未做完整代码审阅界面，连接器以 MCP MRTR 与现 MCP 管理为主 | 部分追平，剩余保持 P3 | `RELEASE_NOTES_4.19.6.md` |
+
+限制与回滚：MRTR 无 UI 表单，默认拒绝；不执行 Jinja，仅字符串检查；轨迹不含 scratchpad token；回滚仅需退回 4.19.5（无数据迁移）。模板识别家族规则是字符串启发式，新模板未命中会返回 `unknown` 而非猜测。

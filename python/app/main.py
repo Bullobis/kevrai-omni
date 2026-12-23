@@ -6807,6 +6807,46 @@ def agent_export_session(request: Request, session_id: str) -> Response:
     )
 
 
+@app.get("/api/agent/sessions/{session_id}/trace")
+def agent_export_trace(request: Request, session_id: str,
+                       replay: int = 0) -> Response:
+    """Download a conversation as an ATIF-v1.0 trajectory (JSON).
+
+    ``replay=1`` adds a flat, side-effect-free event timeline for review.
+    """
+    agent = _get_agent(request)
+    try:
+        if replay:
+            payload = agent.replay_session_trace(session_id)
+        else:
+            payload = agent.export_session_trace(session_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="session not found") from None
+    return Response(
+        content=json.dumps(payload, ensure_ascii=False, indent=2),
+        media_type="application/json; charset=utf-8",
+        headers={"Content-Disposition":
+                 f'attachment; filename="session-{session_id[:8]}-trace.json"'},
+    )
+
+
+@app.get("/api/chat-template/inspect")
+def chat_template_inspect(request: Request, path: str = "") -> dict[str, Any]:
+    """Inspect the chat template of a local model inside MODELS_DIR."""
+    rel = (path or "").strip()
+    if not rel:
+        raise HTTPException(status_code=400, detail="path is required")
+    root = MODELS_DIR.resolve()
+    candidate = Path(rel)
+    full = (candidate if candidate.is_absolute() else root / candidate).resolve()
+    if not full.is_relative_to(root):
+        raise HTTPException(status_code=400, detail="path must be inside models dir")
+    if not full.exists():
+        raise HTTPException(status_code=404, detail="model path not found")
+    from .chat_template import inspect_chat_template
+    return inspect_chat_template(full)
+
+
 # ---------------------------------------------------------------------------
 # MCP (Model Context Protocol) remote servers
 # ---------------------------------------------------------------------------

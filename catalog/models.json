@@ -1,5 +1,5 @@
 {
-  "version": "4.19.5",
+  "version": "4.19.6",
   "updated": "2026-12-23",
   "notice": "2026-12-23 增补经 HF API 核实的 8 个新模型：Mistral 5 Nano/Flash Preview（NemoChonk 95B-A7B / 422B-A24B，2026-12-17，Mistral 5 Ecosystem Open-Weight License）、Nemotron-Labs Cascade-3-30B-A3B（2026-12-18，OpenMDW-1.1）、Ling-3.2-flash（2026-12-07，MIT，560B-A25B）、ZAYA1.5-8B-Diffusion（2026-12-09，Apache-2.0）、Apple FLiTo（2026-12，apple-amlr 仅限非商业研究）、VisionPsy2-850M/490M（2026-12-03，Apache-2.0）。2026-12-17 增补 DeepSeek-V4.1-Flash-1214 / -1017（MIT，约 763B / 510.3 GB，1M 上下文，原生图像；含 unsloth GGUF 量化大小），旧版 v4.1-flash 标注为被取代；去掉源列表内 13 处重复链接。2026-12 增补 Qwen4-35B-A3B（Apache-2.0，35B MoE、约 3.8B 激活，1M 上下文）。",
   "categories": [
