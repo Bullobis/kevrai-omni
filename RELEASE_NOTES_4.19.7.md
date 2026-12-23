@@ -25,6 +25,7 @@
 ### 5. CI 依赖审计门与静态告警
 - `package.json` 增加按父包限定的 `overrides`：`minimatch 11.0.22`、`plist 6.0.2`、`semver 7.8.6`、`tar 8.2.0`，重新生成 lock 后本地 `npm audit` 报告 **0 vulnerabilities**，`npm ls --all` invalid=0；`electron-builder --linux --dir` 打包冒烟 EXIT=0。
 - `scripts/audit_catalog_liveness.py` 的 3 条 ruff 告警（BLE001、两处 ISC004）修复，`ruff check` 全通过。
+- `pip-audit` 门：CI 复核发现 Pillow 13.0.0（`requirements.txt` 传递依赖）命中 CVE-2026-137940，修复版本 13.1.0 截至 2026-12-24 尚未发布到 PyPI；本应用不使用 ImageMath 的整除/取模路径，按标准流程在 CI 中显式豁免该 CVE 并写明移除条件（Pillow 13.1.0 发布后移除），其余依赖 0 漏洞。
 
 ### 6. 目录与事实核查（2026-12-24）
 - `magi2-preview`：复核确认上游 vLLM-Omni 已原生支持（仍需 8 卡），但本应用未集成 vLLM-Omni，更新说明为“已核实、暂不可本地运行”；`magi2-480b`：12-24 复核权重仍未开源，维持 coming_soon。

@@ -292,6 +292,7 @@
 | 模板解析不执行 Jinja、只 5 类家族 | `chat_template.py` 新增 `render_with_jinja`（Jinja2 `ImmutableSandboxedEnvironment`，注册 `raise_exception`/`tojson`/`strftime_now`，输出 16MiB 上限）与 `render_auto` 三级策略（Jinja → 家族兜底 → none）；新增 phi3/phi/zephyr/llama2 家族检测与渲染；新 API `POST /api/chat-template/render` | 已关闭 |
 | DSH 连接器生态 | 新增“导入外部配置”：解析本机 Claude Code（`~/.claude.json`、`~/.claude/settings.json`）、Codex（`~/.codex/config.toml`）、Cursor（`~/.cursor/mcp.json`）的 MCP 服务器定义并导入，设置页 MCP 面板新增按钮；重名/非法条目跳过并报告 | 已关闭（导入式，非官方 OAuth 连接器目录） |
 | CI `dependency audit (high/critical)` | `package.json` 增加按父包限定的 `overrides`（minimatch 11.0.22、plist 6.0.2、semver 7.8.6、tar 8.2.0）；重生成 lock 后本地 `npm audit` = 0 漏洞、`npm ls --all` invalid=0；`electron-builder --linux --dir` 打包 EXIT=0 | 已关闭，待 CI 复核 |
+| `pip-audit` 门（12-24 CI 复核） | 发现 Pillow 13.0.0 命中 CVE-2026-137940（ImageMath INT32_MIN / -1 崩溃）；修复版本 13.1.0 尚未上 PyPI，本应用不走该路径，CI 显式 `--ignore-vuln CVE-2026-137940` 并写明 13.1.0 发布后移除；本地复跑 `No known vulnerabilities found, 1 ignored` | 已评估豁免 |
 | `audit_catalog_liveness.py` 3 条 ruff 告警 | 183 行盲捕异常加 `noqa: BLE001` 说明；352/357 行隐式拼接改为显式括号字符串；`ruff check` 通过 | 已关闭 |
 | magi2 两条 unsupported | 复核：`magi2-preview`（Apache-2.0，约 307GB）上游已由 vLLM-Omni 原生支持（2026-10-12，仍需 8×Hopper 等），但本应用不集成 vLLM-Omni；`magi2-480b` 12-24 复核权重仍未开源。更新目录 `availability_note` 写明依据，维持不可本地运行 | 已核实并说明 |
 | 未核实：DeepSeek Harness “3” | 复核：不存在名为 Harness 3 的正式版本，最新为 `dsh-v0.3.0-rc.4`（2026-12-17，MIT；GitHub 近 29.8 万 star/3.75 万 fork） | 已核实 |

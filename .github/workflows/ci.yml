@@ -426,7 +426,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install pip-audit
-          python -m pip_audit -r python/requirements.txt
+          # CVE-2026-137940 (Pillow ImageMath INT32_MIN / -1 crash): fixed in
+          # Pillow 13.1.0, which is not on PyPI yet (13.0.0 is latest,
+          # 2026-12-24). Reachable only if an app runs ImageMath divide or
+          # modulo with a -1 operand on a crafted TIFF; Kevrai does neither.
+          # Remove this ignore once Pillow 13.1.0+ ships.
+          python -m pip_audit -r python/requirements.txt --ignore-vuln CVE-2026-137940
 
   # ------------------------------------------------------------------
   # 6. build — best-effort packaging smoke (NOT a required gate)
