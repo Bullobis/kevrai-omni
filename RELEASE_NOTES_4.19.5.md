@@ -64,4 +64,18 @@
 - 新增模型若不想保留：删除 `catalog/models.json` 中对应 8 个 id 即可（不影响已下载模型文件）；
 - 安装包 SHA256 见 Release 附件 `SHA256SUMS.txt`（下方发布页同时列出）。
 
+## 安装包 SHA256（v4.19.5，2026-12-23 构建产物）
+
+| 文件 | SHA256 |
+|---|---|
+| `Kevrai-Omni-4.19.5-amd64.deb` | `db3b9823da6305d85416de36767a74ae5519f5dc122c5c5b4b8da02c6ae3b295` |
+| `Kevrai-Omni-4.19.5-arm64.dmg` | `bac1b8b4b2e4da349beac81a90e01d734af86392bf3b9664ba9e8450180dd610` |
+| `Kevrai-Omni-4.19.5-x64.dmg` | `6c741522859ad2d72349c6adc92bdbc8281fd2b5adb3dd9b7b606882a1f35fd3` |
+| `Kevrai-Omni-4.19.5-x64.exe` | `d9ae68b3f076a976234e7d88f0f4b000defb93245470f4e48a81e45673d83bba` |
+| `Kevrai-Omni-4.19.5-x64.zip` | `b208f34063607578ec5c6811d34e9999b8574b99e00a36bbcbfadc21fcf7517f` |
+| `Kevrai-Omni-4.19.5-x86_64.AppImage` | `37e80bd95b591b787ab1f1fc7fc847351efbb562f281edf46638ee493c0d24c5` |
+| `sidecar-linux-x64.tar.gz` | `e73eb50bb3a48a88ab1bf7eecaa9a136682dcab4fdb56d4a772a03ad8f8ae755` |
+
+完整清单同时见 Release 附件 `SHA256SUMS.txt`（校验：`sha256sum -c SHA256SUMS.txt`）。
+
 执行 `/path/to/kevrai-omni` 前建议等下一次启动自动更新或直接下载新安装包覆盖安装。
