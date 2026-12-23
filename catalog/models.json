@@ -1,6 +1,6 @@
 {
-  "version": "4.19.6",
-  "updated": "2026-12-23",
+  "version": "4.19.7",
+  "updated": "2026-12-24",
   "notice": "2026-12-23 增补经 HF API 核实的 8 个新模型：Mistral 5 Nano/Flash Preview（NemoChonk 95B-A7B / 422B-A24B，2026-12-17，Mistral 5 Ecosystem Open-Weight License）、Nemotron-Labs Cascade-3-30B-A3B（2026-12-18，OpenMDW-1.1）、Ling-3.2-flash（2026-12-07，MIT，560B-A25B）、ZAYA1.5-8B-Diffusion（2026-12-09，Apache-2.0）、Apple FLiTo（2026-12，apple-amlr 仅限非商业研究）、VisionPsy2-850M/490M（2026-12-03，Apache-2.0）。2026-12-17 增补 DeepSeek-V4.1-Flash-1214 / -1017（MIT，约 763B / 510.3 GB，1M 上下文，原生图像；含 unsloth GGUF 量化大小），旧版 v4.1-flash 标注为被取代；去掉源列表内 13 处重复链接。2026-12 增补 Qwen4-35B-A3B（Apache-2.0，35B MoE、约 3.8B 激活，1M 上下文）。",
   "categories": [
     {
@@ -6240,8 +6240,8 @@
       "owner": "Sand.ai（三呆科技）",
       "release_state": "external_only",
       "downloadable": false,
-      "availability_note": "权重已开放，但官方只提供 8×Hopper 的 torchrun 推理，本应用暂无适配；可在 GitHub/HuggingFace 获取原始仓库。",
-      "description": "Sand.ai（三呆科技）2026-08 开放的 114B 总参 / 约 6B 激活音画同生视频模型，官方仓库约 307GB、需 8 张 Hopper，单次仅 10 秒；官方用 torchrun，自研算子，本应用暂无本地适配。",
+      "availability_note": "权重已开放（Apache-2.0，约 307GB），官方只提供 8×Hopper 的 torchrun 推理；上游 vLLM-Omni 已原生支持该模型（2026-10-12 起，Moore Threads MUSA 上验证，仍需 8 卡），但本应用不集成 vLLM-Omni 引擎，故仍标记为不可本地运行；可在 GitHub/HuggingFace 获取原始仓库。",
+      "description": "Sand.ai（三呆科技）2026-08 开放的 114B 总参 / 约 6B 激活音画同生视频模型，官方仓库约 307GB、需 8 张 Hopper，单次仅 10 秒；官方用 torchrun，自研算子，本应用未集成 vLLM-Omni，暂无本地适配。",
       "sources": [
         "https://huggingface.co/sand-ai/MAGI-2-preview/",
         "https://hf-mirror.com/sand-ai/MAGI-2-preview/",
@@ -6331,7 +6331,7 @@
       "owner": "Sand.ai（三呆科技）",
       "release_state": "coming_soon",
       "downloadable": false,
-      "availability_note": "480B 旗舰权重尚未开放；当前仅 114B Preview 可下载，官方称将尽快开源。",
+      "availability_note": "480B 旗舰权重尚未开放（2026-12-24 复核仍未发布）；当前仅 114B Preview 可下载，官方称将尽快开源。",
       "description": "Sand.ai（三呆科技）2026-11-24 发布的 480B 总参 / 约 28B 激活 MoE 音画同生视频旗舰：原生 30 秒 1080p 25fps，支持最多 20 路图像/视频/音频参考、精确时间线与视频编辑；AA Video Arena v2.1 四任务平均 Elo 1150.3，较 114B Preview 提升 151.8。官方已在博客宣布将尽快开源 480B 权重，当前仓库与权重尚未发布。",
       "sources": [
         "https://sand.ai/blog/magi-2/",

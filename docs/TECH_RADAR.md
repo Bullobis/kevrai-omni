@@ -278,3 +278,26 @@
 | 审阅 UI / 连接器生态（DSH） | 轨迹 JSON 可下载供离线审阅；未做完整代码审阅界面，连接器以 MCP MRTR 与现 MCP 管理为主 | 部分追平，剩余保持 P3 | `RELEASE_NOTES_4.19.6.md` |
 
 限制与回滚：MRTR 无 UI 表单，默认拒绝；不执行 Jinja，仅字符串检查；轨迹不含 scratchpad token；回滚仅需退回 4.19.5（无数据迁移）。模板识别家族规则是字符串启发式，新模板未命中会返回 `unknown` 而非猜测。
+
+---
+
+### 2026-12-24 继续收口轮：把“仍落后”的每一条都做完（v4.19.7）
+
+用户明确要求“把所有的没做到的全部都去继续干”。本轮逐项关闭 12-23 列出的 P2 遗留，并把 5 个未核实项逐一查清（检索时间 2026-12-24）：
+
+| 遗留项 | 本轮动作 | 状态 |
+|---|---|---|
+| MRTR 应用内交互表单 | 后端新增待处理输入队列 + `GET /api/mcp/input-requests`、`POST /api/mcp/input-requests/{id}`；侧车启动时注册 UI 处理器（等待 90s，超时 decline）。前端新模块 `mcp-input.js` 轮询并渲染 JSON Schema 表单（string/number/boolean/enum/array），支持接受/拒绝/Esc；Electron IPC/preload/api 已接线 | 已关闭 |
+| 完整审阅界面 | Agent 页新增“审阅轨迹”按钮与弹窗：调用 trace `?replay=1`，展示校验摘要与按时间顺序的步骤/工具调用/结果时间线，并在弹窗内直接下载 JSON | 已关闭（只读回放） |
+| 模板解析不执行 Jinja、只 5 类家族 | `chat_template.py` 新增 `render_with_jinja`（Jinja2 `ImmutableSandboxedEnvironment`，注册 `raise_exception`/`tojson`/`strftime_now`，输出 16MiB 上限）与 `render_auto` 三级策略（Jinja → 家族兜底 → none）；新增 phi3/phi/zephyr/llama2 家族检测与渲染；新 API `POST /api/chat-template/render` | 已关闭 |
+| DSH 连接器生态 | 新增“导入外部配置”：解析本机 Claude Code（`~/.claude.json`、`~/.claude/settings.json`）、Codex（`~/.codex/config.toml`）、Cursor（`~/.cursor/mcp.json`）的 MCP 服务器定义并导入，设置页 MCP 面板新增按钮；重名/非法条目跳过并报告 | 已关闭（导入式，非官方 OAuth 连接器目录） |
+| CI `dependency audit (high/critical)` | `package.json` 增加按父包限定的 `overrides`（minimatch 11.0.22、plist 6.0.2、semver 7.8.6、tar 8.2.0）；重生成 lock 后本地 `npm audit` = 0 漏洞、`npm ls --all` invalid=0；`electron-builder --linux --dir` 打包 EXIT=0 | 已关闭，待 CI 复核 |
+| `audit_catalog_liveness.py` 3 条 ruff 告警 | 183 行盲捕异常加 `noqa: BLE001` 说明；352/357 行隐式拼接改为显式括号字符串；`ruff check` 通过 | 已关闭 |
+| magi2 两条 unsupported | 复核：`magi2-preview`（Apache-2.0，约 307GB）上游已由 vLLM-Omni 原生支持（2026-10-12，仍需 8×Hopper 等），但本应用不集成 vLLM-Omni；`magi2-480b` 12-24 复核权重仍未开源。更新目录 `availability_note` 写明依据，维持不可本地运行 | 已核实并说明 |
+| 未核实：DeepSeek Harness “3” | 复核：不存在名为 Harness 3 的正式版本，最新为 `dsh-v0.3.0-rc.4`（2026-12-17，MIT；GitHub 近 29.8 万 star/3.75 万 fork） | 已核实 |
+| 未核实：Apple FastFrames 许可 | 代码：Apple Sample Code License；LingBot 部分沿用 CC BY-NC-SA 4.0；权重 `apple/FastFrames-S`/`-L`：Apple 研究模型许可（apple-amlr），仅非商业研究/学术用途 | 已核实 |
+| 未核实：Nemotron-Labs-Image-30B-A3B 许可 | NVIDIA License，仅非商业研究与评估（section 3.3 保留 NVIDIA 商业例外）；非 Diffusers，附 vLLM 推理代码，官方示例 4×H100 80GB | 已核实 |
+| 未核实：ZAYA1.5 llama.cpp 支持 | 官方发布 GGUF 仓库 `Zyphra/ZAYA1.5-8B-Diffusion-GGUF`（Q4_K_M 5.61GB 等 5 档），Zaya1 架构 2026-11-18 并入 llama.cpp 主干；GGUF 路径为自回归解码（扩散加速仅 vLLM 专用镜像） | 已核实 |
+| 未核实：sgl-project.github.io 503 | 2026-12-24 复访返回 200（SGLang 文档首页正常），确认为瞬时故障 | 已核实 |
+
+**剩余边界（非遗忘）**：Jinja 沙箱与 vLLM/llama.cpp 上游模板运行时仍有细微差异（仅支持标准过滤器/全局函数）；审阅界面是只读回放，不做 PR 级代码审阅；连接器以 MCP + 外部配置导入为主，不含各 SaaS 官方 OAuth 连接器与 IM 机器人插件。以上均记录在 `RELEASE_NOTES_4.19.7.md`。

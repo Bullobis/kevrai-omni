@@ -374,7 +374,11 @@ async def _lifespan(app: FastAPI):
     app.state.music = music_runtime.MusicManager(APP_ROOT)
     # Remote MCP (Model Context Protocol) server client manager.
     from .mcp_manager import MCPManager
-    app.state.mcp = MCPManager(APP_ROOT)
+    _mcp = MCPManager(APP_ROOT)
+    # 2026-07-28 MRTR: surface interactive input requests to the UI and wait
+    # for the user's answer (timeout -> decline) instead of blindly declining.
+    _mcp.set_input_handler(_mcp.wait_for_user_input)
+    app.state.mcp = _mcp
     # Dual-source hub registry (HF + ModelScope + curated). Adapters own their
     # httpx clients, so the lifespan must aclose() them on shutdown. Wire the
     # lifespan handle to the *process singleton* (get_registry), NOT a fresh
@@ -6828,9 +6832,7 @@ def agent_export_trace(request: Request, session_id: str,
     )
 
 
-@app.get("/api/chat-template/inspect")
-def chat_template_inspect(request: Request, path: str = "") -> dict[str, Any]:
-    """Inspect the chat template of a local model inside MODELS_DIR."""
+def _resolve_model_path(path: str) -> Path:
     rel = (path or "").strip()
     if not rel:
         raise HTTPException(status_code=400, detail="path is required")
@@ -6841,8 +6843,42 @@ def chat_template_inspect(request: Request, path: str = "") -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="path must be inside models dir")
     if not full.exists():
         raise HTTPException(status_code=404, detail="model path not found")
+    return full
+
+
+@app.get("/api/chat-template/inspect")
+def chat_template_inspect(request: Request, path: str = "") -> dict[str, Any]:
+    """Inspect the chat template of a local model inside MODELS_DIR."""
+    full = _resolve_model_path(path)
     from .chat_template import inspect_chat_template
     return inspect_chat_template(full)
+
+
+class ChatTemplateRenderReq(BaseModel):
+    path: str = Field(default="", max_length=1000)
+    messages: list[dict[str, Any]] = Field(default_factory=list)
+    add_generation_prompt: bool = True
+    tools: list[dict[str, Any]] = Field(default_factory=list)
+    prefer_jinja: bool = True
+
+
+@app.post("/api/chat-template/render")
+def chat_template_render(request: Request,
+                         req: ChatTemplateRenderReq) -> dict[str, Any]:
+    """Render messages with a local model's own template (Jinja sandbox first,
+    reviewed family fallback second).  Never raises for template errors: the
+    response carries ``method`` + ``errors`` so the caller can show them."""
+    full = _resolve_model_path(req.path)
+    if not req.messages:
+        raise HTTPException(status_code=400, detail="messages is required")
+    from .chat_template import render_auto
+    try:
+        return render_auto(full, req.messages,
+                           add_generation_prompt=req.add_generation_prompt,
+                           tools=req.tools or None,
+                           prefer_jinja=req.prefer_jinja)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
 
 
 # ---------------------------------------------------------------------------
@@ -6938,6 +6974,35 @@ async def mcp_call_tool(request: Request, server_id: str,
     except MCPError as e:
         raise HTTPException(status_code=502, detail=str(e)) from None
 
+
+
+@app.post("/api/mcp/import-external")
+def mcp_import_external(request: Request) -> dict[str, Any]:
+    """Import MCP servers from local Claude Code / Codex / Cursor configs."""
+    return request.app.state.mcp.import_external_configs()
+
+
+@app.get("/api/mcp/input-requests")
+def mcp_list_input_requests(request: Request) -> dict[str, Any]:
+    """Pending MRTR input requests (2026-07-28 input_required) for the UI."""
+    return {"requests": request.app.state.mcp.list_pending_inputs()}
+
+
+class McpInputAnswerReq(BaseModel):
+    action: str = Field(default="decline", max_length=16)
+    content: dict[str, Any] = Field(default_factory=dict)
+
+
+@app.post("/api/mcp/input-requests/{request_id}")
+def mcp_respond_input(request: Request, request_id: str,
+                      req: McpInputAnswerReq) -> dict[str, Any]:
+    """Answer a pending MRTR request; the waiting tool call resumes."""
+    from .mcp_manager import MCPConfigError
+    try:
+        return request.app.state.mcp.submit_input(
+            request_id, req.action, req.content)
+    except MCPConfigError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from None
 
 
 @app.get("/api/agent/skills")

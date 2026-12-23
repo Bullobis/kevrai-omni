@@ -1215,7 +1215,20 @@
     "workspaceSaved": "代码工作区已切换：{root}",
     "workspaceResetDone": "已恢复默认工作区：{root}",
     "workspaceSaveFailed": "切换工作区失败：{err}",
-    "workspaceLoadFailed": "读取工作区失败：{err}"
+    "workspaceLoadFailed": "读取工作区失败：{err}",
+    "traceView": "审阅轨迹",
+    "traceViewTitle": "会话轨迹审阅",
+    "traceClose": "关闭",
+    "traceLoading": "正在加载轨迹…",
+    "traceSummary": "{steps} 步 · {calls} 次工具调用 · {state}",
+    "traceValid": "结构校验通过",
+    "traceInvalid": "存在结构问题",
+    "traceObservation": "结果",
+    "traceUser": "用户",
+    "traceSystem": "系统",
+    "traceAgent": "助手",
+    "traceEmpty": "该会话还没有可回放的事件。",
+    "traceLoadFailed": "加载轨迹失败：{err}"
   },
   "mnn": {
     "title": "MNN 推理引擎（阿里巴巴开源）",
@@ -1546,7 +1559,18 @@
     "noTools": "该服务器没有提供工具。",
     "params": "参数",
     "called": "已调用工具 {tool}，结果：",
-    "callFailed": "调用失败：{err}"
+    "callFailed": "调用失败：{err}",
+    "inputTitle": "MCP 服务器需要你的输入",
+    "inputHint": "服务器在完成这次工具调用前请求补充信息。",
+    "inputTool": "工具",
+    "inputAccept": "发送",
+    "inputDecline": "拒绝",
+    "inputNoFields": "该请求没有表单字段，点击“发送”即确认。",
+    "inputSent": "已把回答发送给 MCP 服务器。",
+    "inputFailed": "发送失败：{err}",
+    "importExternal": "导入外部配置",
+    "importDone": "已从本机 Claude Code / Codex / Cursor 配置导入 {added} 个 MCP 服务器，跳过 {skipped} 个。",
+    "importFailed": "导入失败：{err}"
   },
   "scheduler": {
     "nav": "计划任务",

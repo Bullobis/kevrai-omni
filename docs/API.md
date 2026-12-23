@@ -527,10 +527,19 @@ curl http://127.0.0.1:17890/v1/chat/completions \
 
 ---
 
-## Agent 轨迹与模板检查（4.19.6）
+## Agent 轨迹与模板检查（4.19.6 / 4.19.7）
 
 - `GET /api/agent/sessions/{session_id}/trace`：下载会话的 ATIF-v1.0 轨迹 JSON（`steps` 含 source/message/tool_calls/observation 与 `validation`）。加 `?replay=1` 返回 `{trace, summary, events}` 扁平回放时间线（不重跑工具）。
 - `GET /api/chat-template/inspect?path=<相对 MODELS_DIR 的路径>`：读取本地模型 GGUF 元数据或 `tokenizer_config.json`，返回模板家族、推理/工具标记、BOS/EOS id；路径被限制在 models 目录内，越界返回 400。
+
+---
+
+### 4.19.7 补充
+
+- `POST /api/chat-template/render`：body `{path, messages, add_generation_prompt?, tools?, prefer_jinja?}`。优先在 Jinja2 不可变沙箱中执行模型自带模板（`method="jinja"`），失败/禁用时回退到已审阅的家族渲染器（`method="family_fallback"`），都不行返回 `method="none"` 与 `errors`，不抛 500。
+- `GET /api/mcp/input-requests`：列出当前等待用户回答的 MRTR `input_required` 请求（`id/tool/message/requestedSchema/url/expires_at`）。
+- `POST /api/mcp/input-requests/{request_id}`：body `{action: "accept"|"decline"|"cancel", content: {...}}`；回答后阻塞中的工具调用恢复，未知 id 返回 404，超时（默认 90s）自动 decline。
+- `POST /api/mcp/import-external`：从本机 `~/.claude.json`、`~/.claude/settings.json`、`~/.codex/config.toml`、`~/.cursor/mcp.json` 导入 MCP 服务器（stdin/stdout 的 stdio、streamable HTTP、SSE）；重名/不合法条目跳过并逐条说明。
 
 ---
 

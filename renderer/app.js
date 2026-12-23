@@ -827,6 +827,12 @@ async function bootstrap() {
     });
   } catch (_) { /* 分组是渐进增强，失败不影响主流程 */ }
 
+  // v4.19.7 — MRTR 交互输入：轮询待处理的 MCP input_required 请求并弹表单
+  try {
+    const { startMcpInputPolling } = await import("./modules/mcp-input.js");
+    startMcpInputPolling();
+  } catch (_) { /* 轮询是渐进增强，失败不影响主流程 */ }
+
   // v3.0.0 — Token field show/hide toggle
   document.querySelectorAll(".token-toggle").forEach((btn) => {
     btn.addEventListener("click", () => {

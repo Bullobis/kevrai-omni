@@ -1215,7 +1215,20 @@
     "workspaceSaved": "Coding workspace changed to: {root}",
     "workspaceResetDone": "Default workspace restored: {root}",
     "workspaceSaveFailed": "Could not change workspace: {err}",
-    "workspaceLoadFailed": "Could not load workspace: {err}"
+    "workspaceLoadFailed": "Could not load workspace: {err}",
+    "traceView": "Review trace",
+    "traceViewTitle": "Session trace review",
+    "traceClose": "Close",
+    "traceLoading": "Loading trace…",
+    "traceSummary": "{steps} steps · {calls} tool calls · {state}",
+    "traceValid": "structure OK",
+    "traceInvalid": "structure issues",
+    "traceObservation": "Result",
+    "traceUser": "User",
+    "traceSystem": "System",
+    "traceAgent": "Agent",
+    "traceEmpty": "No events in this session yet.",
+    "traceLoadFailed": "Failed to load trace: {err}"
   },
   "mnn": {
     "title": "MNN inference engine (Alibaba open-source)",
@@ -1546,7 +1559,18 @@
     "noTools": "This server exposes no tools.",
     "params": "Parameters",
     "called": "Called tool {tool}. Result:",
-    "callFailed": "Call failed: {err}"
+    "callFailed": "Call failed: {err}",
+    "inputTitle": "MCP server needs your input",
+    "inputHint": "The server asked for extra information before completing this tool call.",
+    "inputTool": "Tool",
+    "inputAccept": "Send",
+    "inputDecline": "Decline",
+    "inputNoFields": "This request has no form fields; Send confirms it.",
+    "inputSent": "Answer sent to the MCP server.",
+    "inputFailed": "Could not send answer: {err}",
+    "importExternal": "Import external",
+    "importDone": "Imported {added} MCP server(s) from local Claude Code / Codex / Cursor configs; skipped {skipped}.",
+    "importFailed": "Import failed: {err}"
   },
   "scheduler": {
     "nav": "Scheduled tasks",

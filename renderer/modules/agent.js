@@ -83,6 +83,7 @@ function _renderShell() {
           <button id="agent-new-btn" class="btn btn-sm" title="${t("agent.newSessionTitle")}">${t("agent.newSession")}</button>
           <button id="agent-rename-btn" class="btn btn-sm ghost" title="${t("agent.renameTitle")}">${t("agent.rename")}</button>
           <button id="agent-export-btn" class="btn btn-sm ghost" title="${t("agent.exportSessionTitle")}">${t("agent.exportSession")}</button>
+          <button id="agent-trace-view-btn" class="btn btn-sm ghost" title="${t("agent.traceViewTitle")}">${t("agent.traceView")}</button>
           <button id="agent-trace-btn" class="btn btn-sm ghost" title="${t("agent.exportTraceTitle")}">${t("agent.exportTrace")}</button>
         </div>
       </header>
@@ -352,6 +353,11 @@ function _wireEvents(root) {
         toast(t("agent.exportTraceFailed", { err: err.message || err }), { kind: "err" });
       }
     });
+  }
+
+  const traceViewBtn = $("#agent-trace-view-btn", root);
+  if (traceViewBtn) {
+    traceViewBtn.addEventListener("click", () => openTraceReview(_sessionId).catch(() => {}));
   }
 
   const brainSelect = $("#agent-brain-select", root);
@@ -1752,4 +1758,124 @@ async function _regenerate() {
   } finally {
     _busy = false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// v4.19.7 — trace review modal (ATIF replay timeline, read-only)
+// ---------------------------------------------------------------------------
+function _ensureTraceModal() {
+  let root = document.getElementById("agent-trace-dialog");
+  if (root) return root;
+  root = document.createElement("div");
+  root.id = "agent-trace-dialog";
+  root.className = "agent-modal";
+  root.hidden = true;
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-modal", "true");
+  const card = document.createElement("div");
+  card.className = "agent-modal-card agent-trace-card";
+  root.appendChild(card);
+  document.body.appendChild(root);
+  return root;
+}
+
+function _traceEventNode(ev) {
+  const row = document.createElement("div");
+  row.className = `agent-trace-event agent-trace-${ev.kind}`;
+  const badge = document.createElement("span");
+  badge.className = "agent-trace-badge";
+  badge.textContent = ev.kind === "tool_call" ? "🔧 " + (ev.tool_name || "tool")
+    : ev.kind === "observation" ? "📥 " + t("agent.traceObservation")
+    : ev.source === "user" ? "🧑 " + t("agent.traceUser")
+    : ev.source === "system" ? "⚙️ " + t("agent.traceSystem") : "🤖 " + t("agent.traceAgent");
+  row.appendChild(badge);
+  if (ev.kind === "tool_call") {
+    const pre = document.createElement("pre");
+    pre.className = "agent-trace-args";
+    try { pre.textContent = JSON.stringify(ev.tool_args ?? {}, null, 2); }
+    catch (_) { pre.textContent = String(ev.tool_args); }
+    row.appendChild(pre);
+  } else {
+    const body = document.createElement("div");
+    body.className = "agent-trace-text";
+    body.textContent = ev.text || "";
+    row.appendChild(body);
+  }
+  return row;
+}
+
+async function openTraceReview(sessionId) {
+  const root = _ensureTraceModal();
+  const card = root.querySelector(".agent-modal-card");
+  card.replaceChildren();
+  const head = document.createElement("div");
+  head.className = "agent-modal-head";
+  const h3 = document.createElement("h3");
+  h3.textContent = t("agent.traceViewTitle");
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "agent-modal-close";
+  close.setAttribute("aria-label", t("agent.traceClose"));
+  close.textContent = "×";
+  head.append(h3, close);
+  const body = document.createElement("div");
+  body.className = "agent-trace-body";
+  body.textContent = t("agent.traceLoading");
+  card.append(head, body);
+  root.hidden = false;
+  close.addEventListener("click", () => { root.hidden = true; });
+
+  let payload;
+  try {
+    payload = unwrap(await api.agentExportTrace(sessionId, 1));
+  } catch (err) {
+    body.textContent = t("agent.traceLoadFailed", { err: err.message || err });
+    return;
+  }
+  const summary = payload.summary || {};
+  const ok = (payload.trace && payload.trace.validation && payload.trace.validation.ok) !== false;
+  const meta = document.createElement("p");
+  meta.className = "hint";
+  meta.textContent = t("agent.traceSummary", {
+    steps: summary.steps ?? 0,
+    calls: summary.tool_calls ?? 0,
+    state: ok ? t("agent.traceValid") : t("agent.traceInvalid"),
+  });
+  const timeline = document.createElement("div");
+  timeline.className = "agent-trace-timeline";
+  const events = payload.events || [];
+  if (!events.length) {
+    const p = document.createElement("p");
+    p.className = "mut tiny";
+    p.textContent = t("agent.traceEmpty");
+    timeline.appendChild(p);
+  } else {
+    for (const ev of events) timeline.appendChild(_traceEventNode(ev));
+  }
+  const foot = document.createElement("div");
+  foot.className = "mcp-input-foot";
+  const dl = document.createElement("button");
+  dl.type = "button";
+  dl.className = "btn btn-sm";
+  dl.textContent = t("agent.exportTrace");
+  dl.addEventListener("click", async () => {
+    try {
+      const trace = unwrap(await api.agentExportTrace(sessionId));
+      const text = typeof trace === "string" ? trace : JSON.stringify(trace, null, 2);
+      const blob = new Blob([text], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `session-${sessionId.slice(0, 8)}-trace.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 1000);
+      toast(t("agent.exportTraceDone"), { kind: "ok" });
+    } catch (err) {
+      toast(t("agent.exportTraceFailed", { err: err.message || err }), { kind: "err" });
+    }
+  });
+  foot.appendChild(dl);
+  body.replaceChildren(meta, timeline, foot);
 }

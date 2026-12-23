@@ -3044,11 +3044,19 @@ function registerIpc() {
       { method: "POST", body: { title } }));
   ipcMain.handle("kevrai:agent-export-session", async (_e, sessionId) =>
     sidecarFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/export`));
-  ipcMain.handle("kevrai:agent-export-trace", async (_e, sessionId) =>
-    sidecarFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/trace`));
+  ipcMain.handle("kevrai:agent-export-trace", async (_e, sessionId, replay) =>
+    sidecarFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/trace` +
+      (replay ? "?replay=1" : "")));
   // ----- Remote MCP servers -----
   ipcMain.handle("kevrai:mcp-list-servers", async () =>
     sidecarFetch("/api/mcp/servers"));
+  ipcMain.handle("kevrai:mcp-import-external", async () =>
+    sidecarFetch("/api/mcp/import-external", { method: "POST", body: {} }));
+  ipcMain.handle("kevrai:mcp-input-requests", async () =>
+    sidecarFetch("/api/mcp/input-requests"));
+  ipcMain.handle("kevrai:mcp-respond-input", async (_e, requestId, action, content) =>
+    sidecarFetch(`/api/mcp/input-requests/${encodeURIComponent(requestId)}`,
+      { method: "POST", body: { action, content: content || {} } }));
   ipcMain.handle("kevrai:mcp-add-server", async (_e, server) =>
     sidecarFetch("/api/mcp/servers", { method: "POST", body: server }));
   ipcMain.handle("kevrai:mcp-remove-server", async (_e, serverId) =>

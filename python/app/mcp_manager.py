@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import json
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -36,6 +37,12 @@ HANDSHAKE_TIMEOUT = 30.0
 # freeze the whole chat turn. 60s is long enough for real remote tools and
 # short enough that the user sees an error instead of a spinner that never ends.
 CALL_TIMEOUT = 60.0
+
+# How long a 2026-07-28 MRTR ``input_required`` request waits for the user to
+# answer in the UI before the client declines it.  Long enough to notice the
+# dialog and fill a short form, short enough that an unattended agent turn does
+# not hang forever.
+INPUT_WAIT_TIMEOUT = 90.0
 
 # Shell interpreters that must never be configured as an MCP stdio command.
 # ``StdioServerParameters`` spawns the command as an argv list (no ``shell=True``),
@@ -96,6 +103,10 @@ class MCPManager:
         # for every ``input_required`` request a 2026-07-28 server sends back.
         # Without one, elicitation requests are declined (never auto-accepted).
         self._input_handler: Any = None
+        self._input_lock = threading.Lock()
+        self._pending_inputs: dict[str, dict[str, Any]] = {}
+        self._input_events: dict[str, threading.Event] = {}
+        self._input_results: dict[str, dict[str, Any]] = {}
 
     def set_input_handler(self, handler: Any) -> None:
         """Register a callback for MRTR ``input_required`` requests.
@@ -356,6 +367,7 @@ class MCPManager:
                 info = {
                     "id": req_id,
                     "method": method,
+                    "tool": tool,
                     "message": getattr(params, "message", "") or "",
                     "requestedSchema": getattr(params, "requested_schema", None)
                     or getattr(params, "requestedSchema", None),
@@ -489,6 +501,104 @@ class MCPManager:
                 })
         return out
 
+    # -------------------------------------------- external config import
+    def import_external_configs(self, paths: list[str] | None = None) -> dict[str, Any]:
+        """Import MCP servers defined by Claude Code / Codex / Cursor configs.
+
+        Only adds servers that do not already exist (case-insensitive name).
+        Never raises for a bad/missing file; each file's status is reported.
+        """
+        result: dict[str, Any] = {
+            "files": [], "added": [], "skipped": [], "errors": [],
+        }
+        targets = paths if paths is not None else _default_external_configs()
+        for raw_path in targets:
+            path = str(Path(raw_path).expanduser())
+            entry: dict[str, Any] = {"path": path, "status": "missing", "added": 0}
+            result["files"].append(entry)
+            if not Path(path).is_file():
+                continue
+            try:
+                servers = parse_external_mcp_config(path)
+            except Exception as e:  # noqa: BLE001 - report per-file, keep going
+                entry["status"] = "error"
+                result["errors"].append(f"{path}: {e}")
+                continue
+            entry["status"] = "ok"
+            entry["entries"] = len(servers)
+            for srv in servers:
+                try:
+                    self.add_server(
+                        srv["name"], srv["transport"], srv.get("url", ""),
+                        srv.get("enabled", True),
+                        command=srv.get("command", ""),
+                        args=srv.get("args") or [],
+                        env=srv.get("env") or {},
+                        cwd=srv.get("cwd", ""),
+                    )
+                    result["added"].append(srv["name"])
+                    entry["added"] += 1
+                except MCPConfigError as e:
+                    result["skipped"].append({"name": srv["name"], "reason": str(e)})
+        return result
+
+    # ------------------------------------------------- interactive input (MRTR)
+    def list_pending_inputs(self) -> list[dict[str, Any]]:
+        """MRTR requests currently waiting for a user answer (oldest first)."""
+        with self._input_lock:
+            return [dict(v) for v in self._pending_inputs.values()]
+
+    def submit_input(self, request_id: str, action: str,
+                     content: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Answer a pending MRTR request.  Raises MCPConfigError if unknown."""
+        if action not in ("accept", "decline", "cancel"):
+            raise MCPConfigError("action must be accept, decline or cancel")
+        with self._input_lock:
+            if request_id not in self._pending_inputs:
+                raise MCPConfigError(f"input request not found: {request_id}")
+            ev = self._input_events.get(request_id)
+            self._input_results[request_id] = {
+                "action": action, "content": dict(content or {}),
+            }
+            pending = self._pending_inputs.get(request_id)
+        if ev is not None:
+            ev.set()
+        return {"ok": True, "id": request_id, "action": action,
+                "tool": (pending or {}).get("tool", "")}
+
+    async def wait_for_user_input(self, info: dict[str, Any]) -> dict[str, Any] | None:
+        """Default UI-backed MRTR handler: park the request, wait for an answer.
+
+        Runs the blocking wait in a worker thread so the sidecar event loop
+        keeps serving the polling endpoint.  Returns ``None`` (decline) when
+        the timeout passes with no answer.
+        """
+        rid = "inp_" + uuid.uuid4().hex[:10]
+        now = time.time()
+        req = {
+            "id": rid,
+            "tool": str(info.get("tool") or ""),
+            "message": str(info.get("message") or ""),
+            "requestedSchema": info.get("requestedSchema"),
+            "url": info.get("url"),
+            "created_at": now,
+            "expires_at": now + INPUT_WAIT_TIMEOUT,
+        }
+        ev = threading.Event()
+        with self._input_lock:
+            self._pending_inputs[rid] = req
+            self._input_events[rid] = ev
+        try:
+            answered = await asyncio.to_thread(ev.wait, INPUT_WAIT_TIMEOUT)
+            with self._input_lock:
+                res = self._input_results.pop(rid, None)
+            return res if answered else None
+        finally:
+            with self._input_lock:
+                self._pending_inputs.pop(rid, None)
+                self._input_events.pop(rid, None)
+                self._input_results.pop(rid, None)
+
     # ------------------------------------------------------------- sync wrappers
     def list_tools_sync(self, server_id: str) -> list[dict[str, Any]]:
         return asyncio.run(self.a_list_tools(server_id))
@@ -499,3 +609,84 @@ class MCPManager:
 
     def all_tools_sync(self) -> list[dict[str, Any]]:
         return asyncio.run(self.a_all_tools())
+
+# ---------------------------------------------------------------------------
+# External MCP config import (Claude Code / Codex / Cursor)
+# ---------------------------------------------------------------------------
+def _default_external_configs() -> list[str]:
+    return [
+        "~/.claude.json",
+        "~/.claude/settings.json",
+        "~/.codex/config.toml",
+        "~/.cursor/mcp.json",
+    ]
+
+
+def _server_from_entry(name: str, raw: dict[str, Any]) -> dict[str, Any] | None:
+    """Normalise one third-party mcpServers entry to add_server kwargs."""
+    nm = str(name or "").strip()
+    if not nm or not isinstance(raw, dict):
+        return None
+    url = str(raw.get("url") or raw.get("serverUrl") or "").strip()
+    command = str(raw.get("command") or "").strip()
+    enabled = raw.get("enabled", raw.get("disabled") is not True)
+    if url and not command:
+        transport = "sse" if url.rstrip("/").endswith("/sse") else "streamable-http"
+        # Claude Code's type field wins when present.
+        typ = str(raw.get("type") or raw.get("transport") or "").lower()
+        if typ in VALID_TRANSPORTS:
+            transport = typ
+        return {"name": nm, "transport": transport, "url": url,
+                "enabled": bool(enabled)}
+    if command:
+        args = raw.get("args") or []
+        if isinstance(args, str):
+            args = args.split()
+        env = raw.get("env") or {}
+        if not isinstance(env, dict):
+            env = {}
+        return {
+            "name": nm, "transport": "stdio", "command": command,
+            "args": [str(a) for a in args],
+            "env": {str(k): str(v) for k, v in env.items()},
+            "cwd": str(raw.get("cwd") or ""),
+            "enabled": bool(enabled),
+        }
+    return None
+
+
+def parse_external_mcp_config(path: str | Path) -> list[dict[str, Any]]:
+    """Read one Claude Code / Cursor JSON or Codex TOML config file."""
+    p = Path(path)
+    text = p.read_text(encoding="utf-8")
+    found: list[dict[str, Any]] = []
+    if p.suffix.lower() == ".toml":
+        import tomllib
+        data = tomllib.loads(text)
+        table = data.get("mcp_servers") or data.get("mcpServers") or {}
+        if isinstance(table, dict):
+            for name, raw in table.items():
+                srv = _server_from_entry(name, raw)
+                if srv:
+                    found.append(srv)
+        return found
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        return []
+    groups: list[dict[str, Any]] = []
+    if isinstance(data.get("mcpServers"), dict):
+        groups.append(data["mcpServers"])
+    # ~/.claude.json may also hold per-project server tables.
+    projects = data.get("projects")
+    if isinstance(projects, dict):
+        for proj in projects.values():
+            if isinstance(proj, dict) and isinstance(proj.get("mcpServers"), dict):
+                groups.append(proj["mcpServers"])
+    seen: set[str] = set()
+    for grp in groups:
+        for name, raw in grp.items():
+            srv = _server_from_entry(name, raw)
+            if srv and srv["name"].lower() not in seen:
+                seen.add(srv["name"].lower())
+                found.append(srv)
+    return found

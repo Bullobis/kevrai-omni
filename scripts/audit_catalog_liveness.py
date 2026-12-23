@@ -180,7 +180,7 @@ async def probe(client: httpx.AsyncClient, url: str, timeout: float) -> Result:
             if re.search(r"getaddrinfo|Name or service not known|Temporary failure in name resolution|nodename nor servname", msg):
                 return None, "DNS_ERROR"
             return None, "CONNECT_ERROR"
-        except Exception as ex:  # pragma: no cover
+        except Exception as ex:  # noqa: BLE001  # pragma: no cover - probe never raises
             return None, f"ERR:{type(ex).__name__}"
 
     resp, err = await one("HEAD")
@@ -349,13 +349,17 @@ def to_markdown(data: dict) -> str:
         "",
         "## Method limitations",
         "",
-        "- Auth/not-found verdicts on `huggingface.co`, `hf-mirror.com` and the TUNA mirrors are "
-        "**low-confidence**: during this run the sandbox egress returned 401 "
-        "(\"Invalid username or password\") for demonstrably public repositories while control "
-        "repositories on the same host returned 200. These rows must be re-verified interactively "
-        "and must not, on their own, be treated as gated/dead.",
-        "- High-confidence findings are those cross-checked with consistent controls: GitHub pages/API, "
-        "ModelScope model pages (200 controls), DNS resolution, and signed-CDN hosts listed without signatures.",
+        (
+            "- Auth/not-found verdicts on `huggingface.co`, `hf-mirror.com` and the TUNA mirrors are "
+            "**low-confidence**: during this run the sandbox egress returned 401 "
+            "(\"Invalid username or password\") for demonstrably public repositories while control "
+            "repositories on the same host returned 200. These rows must be re-verified interactively "
+            "and must not, on their own, be treated as gated/dead."
+        ),
+        (
+            "- High-confidence findings are those cross-checked with consistent controls: GitHub pages/API, "
+            "ModelScope model pages (200 controls), DNS resolution, and signed-CDN hosts listed without signatures."
+        ),
     ]
     lines += ["", "## Host summary", ""]
     hosts = collections.Counter(urlparse(r["url"]).netloc for r in data["results"])

@@ -8,8 +8,14 @@ GGUF header/KV section, no ``gguf`` package needed) or from a Hugging Face
 reasoning markers (``<think>`` …) and tool-call markers, and we can render a
 plain prompt for the handful of families whose wire format is unambiguous.
 
-Nothing here executes template code (no Jinja evaluation); it only inspects
-strings and applies hard-coded, reviewed renderers.
+Rendering has three tiers, from most to least faithful:
+1. ``render_with_jinja`` — when the template is a Jinja template (almost all HF
+   / GGUF ``chat_template`` strings are), evaluate it inside a locked-down
+   Jinja2 sandbox (no file/system access, size-bounded output).  This is what
+   LM Studio does, so arbitrary/new families work without code changes.
+2. ``render_chat`` — reviewed hard-coded renderers for common families, used
+   when Jinja is unavailable or the template raises.
+3. ``render_auto`` — picks the best available path for a model path + messages.
 """
 from __future__ import annotations
 
@@ -41,10 +47,13 @@ _FIXED_SIZES = {
 _FAMILY_MARKERS: list[tuple[str, tuple[str, ...]]] = [
     ("llama3", ("<|start_header_id|>", "<|eot_id|>")),
     ("gemma", ("<start_of_turn>",)),
+    ("llama2", ("<<SYS>>",)),
     ("mistral", ("[INST]",)),
     ("deepseek", ("<｜User｜>", "<｜begin▁of▁sentence｜>", "deepseek")),
     ("qwen", ("<|im_start|>", "qwen")),
     ("chatml", ("<|im_start|>",)),
+    ("phi3", ("<|user|>\n", "<|end|>\n", "<|system|>")),
+    ("zephyr", ("<|system|>", "<|user|>")),
     ("phi", ("<|user|>", "<|assistant|>", "<|end|>")),
 ]
 
@@ -192,6 +201,8 @@ def detect_family(template: str) -> str:
         return "llama3"
     if "<start_of_turn>" in low:
         return "gemma"
+    if "<<sys>>" in low:
+        return "llama2"
     if "[inst]" in low:
         return "mistral"
     if "<｜user｜>" in low or "<｜begin▁of▁sentence｜>" in low or "deepseek" in low:
@@ -199,6 +210,12 @@ def detect_family(template: str) -> str:
     if "<|im_start|>" in low:
         # Qwen's ChatML variant names itself in the template header/comments.
         return "qwen" if "qwen" in low else "chatml"
+    # Phi-3 uses <|user|>\n and <|end|>\n; Zephyr uses <|system|>/<|user|>
+    # with <|endoftext|>.  Check those before the generic phi markers.
+    if "<|system|>" in low and "<|user|>" in low:
+        return "zephyr"
+    if "<|user|>\n" in low and "<|end|>" in low:
+        return "phi3"
     if "<|user|>" in low and "<|end|>" in low:
         return "phi"
     return "unknown"
@@ -388,15 +405,181 @@ def render_chat(messages: list[dict[str, Any]], family: str) -> str:
         parts.append("<｜Assistant｜>")
         return "".join(parts)
 
+    if family == "phi3":
+        parts = []
+        if system:
+            parts.append(f"<|system|>\n{system}<|end|>\n")
+        for m in convo:
+            parts.append(f"<|{m['role']}|>\n{m['content']}<|end|>\n")
+        parts.append("<|assistant|>\n")
+        return "".join(parts)
+
+    if family == "phi":
+        parts = []
+        if system:
+            parts.append(f"<|system|>\n{system}<|end|>\n")
+        for m in convo:
+            parts.append(f"<|{m['role']}|>\n{m['content']}<|end|>\n")
+        parts.append("<|assistant|>\n")
+        return "".join(parts)
+
+    if family == "zephyr":
+        parts = []
+        if system:
+            parts.append(f"<|system|>\n{system}<|endoftext|>\n")
+        for m in convo:
+            parts.append(f"<|{m['role']}|>\n{m['content']}<|endoftext|>\n")
+        parts.append("<|assistant|>\n")
+        return "".join(parts)
+
+    if family == "llama2":
+        parts = ["<s>"]
+        first_user = True
+        for m in convo:
+            if m["role"] == "user":
+                body = m["content"]
+                if first_user and system:
+                    body = f"<<SYS>>\n{system}\n<</SYS>>\n\n{body}"
+                first_user = False
+                parts.append(f"[INST] {body} [/INST]")
+            elif m["role"] == "assistant":
+                parts.append(f" {m['content']}</s>")
+            else:
+                parts.append(f" {m['content']}")
+        return "".join(parts)
+
     raise ValueError(f"unsupported template family: {family}")
+
+
+# ---------------------------------------------------------------------------
+# Sandboxed Jinja rendering (LM Studio-style: honour the model's own template)
+# ---------------------------------------------------------------------------
+MAX_RENDERED_CHARS = 16 * 1024 * 1024
+_JINJA_MAX_CONTEXT = 512
+
+
+class TemplateRenderError(ValueError):
+    """The model's Jinja template could not be evaluated."""
+
+
+def _make_jinja_env() -> Any:
+    """Locked-down Jinja environment mirroring HF's chat-template sandbox."""
+    from jinja2.sandbox import ImmutableSandboxedEnvironment
+
+    env = ImmutableSandboxedEnvironment(
+        autoescape=False,
+        trim_blocks=True,
+        lstrip_blocks=True,
+        keep_trailing_newline=True,
+    )
+
+    def raise_exception(message: str) -> None:
+        raise TemplateRenderError(str(message))
+
+    def tojson_filter(value: Any, indent: int | None = None) -> str:
+        return json.dumps(value, ensure_ascii=False, indent=indent)
+
+    def strftime_now(fmt: str) -> str:
+        # Deterministic-ish local time; templates use it for "today's date".
+        import datetime as _dt
+        return _dt.datetime.now().strftime(fmt)
+
+    env.globals["raise_exception"] = raise_exception
+    env.filters["tojson"] = tojson_filter
+    env.filters["fromjson"] = lambda x: json.loads(x)
+    env.globals["strftime_now"] = strftime_now
+    return env
+
+
+def render_with_jinja(template: str, messages: list[dict[str, Any]], *,
+                      add_generation_prompt: bool = True,
+                      tools: list[dict[str, Any]] | None = None,
+                      bos_token: str = "", eos_token: str = "",
+                      stop_strings: list[str] | None = None) -> str:
+    """Evaluate a chat template with Jinja2 in an immutable sandbox."""
+    if not template or "{{" not in template and "{%" not in template:
+        raise TemplateRenderError("not a jinja template")
+    msgs = _clean_messages(messages)
+    if len(msgs) > _JINJA_MAX_CONTEXT:
+        raise TemplateRenderError("too many messages")
+    try:
+        env = _make_jinja_env()
+        tpl = env.from_string(template)
+        out = tpl.render(
+            messages=msgs,
+            add_generation_prompt=add_generation_prompt,
+            tools=tools or [],
+            bos_token=bos_token or "",
+            eos_token=eos_token or "",
+            stop_strings=stop_strings or [],
+        )
+    except TemplateRenderError:
+        raise
+    except Exception as e:  # noqa: BLE001 - jinja raises many exception types
+        raise TemplateRenderError(f"{type(e).__name__}: {e}") from None
+    if not isinstance(out, str):
+        raise TemplateRenderError("template did not return a string")
+    if len(out) > MAX_RENDERED_CHARS:
+        raise TemplateRenderError("rendered prompt too large")
+    return out
+
+
+def render_auto(model_path: str | Path, messages: list[dict[str, Any]], *,
+                add_generation_prompt: bool = True,
+                tools: list[dict[str, Any]] | None = None,
+                prefer_jinja: bool = True) -> dict[str, Any]:
+    """Inspect ``model_path`` then render with the model's own template.
+
+    Returns ``{prompt, method, family, template_source, errors}`` where
+    ``method`` is one of ``"jinja"`` (model's own template, sandboxed),
+    ``"family_fallback"`` (reviewed hard-coded renderer) or ``"none"``.
+    """
+    info = inspect_chat_template(model_path)
+    errors: list[str] = list(info.get("errors") or [])
+    tpl = info.get("chat_template") or ""
+    if prefer_jinja and tpl:
+        try:
+            prompt = render_with_jinja(tpl, messages,
+                                       add_generation_prompt=add_generation_prompt,
+                                       tools=tools)
+            return {
+                "prompt": prompt,
+                "method": "jinja",
+                "family": info["family"],
+                "template_source": info["source"],
+                "errors": errors,
+            }
+        except TemplateRenderError as e:
+            errors.append(f"jinja: {e}")
+    try:
+        prompt = render_chat(messages, info["family"])
+        return {
+            "prompt": prompt,
+            "method": "family_fallback",
+            "family": info["family"],
+            "template_source": info["source"],
+            "errors": errors,
+        }
+    except ValueError as e:
+        errors.append(f"fallback: {e}")
+    return {
+        "prompt": "",
+        "method": "none",
+        "family": info["family"],
+        "template_source": info["source"],
+        "errors": errors,
+    }
 
 
 __all__ = [
     "GGUFError",
+    "TemplateRenderError",
     "detect_family",
     "detect_markers",
     "find_gguf_files",
     "inspect_chat_template",
     "read_gguf_metadata",
+    "render_auto",
     "render_chat",
+    "render_with_jinja",
 ]

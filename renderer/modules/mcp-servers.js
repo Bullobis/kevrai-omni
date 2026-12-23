@@ -87,6 +87,7 @@ export async function initMcpPanel() {
   if (!list) return;
   if (!_wired) {
     $("#mcp-add-btn")?.addEventListener("click", addServer);
+    $("#mcp-import-btn")?.addEventListener("click", importExternal);
     $("#mcp-add-transport")?.addEventListener("change", syncTransportFields);
     syncTransportFields();
     _wired = true;
@@ -105,6 +106,20 @@ function syncTransportFields() {
   if (urlInput) urlInput.hidden = isStdio;
   if (commandInput) commandInput.hidden = !isStdio;
   if (extra) extra.hidden = !isStdio;
+}
+
+async function importExternal() {
+  try {
+    const res = unwrap(await api.mcpImportExternal());
+    const skipped = (res.skipped || []).length + (res.errors || []).length;
+    toast(t("mcp.importDone", {
+      added: (res.added || []).length,
+      skipped,
+    }), { kind: (res.added || []).length ? "ok" : "info" });
+    await refresh();
+  } catch (err) {
+    toast(t("mcp.importFailed", { err: err.message || err }), { kind: "err" });
+  }
 }
 
 async function addServer() {

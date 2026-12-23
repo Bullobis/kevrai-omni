@@ -625,12 +625,19 @@ const api = {
     assertString(sessionId, "sessionId", 128);
     return invoke("kevrai:agent-export-session", sessionId);
   },
-  agentExportTrace: (sessionId) => {
+  agentExportTrace: (sessionId, replay) => {
     assertString(sessionId, "sessionId", 128);
-    return invoke("kevrai:agent-export-trace", sessionId);
+    return invoke("kevrai:agent-export-trace", sessionId, !!replay);
   },
   // ----- Remote MCP servers -----
   mcpListServers: () => invoke("kevrai:mcp-list-servers"),
+  mcpImportExternal: () => invoke("kevrai:mcp-import-external"),
+  mcpListInputRequests: () => invoke("kevrai:mcp-input-requests"),
+  mcpRespondInput: (requestId, action, content) => {
+    assertString(requestId, "requestId", 64);
+    assertString(action, "action", 16);
+    return invoke("kevrai:mcp-respond-input", requestId, action, content || {});
+  },
   mcpAddServer: (server) => invoke("kevrai:mcp-add-server", server),
   mcpRemoveServer: (serverId) => {
     assertString(serverId, "serverId", 64);

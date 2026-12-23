@@ -37,7 +37,7 @@
 - MRTR 默认 decline；应用内暂未提供交互弹窗让用户填写 elicitation 表单，接入方需调用 `set_input_handler`。
 - GGUF 模板只做字符串检查，不执行 Jinja 模板；兜底渲染仅覆盖五类已知家族。
 - 模板检查端点仅接受 `MODELS_DIR` 内的路径。
-- 依赖审计门（npm `plist`/`minimatch`/`semver` 传递依赖）仍为已知遗留，不影响本版功能。
+- 依赖审计门（npm `plist`/`minimatch`/`semver` 传递依赖）在本版发布时为已知遗留，已在 4.19.7 通过 `package.json` overrides 修复（`npm audit` 0 漏洞），不影响本版功能。
 
 ## 升级与回滚
 

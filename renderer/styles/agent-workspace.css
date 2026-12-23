@@ -1279,3 +1279,19 @@ html[data-theme="light"] .agent-msg-user .agent-msg-content { color: var(--fg); 
   font: 11px/1.4 var(--mono, monospace);
 }
 .agent-workspace-row .btn { flex: 0 0 auto; white-space: nowrap; }
+
+/* v4.19.7 — 轨迹审阅时间线 & MRTR 输入表单 */
+.agent-trace-card { width: min(720px, 100%); }
+.agent-trace-body { display: grid; gap: 10px; }
+.agent-trace-timeline { display: grid; gap: 8px; max-height: 52vh; overflow-y: auto; padding-right: 4px; }
+.agent-trace-event { padding: 8px 10px; background: var(--stack-1); border: 1px solid var(--bord); border-radius: var(--r-2); font-size: 12px; }
+.agent-trace-badge { display: inline-block; margin-bottom: 4px; font-weight: 600; color: var(--mut); }
+.agent-trace-text { white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
+.agent-trace-args { margin: 4px 0 0; padding: 8px; background: var(--card); border-radius: var(--r-1); font-size: 11px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+.agent-trace-tool_call { border-left: 3px solid var(--warn, #d18a00); }
+.agent-trace-observation { border-left: 3px solid var(--ok, #2e8b57); }
+.mcp-input-message { margin: 0 0 12px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
+.mcp-input-form { display: grid; gap: 10px; margin-bottom: 12px; }
+.mcp-input-form .field { display: grid; gap: 4px; font-size: 12px; color: var(--mut); }
+.mcp-input-form .field input[type="text"], .mcp-input-form .field input[type="number"], .mcp-input-form .field select { width: 100%; padding: 6px 8px; color: var(--fg); background: var(--stack-1); border: 1px solid var(--bord); border-radius: var(--r-1); font: inherit; }
+.mcp-input-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
