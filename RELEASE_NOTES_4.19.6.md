@@ -46,4 +46,13 @@
 
 ## 安装包 SHA256
 
-（发布工作流完成后回填）
+
+| 文件 | SHA256 |
+|---|---|
+| Kevrai-Omni-4.19.6-amd64.deb | `db40da1e3cfeada79f16a4c52a49fc9e7e8eca9136d29f4cb1d652f40c16d8f2` |
+| Kevrai-Omni-4.19.6-arm64.dmg | `8606cde95e2873f56879a445178a0c75a89a91eeb2d4300703d73f1338908582` |
+| Kevrai-Omni-4.19.6-x64.dmg | `0f806aeac805b7d602cc9349a0587cdd9fb674c38e60114b09bad860381f3056` |
+| Kevrai-Omni-4.19.6-x64.exe | `973dfebc9cbd9f409066fa846e05ac08c3459107a81e7c32ed6280a9adb58352` |
+| Kevrai-Omni-4.19.6-x64.zip | `eec506afe0ff2f5947c64bbc1d00b801e881b04c0798297d44c0b807e99aba9a` |
+| Kevrai-Omni-4.19.6-x86_64.AppImage | `b93d1638f18187aac1b2e61b58b82dc489df90ad762dada856fd225aedc1efd4` |
+| sidecar-linux-x64.tar.gz | `b6c844c9105c364d148d732f07d8854c8d82b69e27782fbeb18d51ae1adf70de` |
