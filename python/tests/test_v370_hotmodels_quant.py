@@ -119,7 +119,11 @@ def test_flash_next_is_multimodal():
 # ---------------------------------------------------------------------------
 # quantizations data structure
 # ---------------------------------------------------------------------------
-QUANT_ORDER = ["PTQ1_0", "PQ2_0", "Q2_K", "Q3_K_M", "IQ4_NL", "Q4_K", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "F16", "LOSSLESS"]
+QUANT_ORDER = [
+    "PTQ1_0", "PQ2_0", "Q2_K", "UD-IQ2_XXS", "Q3_K_M", "IQ4_NL", "MXFP4",
+    "Q4_K", "Q4_K_M", "UD-Q4_K_XL", "Q5_K_M", "Q6_K", "Q8_0", "UD-Q8_K_XL",
+    "F16", "LOSSLESS",
+]
 
 
 def test_at_least_30_models_declare_quantizations():
