@@ -402,6 +402,7 @@ def _fake_session(sess):
 
 def test_routes_trace_and_chat_template(tmp_path):
     from starlette.testclient import TestClient
+
     from app.main import app
     c = TestClient(app)
     r = c.get("/api/chat-template/inspect")

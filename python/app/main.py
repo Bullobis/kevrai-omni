@@ -6816,10 +6816,8 @@ def agent_export_trace(request: Request, session_id: str,
     """
     agent = _get_agent(request)
     try:
-        if replay:
-            payload = agent.replay_session_trace(session_id)
-        else:
-            payload = agent.export_session_trace(session_id)
+        payload = (agent.replay_session_trace(session_id) if replay
+                   else agent.export_session_trace(session_id))
     except KeyError:
         raise HTTPException(status_code=404, detail="session not found") from None
     return Response(
