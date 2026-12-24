@@ -8,7 +8,7 @@
 | 技术 | 结论 | 许可证 | 对 Kevrai 的意义 |
 | --- | --- | --- | --- |
 | Magnitude 0.3.x | adopt / external | Apache-2.0 | GPU/RAM/SSD 专家分层，接超大稀疏 MoE |
-| hybrid-engine 1.5.0 | adopt / 真模型 + 多模态 + 仿真 | MIT | **v1.5.0（2026-12-19）**：Whisper-tiny ASR、Piper VITS TTS（zh/en）、sd-turbo 文生图；v1.4.0：Qwen3.5-0.8B 文本+图像；v1.3.0：可选 AVX-512 C 内核（失败回退 numpy）；v1.2.0：KV 预分配 max_pos、真逐 token SSE、prompt-lookup 投机、ContextLengthError；v1.1.0 Qwen2.5-0.5B 对话 + OpenAI 兼容服务；v1.0.0 runtime/ 真引擎；仿真层保留。**Kevrai 已全部接入**（`/api/hybrid/transcribe|tts|image`，引擎页三块真模型 UI） |
+| hybrid-engine 1.10.0 | adopt / 真模型 + 多模态 + 35B MoE + 仿真 | MIT | **v1.10.0（2026-12-23）**：ARM64 NEON 内核、跨平台按需构建（`HBE_CXX`→g++→clang++→c++）、权重前缀/bf16 专家/f32·f16 稠密自适应、`runtime.serve --engine q35moe|qwen4moe`（MoE 走 OpenAI `/v1/chat/completions`，含 SSE）；v1.9.0：`--act8` Q4×Q8 激活量化（默认关）、多 token 权重复用、Qwen4 MTP 投机（默认关，2 核小内存更慢）；v1.8.0：AVX2+FMA 手写内核、32 列 fast32、MoE 专家后台预读；v1.7.0：Qwen4-35B-A3B（社区 GPTQ-Int4 67 GB）；v1.6.0：Qwen3.5-35B-A3B（官方 GPTQ-Int4 24.5 GB，2 核/4 GB 实测 0.30 tok/s、VmHWM 3.18 GB）；v1.5.0：Whisper/Piper/sd-turbo + Qwen3.5-0.8B。**Kevrai 已接入 v1.6–v1.10**（`features` 源码探测、`modalities.moe35`、`POST /api/hybrid/moe-chat`、引擎页 35B MoE 区；已用本机 24.5 GB / 64 GB 真权重跑通两个 35B 运行时） |
 | SparkJS 2.4 | trial | MIT | 真实照片 3DGS 世界的候选渲染器，但要 Three.js r180+ |
 | Panoramax Web Viewer | hold / 参考 | MIT | 街景数据模型与交互参考，不整体引入 |
 | MCP 2026-07-28 规范 | trial | 规范公开 | Agent 运行时需要双协议，不能写死旧 session |
@@ -129,6 +129,26 @@
   W8A8 torch.int8 原型实测 5.5 tok/s 更慢，已在 CHANGELOG 中否决。Kevrai 已升级接入，见 `docs/HYBRID_ENGINE.md`。
 - 结论：**adopt / 真模型 + 仿真**。补上容量规划缺的「吞吐维度」；字符级真引擎证明调度能跑，Qwen 证明同一套
   层存储前向在真模型上成立。v1.2.0 后全驻留 24 层才算是「能用的速度」（约 12 tok/s），部分驻留仍约 1 tok/s。
+- **v1.6.0–v1.10.0（2026-12-23，v1.10.0 = `f81b1a0`）**：仓库加上两个 35B 级 MoE 文本运行时，权重都用 GPTQ-Int4
+  HF 分片原地 mmap，不转换、不复制：`runtime/q35moe/` 跑 Qwen3.5-35B-A3B（官方 14 分片 24.5 GB；单测 2 核/4 GB
+  实测 prefill 5 tok 34.9 s、decode 0.30 tok/s、VmHWM 3.18 GB）；`runtime/qwen4moe/` 跑 Qwen4-35B-A3B
+  （社区 `palmfuture/Qwen4-35B-A3B-GPTQ-Int4` 20 分片 66.95 GB；hyper-connections、PLE n-gram 41 GB 表、QSA；
+  decode 0.47–0.55 tok/s、VmHWM 3.33 GB）。v1.8.0 给 C++17 内核加 AVX2+FMA 路径、32 列 fast32 与专家后台预读；
+  v1.9.0 加 `--act8`（Q4×Q8，默认关）与 Qwen4 MTP 投机（`--mtp D`，默认关；2 核小内存实测反而更慢）；v1.10.0 加
+  ARM64 NEON 后端（zig+qemu 对拍数值，未测真机性能）、跨平台按需构建（`$HBE_CXX`→g++→clang++→c++，`.so/.dylib/.dll`，
+  线程数由 `q35moe_set_threads` 设置）与权重格式自适应（张量前缀自动探测、bf16 未量化专家、f32/f16 稠密回退），
+  `runtime/serve.py --engine q35moe|qwen4moe` 通过 `MoEAdapter` 提供 OpenAI 兼容接口（含 SSE、usage、`_engine`）。
+  兼容性：Python ≥3.9、numpy ≥1.24，35B 运行时只依赖 numpy（CLI 聊天模板另需 jinja2 + tokenizers），内核构建只需
+  任意 C++17 编译器，无需 CMake/OpenMP；测试 55 passed, 2 skipped。
+- **Kevrai 接入（2026-12-24）**：`status.features` 增加 `q35moe` / `qwen4moe` / `kernels` / `avx2` / `neon` / `prefetch` /
+  `act8` / `mtp` / `weight_adaptive` / `serve_moe`（全部按文件与源码标记探测）；`modalities.moe35` 分别报告两个
+  35B 运行时的代码、权重目录（`QWEN35MOE_DIR` / `QWEN4MOE_DIR`、`models/` 子目录、checkout 同级目录均可发现）、
+  缺失原因与体积；`POST /api/hybrid/moe-chat` 调 `runtime.{q35moe,qwen4moe}.cli --report`，解析文本与
+  prefill/decode/tok/s、MTP 接受率、内存报告，`n`≤96、`act8`/`mtp` 仅 Qwen4 透传；引擎页新增「35B MoE」区域，
+  找到权重才显示对话表单，否则只显示缺失原因。**本机真权重实测（2 核 / 4 GB，2026-12-24）**：
+  Qwen3.5-35B-A3B prompt「The capital of France is」15 tok，prefill 56.0 s、3 new tok 16.1 s = 0.19 tok/s，
+  VmHWM 2512 MB；Qwen4-35B-A3B 同 prompt 27 tok，prefill 62.5 s、3 new tok 20.7 s = 0.14 tok/s，VmHWM 2388 MB
+  （宿主机有负载，低于上游文档的 0.30–0.55 tok/s）。权重 24.5 GB / 64 GB 不入库、不自动下载。
 
 来源：<https://github.com/Bullobis/hybrid-engine>（README、架构设计、CHANGELOG-v0.2.0、CHANGELOG-v1.1.0、CHANGELOG-v1.2.0.md、Qwen实测.md）
 

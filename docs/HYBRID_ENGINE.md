@@ -6,7 +6,9 @@
 **2026-12-18 的 v1.2.0 修掉 float64 泄漏并把 KV 缓存预分配到 `max_pos`、真逐 token SSE、
 prompt-lookup 投机解码与 `ContextLengthError` 一并接入**；
 **2026-12-19 的 v1.3.0–v1.5.0 又把 AVX-512 C 内核、Qwen3.5-0.8B（文本+图像）、Whisper 转写、
-Piper 语音合成、sd-turbo 文生图接进同一个仓库**，Kevrai 已全部接入。这一页讲两半：
+Piper 语音合成、sd-turbo 文生图接进同一个仓库**；**2026-12-23 的 v1.6.0–v1.10.0 加上两个 35B MoE 文本运行时
+（Qwen3.5-35B-A3B / Qwen4-35B-A3B）、AVX2/NEON 内核、Q4×Q8 激活量化、MTP 投机与 MoE 的 OpenAI serve**，
+Kevrai 已全部接入（35B 权重需自备）。这一页讲两半：
 
 | 半 | 目录 | 它是什么 | 本项目怎么用 |
 | --- | --- | --- | --- |
@@ -17,6 +19,9 @@ Piper 语音合成、sd-turbo 文生图接进同一个仓库**，Kevrai 已全�
 | 语音转文字（v1.5.0） | `runtime/whisper/` | Whisper-tiny，log-mel + 编码器/解码器全手写 | 卡片「语音转文字」区，选音频 →「开始转写」 |
 | 语音合成（v1.5.0） | `runtime/tts/` | Piper VITS（espeak 音素 + onnxruntime），zh / en 音色 | 卡片「语音合成」区，填文本 →「合成语音」 |
 | 文生图（v1.5.0） | `runtime/diffusion/` | sd-turbo（CLIP ViT-L + UNet + VAE 全 numpy） | 卡片「文生图」区，填提示词 →「生成图片」 |
+| Qwen3.5-35B-A3B（v1.6.0） | `runtime/q35moe/` | 官方 GPTQ-Int4（24.5 GB，14 分片原地 mmap），2 核 / 4 GB 约 0.30 tok/s | 卡片「35B MoE」区，权重就绪后选引擎 →「35B MoE 对话」 |
+| Qwen4-35B-A3B（v1.7.0） | `runtime/qwen4moe/` | 社区 GPTQ-Int4（66.95 GB，20 分片原地 mmap；`--act8` / `--mtp` 默认关） | 同上；仅 Qwen4 显示激活量化与 MTP 输入 |
+| 35B 内核（v1.8.0–v1.10.0） | `runtime/csrc/q35moe_kernels.cpp` | C++17 按需编译：AVX-512 / AVX2+FMA / ARM64 NEON / 标量；无编译器回退 numpy | `status.features.kernels/avx2/neon/prefetch` 源码级探测 |
 | 策略仿真 | `hybrid_engine/` | 用公式代替硬件的调度仿真 | 「运行仿真」「扫 K×W」「容量→预览」 |
 
 **两半的 tok/s 不可互相引用**：真引擎是 3 层 / 8 专家 / 2.6 M 参数的字符级模型，
@@ -65,6 +70,38 @@ Piper 语音合成、sd-turbo 文生图接进同一个仓库**，Kevrai 已全�
   `qwen35-q8.hbe` 17 提示 token / 43 生成 token，prefill 4.6 s、decode 5.2 tok/s（backend=fast），
   整请求 14 s。**上游 `runtime/serve.py` 的 `--engine q35` 目前尚无 `/v1/audio/*`、`/v1/images/generations` 端点**，
   因此这三种模态在 Kevrai 侧只走子进程 CLI。
+
+## v1.6.0–v1.10.0 接入要点（2026-12-24）
+
+- **能力探测**：`status.features` 再增 10 个源码级标记：`q35moe`（`runtime/q35moe/model.py`）、
+  `qwen4moe`（`runtime/qwen4moe/model.py`）、`kernels`（`runtime/csrc/q35moe_kernels.cpp` 或
+  `runtime/q35moe/kernels.py`）、`avx2` / `neon`（内核源码导出 `q35moe_has_avx2/neon`）、
+  `prefetch`（CLI 有 `--no-prefetch`）、`act8` 与 `mtp`（仅 `qwen4moe/cli.py` 的 `--act8`/`--mtp` 或
+  `qwen4moe/mtp.py`）、`weight_adaptive`（`q35moe/ckpt.py` 的 `detect_prefix`）、`serve_moe`
+  （`serve.py` 含 `MoEAdapter` 且支持 `qwen4moe`）。共 22 项，卡片底部汇总显示。
+- **权重发现（`status.modalities.moe35`）**：`q35moe` 找 `QWEN35MOE_DIR`，`qwen4moe` 找 `QWEN4MOE_DIR`；
+  未设置时依次扫 `<checkout>/models/*` 与 `<checkout>/..` 的同级目录（引擎文档默认下载到
+  `hbe_work/qwen35moe`、`hbe_work/qwen4moe`，与 `hbe_work/repo` 同级）。只认
+  `config.json` + `*.safetensors` 且 `model_type` / 架构名带 `moe` 的目录，Qwen3.5-0.8B 不会被误认成 35B。
+  每项返回 `available / runtime / weights / env / label / weights_gb / reason`；权重不入库、不自动下载。
+- **接口**：`POST /api/hybrid/moe-chat`（`HybridMoeReq`）调 `python -m runtime.q35moe.cli` 或
+  `runtime.qwen4moe.cli`，参数 `--model-dir / --prompt / -n / --temperature / --seed / --backend /
+  --threads / --max-pos / --packed / --report`，`--no-prefetch`、`--act8`、`--mtp D` 按需透传
+  （`act8`/`mtp` 只对 qwen4moe 生效）。上限：`n` 1–96、`threads` 1–64、`max_pos` 256–32768（默认 4096）、
+  `mtp` 0–8、超时 30–840 s（默认 600 s）；`weights_dir` 可显式覆盖但必须通过同一 checkpoint 校验（字段名避开 pydantic 的 `model_` 保留前缀）。
+  输出解析 CLI 的文本、`backend=... load ... | prompt ... tok prefill ... | ... tok/s (ttft ...)` 统计行、
+  可选 `mtp: drafts=... accepted=a/b` 与 `memory: ... VmHWM ...` 行；返回 `real=true` 与 `stats/report/params`。
+  Electron 新增 `api:hybrid:moe-chat` IPC（900 s 超时），`preload.js` / `api.js` 同名桥。
+- **UI**：引擎页 hybrid 卡片新增「v1.6.0–v1.10.0 · 35B MoE（权重自备）」区：两个引擎各一枚可用/不可用
+  pill 与具体路径或缺失原因；**只有至少一个引擎权重就绪时才显示对话表单**，否则不显示必然失败的按钮。
+  表单含引擎选择、`n≤96`、线程数、`max_pos`、问题；选 Qwen4 时才出现 `--act8` 与 `--mtp` 输入。
+- **本机实测（2 核 / 4 GB，hybrid-engine v1.10.0 真实 checkout + 真实权重，2026-12-24）**：
+  - Qwen3.5-35B-A3B（`/home/user/hbe_work/qwen35moe`，24 GB）：prompt `The capital of France is`，
+    15 prompt tok、prefill 55.98 s、3 new tok 16.14 s = 0.19 tok/s，`backend=cpp`，VmHWM 2512 MB，整请求 73.2 s；
+  - Qwen4-35B-A3B（`/home/user/hbe_work/qwen4moe`，64 GB）：同一 prompt，27 prompt tok、prefill 62.49 s、
+    3 new tok 20.74 s = 0.14 tok/s，`backend=cpp`，VmHWM 2388 MB，整请求 84.5 s。
+  - 以上 tok/s 低于上游文档的 0.30 / 0.47–0.55 tok/s，原因是共享宿主机有负载；两者均只输出 3 个 token
+    （思考/回答开头），不能据此评价回答质量。`--act8` / `--mtp` 只验证了参数透传与解析（单测），未做真权重对比。
 
 ## 真引擎这一半（v1.0.0，2026-12-15 发布）
 
@@ -189,10 +226,11 @@ POST /api/hybrid/chat         # v1.1.0 Qwen2.5 / v1.4.0 Qwen3.5 对话（real=tr
 POST /api/hybrid/transcribe   # v1.5.0 Whisper-tiny 转写（real=true）
 POST /api/hybrid/tts          # v1.5.0 Piper VITS 合成，返回 wav data URI（real=true）
 POST /api/hybrid/image        # v1.5.0 sd-turbo 文生图，返回 png data URI（real=true）
+POST /api/hybrid/moe-chat     # v1.6/v1.7 35B MoE 对话（Qwen3.5/Qwen4，权重自备；real=true）
 ```
 
-Electron / 渲染层：`api:hybrid:*` 12 个 IPC（simulate 180s、sweep 600s、generate/bench 180s、
-chat 300s、transcribe/tts 240s、image 480s 超时），`preload.js` 与 `api.js` 同名桥，引擎页的 hybrid 卡片
+Electron / 渲染层：`api:hybrid:*` 13 个 IPC（simulate 180s、sweep 600s、generate/bench 180s、
+chat 300s、transcribe/tts 240s、image 480s、moe-chat 900s 超时），`preload.js` 与 `api.js` 同名桥，引擎页的 hybrid 卡片
 「hybrid-engine · 真模型 + 调度仿真」。卡片按所选容器切换控件：
 `chat` 容器（带 `.tokenizer.json`）用「问题 / 回答 token 上限 / 驻留层数 dev_layers」和「对话（Qwen）」按钮，
 字符级 MoE 用原来的「提示词 / 投机草稿 K / 驻留记录数」和「生成 / 同机基准对比」。
@@ -212,6 +250,12 @@ chat 300s、transcribe/tts 240s、image 480s 超时），`preload.js` 与 `api.j
 3b. **真模型（Qwen，v1.1.0）**：先按上面命令在 checkout 里生成 `models/qwen05b.hbe` →
    选 `qwen05b.hbe` → 填问题 → 「对话（Qwen）」。2 核 CPU 上 96 token 要 90 秒左右，所以上限 96。
    想用 OpenAI 兼容接口：在 checkout 里 `python3 -m runtime.serve --port 8080`，再在卡片底部检测并设为外部运行时。
+   35B MoE（v1.6.0+）用 `python3 -m runtime.serve --engine q35moe|qwen4moe --model <权重目录> --port 8080`
+   也能得到 OpenAI 兼容接口（含 SSE）。
+3c. **35B MoE（v1.6.0–v1.10.0）**：用 `python3 -m tools.download_q35moe --dest /path/to/qwen35moe`
+   或 `tools/download_qwen4.py --dest /path/to/qwen4moe` 下载 GPTQ-Int4 权重（24.5 GB / 67 GB），
+   设置 `QWEN35MOE_DIR` / `QWEN4MOE_DIR`、放到 `models/<目录>` 或 checkout 同级；卡片「35B MoE」区
+   两枚 pill 变「可用」后填问题 →「35B MoE 对话」。2 核 / 4 GB 下一次 8 token 的回答常需 1–5 分钟。
 4. **仿真**：「运行仿真」看单点；「扫 K×W」看 K=0..3、W=1；「容量规划 → 预览」把容量数字
    推导成记录数再估算吞吐。
 

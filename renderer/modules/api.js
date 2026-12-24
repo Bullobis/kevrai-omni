@@ -145,6 +145,7 @@ export const api = {
   hybridGenerate: wrap("hybridGenerate", (p) => k().hybridGenerate(p)),
   hybridBench: wrap("hybridBench", (p) => k().hybridBench(p)),
   hybridChat: wrap("hybridChat", (p) => k().hybridChat(p)),
+  hybridMoeChat: wrap("hybridMoeChat", (p) => k().hybridMoeChat(p)),
   hybridTranscribe: wrap("hybridTranscribe", (p) => k().hybridTranscribe(p)),
   hybridTts: wrap("hybridTts", (p) => k().hybridTts(p)),
   hybridImage: wrap("hybridImage", (p) => k().hybridImage(p)),

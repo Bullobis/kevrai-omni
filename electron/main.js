@@ -2038,6 +2038,10 @@ function registerIpc() {
   // v1.1.0: Qwen2.5-0.5B 真模型对话。CPU 上约 1 tok/s，96 token 上限 + 300s。
   ipcMain.handle("api:hybrid:chat", async (_e, payload) =>
     sidecarFetch("/api/hybrid/chat", { method: "POST", body: payload || {}, timeoutMs: 300_000 }));
+  // v1.6.0/v1.7.0: 35B MoE 对话（Qwen3.5-35B-A3B / Qwen4-35B-A3B GPTQ-Int4）。
+  // 2 核 / 4 GB 上单次回复可达数分钟；后端超时上限 840s，IPC 给 900s。
+  ipcMain.handle("api:hybrid:moe-chat", async (_e, payload) =>
+    sidecarFetch("/api/hybrid/moe-chat", { method: "POST", body: payload || {}, timeoutMs: 900_000 }));
   // v1.5.0 多模态：Whisper 转写 / Piper 合成 / sd-turbo 文生图（各自独立子进程）
   ipcMain.handle("api:hybrid:transcribe", async (_e, payload) =>
     sidecarFetch("/api/hybrid/transcribe", { method: "POST", body: payload || {}, timeoutMs: 240_000 }));

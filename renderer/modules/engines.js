@@ -579,6 +579,41 @@ function mountHybridCard() {
         </div>
       </div>
 
+      <!-- v1.6.0–v1.10.0 35B MoE：Qwen3.5-35B-A3B / Qwen4-35B-A3B（权重自备） -->
+      <div class="hybrid-modalities" id="hybrid-moe35">
+        <div class="hybrid-subhead">
+          <strong>${t("engines.hybridMoeTitle")}</strong>
+          <span class="pill" id="hybrid-moe-state">${t("app.detecting")}</span>
+        </div>
+        <p class="hint">${t("engines.hybridMoeHint")}</p>
+        <div class="hybrid-modality" id="hyb-moe-q35-box">
+          <div class="hybrid-subhead"><strong>Qwen3.5-35B-A3B</strong><span class="pill" id="hyb-moe-q35-pill">—</span></div>
+          <p class="mut tiny" id="hyb-moe-q35-info"></p>
+        </div>
+        <div class="hybrid-modality" id="hyb-moe-q4-box">
+          <div class="hybrid-subhead"><strong>Qwen4-35B-A3B</strong><span class="pill" id="hyb-moe-q4-pill">—</span></div>
+          <p class="mut tiny" id="hyb-moe-q4-info"></p>
+        </div>
+        <div id="hyb-moe-chat" hidden>
+          <div class="form-grid">
+            <div class="form-row"><label for="hyb-moe-engine">${t("engines.hybridMoeEngine")}</label><select id="hyb-moe-engine"></select></div>
+            <div class="form-row"><label for="hyb-moe-n">${t("engines.hybridMoeN")}</label><input id="hyb-moe-n" type="number" min="1" max="96" value="8"></div>
+            <div class="form-row"><label for="hyb-moe-threads">${t("engines.hybridMoeThreads")}</label><input id="hyb-moe-threads" type="number" min="1" max="64" value="2"></div>
+            <div class="form-row"><label for="hyb-moe-pos">${t("engines.hybridMaxPos")}</label><input id="hyb-moe-pos" type="number" min="256" max="32768" step="256" value="2048"></div>
+            <div class="form-row" id="hyb-moe-act8-row" hidden><label for="hyb-moe-act8">${t("engines.hybridMoeAct8")}</label><input id="hyb-moe-act8" type="checkbox"></div>
+            <div class="form-row" id="hyb-moe-mtp-row" hidden><label for="hyb-moe-mtp">${t("engines.hybridMoeMtp")}</label><input id="hyb-moe-mtp" type="number" min="0" max="8" value="0"></div>
+          </div>
+          <div class="form-row wide">
+            <label for="hyb-moe-prompt">${t("engines.hybridChatPrompt")}</label>
+            <input id="hyb-moe-prompt" type="text" maxlength="2000" value="The capital of France is">
+          </div>
+          <div class="form-actions">
+            <button class="primary small" id="hyb-moe-run" type="button">${t("engines.hybridMoeRun")}</button>
+          </div>
+          <pre class="hybrid-gen" id="hyb-moe-out" aria-live="polite"></pre>
+        </div>
+      </div>
+
       <div class="hybrid-serve">
         <div class="hybrid-subhead">
           <strong>${t("engines.hybridServeTitle")}</strong>
@@ -682,7 +717,9 @@ function mountHybridCard() {
         (feats.q35 ? ` · Qwen3.5 文本+图像` : "") +
         (feats.whisper ? ` · Whisper 转写` : "") +
         (feats.tts ? ` · Piper 语音` : "") +
-        (feats.diffusion ? ` · sd-turbo 文生图` : "")
+        (feats.diffusion ? ` · sd-turbo 文生图` : "") +
+        (feats.q35moe || feats.qwen4moe ? ` · 35B MoE 运行时` : "") +
+        (feats.kernels ? ` · 35B 内核` : "")
       : (status.missing || []).join("；") || t("engines.hybridMissing");
 
     // Real half: only claim "engine ready" when runtime/ is actually there.
@@ -710,7 +747,53 @@ function mountHybridCard() {
     if (keep && usable.some((m) => m.name === keep)) modelSel.value = keep;
     applyMode();
     paintModalities(status);
+    paintMoe35(status);
   }
+
+  // v1.6.0–v1.10.0 35B MoE：代码与权重分开判断；权重（24.5 GB / 67 GB GPTQ-Int4）
+  // 不随仓库分发，找不到时只显示原因，不显示会必然失败的按钮。
+  const moeState = card.querySelector("#hybrid-moe-state");
+  const moeEngineSel = card.querySelector("#hyb-moe-engine");
+  const moeChatBox = card.querySelector("#hyb-moe-chat");
+  const moeAct8Row = card.querySelector("#hyb-moe-act8-row");
+  const moeMtpRow = card.querySelector("#hyb-moe-mtp-row");
+  function paintMoe35(status) {
+    const m = ((status && status.modalities && status.modalities.moe35) || {});
+    const rows = [["q35moe", "#hyb-moe-q35-pill", "#hyb-moe-q35-info"],
+                  ["qwen4moe", "#hyb-moe-q4-pill", "#hyb-moe-q4-info"]];
+    let ready = 0;
+    const keep = moeEngineSel.value;
+    const opts = [];
+    for (const [key, pillSel, infoSel] of rows) {
+      const info = m[key] || {};
+      const pill = card.querySelector(pillSel);
+      const infoEl = card.querySelector(infoSel);
+      const ok = !!info.available;
+      if (ok) ready += 1;
+      pill.textContent = ok ? t("engines.hybridModReady") : t("engines.hybridModMissing");
+      pill.className = "pill " + (ok ? "ok" : "warn");
+      pill.title = ok ? "" : (info.reason || "");
+      infoEl.textContent = ok ? info.weights : (info.reason || "");
+      if (ok) opts.push([key, info.label || key]);
+    }
+    moeState.textContent = t("engines.hybridMoeCount", { n: ready });
+    moeState.className = "pill " + (ready ? "ok" : "warn");
+    if (status && status.runtime && ready) {
+      moeChatBox.hidden = false;
+      moeEngineSel.innerHTML = opts.map(([k, label]) =>
+        `<option value="${escapeHtml(k)}">${escapeHtml(label)}</option>`).join("");
+      if (keep && opts.some(([k]) => k === keep)) moeEngineSel.value = keep;
+      syncMoeMode();
+    } else {
+      moeChatBox.hidden = true;
+    }
+  }
+  function syncMoeMode() {
+    const k = moeEngineSel.value;
+    moeAct8Row.hidden = k !== "qwen4moe";
+    moeMtpRow.hidden = k !== "qwen4moe";
+  }
+  moeEngineSel.addEventListener("change", syncMoeMode);
 
   // v1.5.0 多模态区：按钮只在运行时真的能跑时可用，否则写明缺什么。
   const modState = card.querySelector("#hybrid-mod-state");
@@ -1151,6 +1234,47 @@ function mountHybridCard() {
       })}\n${p.note || ""}`;
     } catch (e) {
       imgInfo.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
+    } finally {
+      b.disabled = false;
+    }
+  });
+
+  card.querySelector("#hyb-moe-run").addEventListener("click", async (ev) => {
+    const b = ev.currentTarget;
+    const moeOut = card.querySelector("#hyb-moe-out");
+    const prompt = card.querySelector("#hyb-moe-prompt").value.trim();
+    if (!prompt) { moeOut.textContent = t("engines.hybridMoeEmpty"); return; }
+    const kind = moeEngineSel.value;
+    b.disabled = true;
+    moeOut.textContent = t("engines.hybridMoeRunning");
+    try {
+      const p = (await api.hybridMoeChat({
+        engine_dir: dir.value.trim(),
+        engine_kind: kind,
+        prompt,
+        n: Math.min(Math.max(num("#hyb-moe-n") || 8, 1), 96),
+        threads: Math.min(Math.max(num("#hyb-moe-threads") || 2, 1), 64),
+        max_pos: Math.min(Math.max(num("#hyb-moe-pos") || 2048, 256), 32768),
+        act8: kind === "qwen4moe" && card.querySelector("#hyb-moe-act8").checked,
+        mtp: kind === "qwen4moe"
+          ? Math.min(Math.max(num("#hyb-moe-mtp") || 0, 0), 8)
+          : 0,
+        backend: "auto",
+        packed: "auto",
+        prefetch: true,
+      })).body || {};
+      if (!p.ok) { moeOut.textContent = `${t("engines.hybridFailed")}：${p.error || "?"}`; return; }
+      const st = p.stats || {};
+      const line = t("engines.hybridMoeStats", {
+        toks: st.tok_per_s == null ? "—" : Number(st.tok_per_s).toFixed(2),
+        prefill: Number(st.prefill_s || 0).toFixed(1),
+        n: st.new_tokens ?? 0,
+        sec: Number(p.elapsed_s || 0).toFixed(0),
+        backend: st.backend || "auto",
+      });
+      moeOut.textContent = `${p.text || ""}\n\n${line}\n${p.note || ""}`;
+    } catch (e) {
+      moeOut.textContent = `${t("engines.hybridFailed")}：${e.message || e}`;
     } finally {
       b.disabled = false;
     }

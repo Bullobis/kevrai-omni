@@ -543,6 +543,17 @@ curl http://127.0.0.1:17890/v1/chat/completions \
 
 ---
 
+### hybrid-engine v1.6–v1.10 补充（2026-12-24）
+
+- `GET /api/hybrid/status`：`features` 新增 `q35moe / qwen4moe / kernels / avx2 / neon / prefetch / act8 / mtp / weight_adaptive / serve_moe`（按 checkout 文件与源码标记探测，不凭版本号）；`modalities.moe35` 给出两个 35B 运行时的就绪情况：`{q35moe: {available, runtime, weights, env, label, weights_gb, reason}, qwen4moe: {...}}`。权重通过 `QWEN35MOE_DIR` / `QWEN4MOE_DIR`、`models/*` 或 checkout 同级目录发现。
+- `POST /api/hybrid/moe-chat`：跑 `runtime.q35moe.cli`（Qwen3.5-35B-A3B）或 `runtime.qwen4moe.cli`（Qwen4-35B-A3B）真模型。body：
+  `{engine_kind: "q35moe"|"qwen4moe", prompt, n?, temp?, seed?, threads?, max_pos?, backend?: "auto"|"cpp"|"numpy", packed?: "auto"|"require"|"none", prefetch?, act8?, mtp?, timeout?, weights_dir?, engine_dir?}`。
+  上限：`n` 1–96（默认 24）、`temp` 0–2、`threads` 1–64、`max_pos` 256–32768（默认 4096）、`mtp` 0–8（仅 qwen4moe）、`timeout` 30–840 s（默认 600）。`act8` / `mtp` 只对 qwen4moe 生效；`weights_dir` 必须是含 `config.json` + `*.safetensors` 且 model_type 匹配的 GPTQ-Int4 目录。
+  返回 `{ok, real: true, engine_kind, label, weights_dir, prompt, text, stats: {backend, load_s, prompt_tokens, prefill_s, new_tokens, decode_s, tok_per_s, ttft_s, mtp?, memory?}, report, elapsed_s, params, note}`；找不到权重/代码/解释器时返回 `{ok: false, error}`。
+- Electron：新增 `api:hybrid:moe-chat` IPC（超时 900 s），渲染层 `api.hybridMoeChat(payload)`。2 核 / 4 GB 本机实测两个 35B 运行时均可用，单次 3 token 约 73–85 s；权重需自备（24.5 GB / 约 67 GB）。
+
+---
+
 ## 快速自检清单
 
 ```bash

@@ -532,12 +532,19 @@ def test_v110_detection_reads_files_not_the_stale_runtime_version(fake_qwen_engi
     assert st["release"] == "1.1.0"
     # v1.2.0 capabilities are detected from the source file; the fake qwen.py
     # is a one-line stub, so they read as False there.
-    assert st["features"] == {"tiny_moe": True, "qwen": True, "serve": True,
-                              "kv_cache": False, "stream": False,
-                              "lookup": False, "max_pos": False,
-                              # v1.3.0–v1.5.0 modules are absent from this stub
-                              "fast": False, "q35": False, "whisper": False,
-                              "tts": False, "diffusion": False}
+    expected = {"tiny_moe": True, "qwen": True, "serve": True,
+                "kv_cache": False, "stream": False,
+                "lookup": False, "max_pos": False,
+                # v1.3.0–v1.5.0 modules are absent from this stub
+                "fast": False, "q35": False, "whisper": False,
+                "tts": False, "diffusion": False,
+                # v1.6.0–v1.10.0 modules are absent too
+                "q35moe": False, "qwen4moe": False, "kernels": False,
+                "avx2": False, "neon": False, "prefetch": False,
+                "act8": False, "mtp": False, "weight_adaptive": False,
+                "serve_moe": False}
+    for key, value in expected.items():
+        assert st["features"][key] is value, key
     # Modalities are all "not here, and here is why" — never a dead button.
     for k in ("asr", "tts", "image", "qwen35", "fast"):
         assert st["modalities"][k]["available"] is False
@@ -975,3 +982,157 @@ def test_v150_api_routes_exist(fake_v150_engine, monkeypatch):
     monkeypatch.setattr(hybrid_runtime, "chat", lambda p: got.update(p) or {"ok": True})
     c.post("/api/hybrid/chat", json={"prompt": "hi", "max_pos": 4096, "lookup": 3})
     assert got["max_pos"] == 4096 and got["lookup"] == 3
+
+
+# ---------------------------------------------------------------- v1.10.0 ----
+@pytest.fixture()
+def fake_v110_engine(fake_v150_engine, tmp_path, monkeypatch):
+    """hybrid-engine v1.10.0 layout: 35B MoE runtimes, kernels, MoE serve."""
+    d = fake_v150_engine
+    rt = d / "runtime"
+    for sub, files in (("q35moe", ("model.py", "cli.py", "ckpt.py", "kernels.py")),
+                       ("qwen4moe", ("model.py", "cli.py", "mtp.py"))):
+        (rt / sub).mkdir(exist_ok=True)
+        for name in files:
+            (rt / sub / name).write_text("# stub\n", encoding="utf-8")
+    (rt / "q35moe" / "cli.py").write_text("--no-prefetch\n", encoding="utf-8")
+    (rt / "q35moe" / "ckpt.py").write_text("def detect_prefix():\n    pass\n", encoding="utf-8")
+    (rt / "qwen4moe" / "cli.py").write_text("--no-prefetch\n--act8\n--mtp\n", encoding="utf-8")
+    (rt / "csrc").mkdir()
+    (rt / "csrc" / "q35moe_kernels.cpp").write_text(
+        "q35moe_has_avx2 q35moe_has_neon HBE_CXX\n", encoding="utf-8")
+    (rt / "serve.py").write_text("class MoEAdapter: pass  # qwen4moe\n", encoding="utf-8")
+    (d / "CHANGELOG-v1.10.0.md").write_text("# 1.10.0\n", encoding="utf-8")
+    q35 = d / "models" / "qwen35-35b-gptq"
+    q35.mkdir()
+    (q35 / "config.json").write_text('{"model_type": "qwen3_5_moe"}', encoding="utf-8")
+    (q35 / "model-00001.safetensors").write_bytes(b"s")
+    q4 = tmp_path / "weights-store" / "qwen4-weights"
+    q4.mkdir(parents=True)
+    (q4 / "config.json").write_text('{"model_type": "qwen4moe"}', encoding="utf-8")
+    (q4 / "model-00001.safetensors").write_bytes(b"s")
+    monkeypatch.setenv("QWEN4MOE_DIR", str(q4))
+    monkeypatch.delenv("QWEN35MOE_DIR", raising=False)
+    return d
+
+
+def test_v110_features_detected_from_source(fake_v110_engine):
+    st = hybrid_runtime.status()
+    assert st["release"] == "1.10.0"
+    f = st["features"]
+    assert f["q35moe"] and f["qwen4moe"] and f["kernels"]
+    assert f["avx2"] and f["neon"] and f["prefetch"]
+    assert f["act8"] and f["mtp"] and f["weight_adaptive"] and f["serve_moe"]
+
+
+def test_v110_moe35_modalities_find_weights(fake_v110_engine):
+    mod = hybrid_runtime.status()["modalities"]["moe35"]
+    q35, q4 = mod["q35moe"], mod["qwen4moe"]
+    assert q35["available"] is True and q35["weights"].endswith("qwen35-35b-gptq")
+    assert q4["available"] is True and q4["weights"].endswith("qwen4-weights")
+    assert q35["env"] == "QWEN35MOE_DIR" and q4["env"] == "QWEN4MOE_DIR"
+
+
+def test_v110_moe35_missing_weights_explains_where_to_put_them(fake_v110_engine, monkeypatch):
+    monkeypatch.delenv("QWEN4MOE_DIR", raising=False)
+    (fake_v110_engine / "models" / "qwen35-35b-gptq" / "model-00001.safetensors").unlink()
+    mod = hybrid_runtime.status()["modalities"]["moe35"]
+    assert mod["q35moe"]["available"] is False and "QWEN35MOE_DIR" in mod["q35moe"]["reason"]
+    assert mod["qwen4moe"]["available"] is False and "QWEN4MOE_DIR" in mod["qwen4moe"]["reason"]
+    out = hybrid_runtime.moe35_chat({"engine_kind": "q35moe", "prompt": "hi"})
+    assert out["ok"] is False and "24.5 GB" in out["error"]
+
+
+def test_v110_moe35_chat_passes_act8_mtp_and_parses_stats(fake_v110_engine, monkeypatch):
+    seen = {}
+
+    def fake_cli(python, engine, argv, timeout, stdin=None, label=""):
+        seen["argv"] = argv
+        seen["timeout"] = timeout
+        return (" Paris, and the capital of\n" + "-" * 60 + "\n"
+                "backend=cpp load 1.20s | prompt 5 tok prefill 14.90s | "
+                "8 new tok in 16.00s = 0.50 tok/s (ttft 15.20s)\n"
+                "mtp: drafts=3 cycles=4 accepted=5/6 (83.3%)\n"
+                "memory: RssAnon 227 -> 300 MB | RssFile 180 -> 2900 MB | VmHWM 3330 MB\n", "")
+
+    monkeypatch.setattr(hybrid_runtime, "_run_cli", fake_cli)
+    out = hybrid_runtime.moe35_chat({
+        "engine_kind": "qwen4moe", "prompt": "The capital of France is", "n": 999,
+        "threads": 999, "max_pos": 10_000_000, "act8": True, "mtp": 99,
+        "prefetch": False, "timeout": 99999,
+    })
+    assert out["ok"] is True and out["real"] is True and out["engine_kind"] == "qwen4moe"
+    assert out["text"] == "Paris, and the capital of"
+    st = out["stats"]
+    assert st["backend"] == "cpp" and st["tok_per_s"] == 0.50 and st["new_tokens"] == 8
+    assert st["mtp"]["accepted"] == 5 and st["mtp"]["accept_pct"] == 83.3
+    assert st["memory"]["vm_hwm_mb"] == 3330
+    argv = seen["argv"]
+    assert argv[0] == "runtime.qwen4moe.cli"
+    assert "--act8" in argv and argv[argv.index("--mtp") + 1] == "8"
+    assert "--no-prefetch" in argv and "--report" in argv
+    assert argv[argv.index("-n") + 1] == "96"
+    assert argv[argv.index("--threads") + 1] == "64"
+    assert argv[argv.index("--max-pos") + 1] == "32768"
+    assert seen["timeout"] == hybrid_runtime.MAX_MOE_TIMEOUT_S
+    assert out["params"]["n"] == 96 and out["params"]["act8"] is True
+
+
+def test_v110_moe35_single_token_reports_no_tok_s(fake_v110_engine, monkeypatch):
+    def fake_cli(python, engine, argv, timeout, stdin=None, label=""):
+        return (" Paris\n" + "-" * 60 + "\n"
+                "backend=cpp load 0.50s | prompt 5 tok prefill 10.00s | "
+                "1 new tok in 0.0001s = 9999.00 tok/s (ttft 10.00s)\n", "")
+
+    monkeypatch.setattr(hybrid_runtime, "_run_cli", fake_cli)
+    out = hybrid_runtime.moe35_chat({"engine_kind": "q35moe", "prompt": "hi", "n": 1})
+    assert out["ok"] is True and out["text"] == "Paris"
+    assert out["stats"]["new_tokens"] == 1 and out["stats"]["tok_per_s"] is None
+
+
+def test_v110_moe35_q35_ignores_act8_mtp_and_validates_input(fake_v110_engine, monkeypatch):
+    seen = {}
+
+    def fake_cli(python, engine, argv, timeout, stdin=None, label=""):
+        seen["argv"] = argv
+        return (" hello\n" + "-" * 60 + "\n"
+                "backend=numpy load 0.50s | prompt 3 tok prefill 1.00s | "
+                "2 new tok in 5.00s = 0.40 tok/s (ttft 1.10s)\n", "")
+
+    monkeypatch.setattr(hybrid_runtime, "_run_cli", fake_cli)
+    out = hybrid_runtime.moe35_chat({"engine_kind": "q35moe", "prompt": "hi",
+                                     "act8": True, "mtp": 4})
+    assert out["ok"] is True and out["engine_kind"] == "q35moe"
+    argv = seen["argv"]
+    assert argv[0] == "runtime.q35moe.cli"
+    assert "--act8" not in argv and "--mtp" not in argv
+    assert out["params"]["act8"] is False and out["params"]["mtp"] == 0
+    assert hybrid_runtime.moe35_chat({"engine_kind": "q35moe", "prompt": "  "})["ok"] is False
+    assert hybrid_runtime.moe35_chat({"engine_kind": "bogus", "prompt": "hi"})["ok"] is False
+    bad = hybrid_runtime.moe35_chat({"engine_kind": "q35moe", "prompt": "hi",
+                                     "weights_dir": "/no/such/dir"})
+    assert bad["ok"] is False and "weights_dir" in bad["error"]
+    assert hybrid_runtime.moe35_chat({"engine_kind": "q35moe", "prompt": "hi",
+                                      "engine_dir": "/no/such/engine"})["ok"] is False
+
+
+def test_v110_moe35_api_route_passes_fields(fake_v110_engine, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main as app_main
+
+    got = {}
+
+    def fake_chat(p):
+        got.update(p)
+        return {"ok": True, "text": "ok"}
+
+    monkeypatch.setattr(hybrid_runtime, "moe35_chat", fake_chat)
+    c = TestClient(app_main.app)
+    r = c.post("/api/hybrid/moe-chat", json={
+        "engine_kind": "qwen4moe", "prompt": "hi", "act8": True, "mtp": 3,
+        "prefetch": False, "threads": 4, "max_pos": 8192,
+    })
+    assert r.json()["text"] == "ok"
+    assert got["engine_kind"] == "qwen4moe" and got["act8"] is True and got["mtp"] == 3
+    assert got["prefetch"] is False and got["threads"] == 4 and got["max_pos"] == 8192

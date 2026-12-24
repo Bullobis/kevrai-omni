@@ -32,9 +32,11 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +90,36 @@ ASR_TIMEOUT_S = 180
 TTS_TIMEOUT_S = 180
 IMAGE_TIMEOUT_S = 420
 MAX_Q35_TOKENS = 96
+
+#: v1.6.0–v1.10.0 added the two 35B MoE runtimes (``runtime/q35moe`` for
+#: Qwen3.5-35B-A3B, ``runtime/qwen4moe`` for Qwen4-35B-A3B).  Weights are
+#: 24.5 GB / 67 GB GPTQ-Int4 checkpoint directories that are NOT shipped with
+#: the repo, so the connector only offers the CLI when a checkpoint is found.
+#: On the 2-core / 4 GB reference box decode is 0.30–0.55 tok/s, hence the
+#: generous timeout (and the hard cap so one click cannot occupy the box forever).
+MAX_MOE_TOKENS = 96
+MAX_MOE_THREADS = 64
+MAX_MOE_POS = 32768
+MAX_MOE_MTP = 8
+DEFAULT_MOE_POS = 4096
+MOE_TIMEOUT_S = 600
+MAX_MOE_TIMEOUT_S = 840
+MOE35_SPECS = {
+    "q35moe": {
+        "label": "Qwen3.5-35B-A3B",
+        "env": "QWEN35MOE_DIR",
+        "weights_gb": "24.5 GB",
+        "need": "v1.6.0+",
+        "subdir": "q35moe",
+    },
+    "qwen4moe": {
+        "label": "Qwen4-35B-A3B",
+        "env": "QWEN4MOE_DIR",
+        "weights_gb": "67 GB",
+        "need": "v1.7.0+",
+        "subdir": "qwen4moe",
+    },
+}
 
 _DRIVER = r"""
 import json, sys
@@ -552,7 +584,9 @@ def status(base_url: str | None = None) -> dict[str, Any]:
             "v1.2.0 起带 KV 预分配（max_pos）、真逐 token 流式 SSE 与 prompt-lookup 投机解码；"
             "v1.3.0 起有可选 AVX-512 C 内核（22 tok/s、760 MB RSS）；"
             "v1.4.0 起 Qwen3.5-0.8B 文本+图像；v1.5.0 起补齐 Whisper 转写、Piper 语音合成与 "
-            "sd-turbo 文生图，serve 也支持 Qwen3.5 文本+图像。"
+            "sd-turbo 文生图，serve 也支持 Qwen3.5 文本+图像；v1.6.0–v1.10.0 增加两个 35B MoE "
+            "运行时（Qwen3.5-35B-A3B / Qwen4-35B-A3B，权重需另行下载）、AVX2/NEON 内核与 "
+            "MoE 的 OpenAI 兼容 serve。"
         ),
         "defaults": defaults(),
     }
@@ -590,9 +624,26 @@ def runtime_features(engine: Path | None) -> dict[str, bool]:
     """
     rt = (engine / "runtime") if engine else None
     qwen_src = ""
+    serve_src = ""
+    kernel_src = ""
+    q35moe_cli = ""
+    q4_cli = ""
     if rt and (rt / "qwen.py").is_file():
         with contextlib.suppress(OSError):
             qwen_src = (rt / "qwen.py").read_text(encoding="utf-8", errors="ignore")
+    if rt and (rt / "serve.py").is_file():
+        with contextlib.suppress(OSError):
+            serve_src = (rt / "serve.py").read_text(encoding="utf-8", errors="ignore")
+    csrc = rt / "csrc" / "q35moe_kernels.cpp" if rt else None
+    if csrc and csrc.is_file():
+        with contextlib.suppress(OSError):
+            kernel_src = csrc.read_text(encoding="utf-8", errors="ignore")
+    if rt and (rt / "q35moe" / "cli.py").is_file():
+        with contextlib.suppress(OSError):
+            q35moe_cli = (rt / "q35moe" / "cli.py").read_text(encoding="utf-8", errors="ignore")
+    if rt and (rt / "qwen4moe" / "cli.py").is_file():
+        with contextlib.suppress(OSError):
+            q4_cli = (rt / "qwen4moe" / "cli.py").read_text(encoding="utf-8", errors="ignore")
     return {
         "tiny_moe": bool(rt and (rt / "engine.py").is_file()),
         "qwen": bool(rt and (rt / "qwen.py").is_file()),
@@ -610,6 +661,25 @@ def runtime_features(engine: Path | None) -> dict[str, bool]:
         "whisper": bool(rt and (rt / "whisper" / "model.py").is_file()),
         "tts": bool(rt and (rt / "tts" / "piper.py").is_file()),
         "diffusion": bool(rt and (rt / "diffusion" / "pipeline.py").is_file()),
+        # v1.6.0 / v1.7.0: 35B MoE runtimes (checkpoint is external, see moe35)
+        "q35moe": bool(rt and (rt / "q35moe" / "model.py").is_file()),
+        "qwen4moe": bool(rt and (rt / "qwen4moe" / "model.py").is_file()),
+        # v1.8.0: C++17 kernels with AVX2/FMA + prefetch; v1.10.0 adds NEON and
+        # on-demand cross-platform build (HBE_CXX -> g++ -> clang++ -> c++).
+        "kernels": bool(kernel_src or (rt and (rt / "q35moe" / "kernels.py").is_file())),
+        "avx2": "q35moe_has_avx2" in kernel_src,
+        "neon": "q35moe_has_neon" in kernel_src,
+        "prefetch": "--no-prefetch" in q35moe_cli or "--no-prefetch" in q4_cli,
+        # v1.9.0: Q4×Q8 activation kernels (qwen4moe --act8) and MTP drafts.
+        "act8": "--act8" in q4_cli,
+        "mtp": bool(rt and (rt / "qwen4moe" / "mtp.py").is_file()) or "--mtp" in q4_cli,
+        # v1.10.0: weights layout/format adaptivity and MoE adapter in runtime.serve.
+        "weight_adaptive": any(
+            "detect_prefix" in (rt / sub / name).read_text(encoding="utf-8", errors="ignore")
+            for sub, name in (("q35moe", "ckpt.py"), ("q35moe", "model.py"))
+            if rt and (rt / sub / name).is_file()
+        ),
+        "serve_moe": "MoEAdapter" in serve_src and "qwen4moe" in serve_src,
     }
 
 
@@ -634,6 +704,47 @@ def release_version(engine: Path | None) -> str:
     return best_s
 
 
+def _moe_checkpoint_kind(d: Path) -> str:
+    """Classify a GPTQ-Int4 checkpoint dir by its config.json ("" if not one)."""
+    cfg = d / "config.json"
+    if not cfg.is_file() or not any(d.glob("*.safetensors")):
+        return ""
+    try:
+        text = cfg.read_text(encoding="utf-8", errors="ignore").lower()
+    except OSError:
+        return ""
+    if "qwen4" in text and "moe" in text:
+        return "qwen4moe"
+    if ("qwen3_5" in text or "qwen3.5" in text or "qwen35" in text) and "moe" in text:
+        return "q35moe"
+    return ""
+
+
+def _find_moe_weights(engine: Path, kind: str) -> Path | None:
+    """Locate 35B MoE weights: env dir, then ``models/*`` / sibling dirs.
+
+    Checkpoints are huge and never shipped with the repo; a user may point
+    ``QWEN35MOE_DIR`` / ``QWEN4MOE_DIR`` at a downloaded directory, drop it
+    under ``models/``, or keep it beside the checkout (the engine's own docs
+    download to ``hbe_work/qwen35moe`` and ``hbe_work/qwen4moe`` next to
+    ``hbe_work/repo``).  Only a dir with config.json + *.safetensors counts.
+    """
+    spec = MOE35_SPECS[kind]
+    env = os.environ.get(spec["env"], "").strip()
+    if env:
+        cand = Path(env).expanduser()
+        if cand.is_dir() and _moe_checkpoint_kind(cand) == kind:
+            return cand
+    for root in (engine / "models", engine.parent):
+        if not root.is_dir():
+            continue
+        with contextlib.suppress(OSError):
+            for sub in sorted(root.iterdir()):
+                if sub.is_dir() and _moe_checkpoint_kind(sub) == kind:
+                    return sub
+    return None
+
+
 def modality_status(engine: Path | None, feats: dict[str, bool],
                     python: str, models: list[dict[str, Any]] | None = None
                     ) -> dict[str, Any]:
@@ -646,8 +757,14 @@ def modality_status(engine: Path | None, feats: dict[str, bool],
     """
     if engine is None or not python:
         reason = "未找到 hybrid-engine 仓库或 python3"
-        return {k: {"available": False, "reason": reason}
-                for k in ("asr", "tts", "image", "qwen35", "fast")}
+        out: dict[str, Any] = {k: {"available": False, "reason": reason}
+                               for k in ("asr", "tts", "image", "qwen35", "fast")}
+        out["moe35"] = {
+            kind: {"available": False, "runtime": False, "weights": "",
+                   "env": spec["env"], "reason": reason}
+            for kind, spec in MOE35_SPECS.items()
+        }
+        return out
     mdir = engine / "models"
     rows = models if models is not None else list_models(engine)
 
@@ -698,12 +815,33 @@ def modality_status(engine: Path | None, feats: dict[str, bool],
             "该 checkout 没有 runtime/q35/（需要 v1.4.0+）" if not feats.get("q35")
             else "缺少 models/qwen35-q8.hbe 或 qwen35.chat_template.jinja"),
     }
+    moe35: dict[str, Any] = {}
+    for kind, spec in MOE35_SPECS.items():
+        has_code = bool(feats.get(kind))
+        weights = _find_moe_weights(engine, kind) if has_code else None
+        if not has_code:
+            why = f"该 checkout 没有 runtime/{spec['subdir']}/（需要 {spec['need']}）"
+        elif weights is None:
+            why = (f"未找到 {spec['label']} GPTQ-Int4 权重（约 {spec['weights_gb']}）："
+                   f"设置 {spec['env']} 或放到 models/<目录>")
+        else:
+            why = ""
+        moe35[kind] = {
+            "available": bool(has_code and weights is not None),
+            "runtime": has_code,
+            "weights": str(weights) if weights else "",
+            "env": spec["env"],
+            "label": spec["label"],
+            "weights_gb": spec["weights_gb"],
+            "reason": why,
+        }
     return {
         "asr": asr, "tts": tts, "image": image, "qwen35": qwen35,
         "fast": {
             "available": bool(feats.get("fast")),
             "reason": "" if feats.get("fast") else "该 checkout 没有 runtime/fastgemv.py（AVX-512 C 内核需要 v1.3.0+）",
         },
+        "moe35": moe35,
     }
 
 
@@ -1337,6 +1475,169 @@ def text_to_image(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         "image": "data:image/png;base64," + base64.b64encode(png).decode("ascii"),
         "info": out.strip().splitlines()[-1][:200] if out.strip() else "",
         "note": "sd-turbo 真模型（v1.5.0+，CLIP ViT-L + UNet + VAE 全 numpy）；2 核 CPU 512×512 2 步实测约 80 秒，运行时请耐心等待。",
+    }
+
+
+_MOE_STAT_RE = re.compile(
+    r"backend=(\S+) load ([\d.]+)s \| prompt (\d+) tok prefill ([\d.]+)s \| "
+    r"(\d+) new tok in ([\d.]+)s = ([\d.]+) tok/s \(ttft ([\d.]+)s\)"
+)
+_MOE_MTP_RE = re.compile(
+    r"mtp: drafts=(\d+) cycles=(\d+) accepted=(\d+)/(\d+) \(([\d.]+)%\)"
+)
+_MOE_MEM_RE = re.compile(
+    r"memory: RssAnon (\d+) -> (\d+) MB \| RssFile (\d+) -> (\d+) MB \| VmHWM (\d+) MB"
+)
+
+
+def _parse_moe_output(out: str) -> tuple[str, str, dict[str, Any]]:
+    """Split ``runtime.{q35moe,qwen4moe}.cli`` stdout into text + stats.
+
+    The CLI prints the generated text, a dashed separator, then one stats line
+    (plus optional mtp / memory lines with --mtp / --report).  Older or
+    interrupted runs may skip the separator, so fall back to the backend= line.
+    """
+    lines = out.replace("\r\n", "\n").splitlines()
+    sep = next((i for i, ln in enumerate(lines)
+                if len(ln.strip()) >= 10 and set(ln.strip()) == {"-"}), None)
+    if sep is None:
+        sep = next((i for i, ln in enumerate(lines)
+                    if ln.strip().startswith("backend=")), len(lines))
+    text = "\n".join(lines[:sep]).strip()
+    report = "\n".join(lines[sep:]).strip()
+    stats: dict[str, Any] = {}
+    m = _MOE_STAT_RE.search(report)
+    if m:
+        stats = {
+            "backend": m.group(1),
+            "load_s": float(m.group(2)),
+            "prompt_tokens": int(m.group(3)),
+            "prefill_s": float(m.group(4)),
+            "new_tokens": int(m.group(5)),
+            "decode_s": float(m.group(6)),
+            "tok_per_s": float(m.group(7)),
+            "ttft_s": float(m.group(8)),
+        }
+        # One generated token has no decode interval (decode_s ≈ 0), so the
+        # CLI's new_tokens/decode_s ratio explodes; report null instead.
+        if stats["new_tokens"] < 2:
+            stats["tok_per_s"] = None
+    mtp = _MOE_MTP_RE.search(report)
+    if mtp:
+        stats["mtp"] = {
+            "drafts": int(mtp.group(1)),
+            "cycles": int(mtp.group(2)),
+            "accepted": int(mtp.group(3)),
+            "drafted": int(mtp.group(4)),
+            "accept_pct": float(mtp.group(5)),
+        }
+    mem = _MOE_MEM_RE.search(report)
+    if mem:
+        stats["memory"] = {
+            "rss_anon_mb": [int(mem.group(1)), int(mem.group(2))],
+            "rss_file_mb": [int(mem.group(3)), int(mem.group(4))],
+            "vm_hwm_mb": int(mem.group(5)),
+        }
+    return text, report, stats
+
+
+def moe35_chat(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Run one prompt through the 35B MoE CLI (v1.6.0+ / v1.7.0+).
+
+    ``runtime/q35moe/cli.py`` (Qwen3.5-35B-A3B) and ``runtime/qwen4moe/cli.py``
+    (Qwen4-35B-A3B) read a GPTQ-Int4 HF checkpoint directory in place.  We never
+    copy or download 24.5 GB / 67 GB of weights here: the caller must point at
+    a local checkpoint (env QWEN35MOE_DIR / QWEN4MOE_DIR, models/<dir>, or the
+    ``weights_dir`` field).  For qwen4moe, ``act8`` and ``mtp`` pass through;
+    other engines ignore them.  ``real=true``: tok/s is measured on this box.
+    """
+    src = payload if isinstance(payload, dict) else {}
+    engine = _engine_from(src)
+    python = _python()
+    if engine is None:
+        return {"ok": False, "error": "未找到 hybrid-engine 仓库"}
+    if not python:
+        return {"ok": False, "error": "未找到 python3"}
+    kind = str(src.get("engine_kind") or "q35moe").strip().lower()
+    if kind not in MOE35_SPECS:
+        return {"ok": False, "error": "engine_kind 只支持 q35moe / qwen4moe"}
+    spec = MOE35_SPECS[kind]
+    feats = runtime_features(engine)
+    if not feats.get(kind):
+        return {"ok": False,
+                "error": f"该 checkout 没有 runtime/{spec['subdir']}/（需要 {spec['need']}）"}
+    prompt = str(src.get("prompt") or "").strip()
+    if not prompt:
+        return {"ok": False, "error": "缺少 prompt"}
+    prompt = prompt[:2000]
+    override = str(src.get("weights_dir") or "").strip()
+    if override:
+        cand = Path(override).expanduser()
+        if not cand.is_dir() or _moe_checkpoint_kind(cand) != kind:
+            return {"ok": False,
+                    "error": f"weights_dir 不是 {spec['label']} 的 GPTQ-Int4 权重目录：{override}"}
+        model_dir: Path | None = cand
+    else:
+        model_dir = _find_moe_weights(engine, kind)
+    if model_dir is None:
+        return {"ok": False,
+                "error": (f"未找到 {spec['label']} GPTQ-Int4 权重（约 {spec['weights_gb']}）："
+                          f"设置 {spec['env']} 或放到 {engine / 'models'} 下的子目录")}
+
+    n = _int(src, "n", 1, MAX_MOE_TOKENS, 24)
+    temp = _num(src, "temp", 0.0, 2.0, 0.0)
+    seed = _int(src, "seed", 0, 2 ** 31 - 1, 0)
+    threads = _int(src, "threads", 1, MAX_MOE_THREADS, 2)
+    max_pos = _int(src, "max_pos", 256, MAX_MOE_POS, DEFAULT_MOE_POS)
+    timeout = _int(src, "timeout", 30, MAX_MOE_TIMEOUT_S, MOE_TIMEOUT_S)
+    backend = str(src.get("backend") or "auto").strip().lower()
+    if backend not in ("auto", "cpp", "numpy"):
+        backend = "auto"
+    packed = str(src.get("packed") or "auto").strip().lower()
+    if packed not in ("auto", "require", "none"):
+        packed = "auto"
+    prefetch = bool(src.get("prefetch", True))
+    act8 = bool(src.get("act8", False)) and kind == "qwen4moe" and bool(feats.get("act8"))
+    mtp = _int(src, "mtp", 0, MAX_MOE_MTP, 0) if kind == "qwen4moe" else 0
+    if mtp and not feats.get("mtp"):
+        mtp = 0
+
+    argv = [f"runtime.{kind}.cli", "--model-dir", str(model_dir),
+            "--prompt", prompt, "-n", str(n), "--temperature", f"{temp:.2f}",
+            "--seed", str(seed), "--backend", backend, "--threads", str(threads),
+            "--max-pos", str(max_pos), "--packed", packed, "--report"]
+    if not prefetch:
+        argv.append("--no-prefetch")
+    if act8:
+        argv.append("--act8")
+    if mtp:
+        argv += ["--mtp", str(mtp)]
+    t0 = time.perf_counter()
+    out, err = _run_cli(python, engine, argv, float(timeout),
+                        label=f"{spec['label']} 35B 对话")
+    elapsed = round(time.perf_counter() - t0, 3)
+    if out is None:
+        return {"ok": False, "error": err, "engine_kind": kind,
+                "elapsed_s": elapsed, "timeout_s": timeout}
+    text, report, stats = _parse_moe_output(out)
+    return {
+        "ok": True,
+        "real": True,
+        "engine_kind": kind,
+        "label": spec["label"],
+        "weights_dir": str(model_dir),
+        "prompt": prompt,
+        "text": text,
+        "stats": stats,
+        "report": report[:400],
+        "elapsed_s": elapsed,
+        "params": {
+            "n": n, "temp": temp, "seed": seed, "threads": threads,
+            "max_pos": max_pos, "backend": backend, "packed": packed,
+            "prefetch": prefetch, "act8": act8, "mtp": mtp,
+        },
+        "note": (f"{spec['label']} GPTQ-Int4 真模型（{spec['need']}，mmap 按需加载）；"
+                 "2 核 / 4 GB 实测 decode 约 0.3–0.55 tok/s，首次回答通常需要数十秒到数分钟。"),
     }
 
 

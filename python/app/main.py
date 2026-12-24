@@ -5054,6 +5054,30 @@ class HybridChatReq(BaseModel):
     backend: str = "auto"
 
 
+class HybridMoeReq(BaseModel):
+    """v1.6.0/v1.7.0 35B MoE 对话：Qwen3.5-35B-A3B / Qwen4-35B-A3B GPTQ-Int4。
+
+    权重目录需自备（QWEN35MOE_DIR / QWEN4MOE_DIR 或 models/ 下子目录）。
+    v1.9.0 的 --act8 / --mtp 只对 qwen4moe 生效；默认关闭。
+    """
+
+    engine_dir: str | None = None
+    engine_kind: str = "q35moe"
+    weights_dir: str | None = None
+    prompt: str = ""
+    n: int = 24
+    temp: float = 0.0
+    seed: int = 0
+    threads: int = 2
+    max_pos: int = 4096
+    backend: str = "auto"
+    packed: str = "auto"
+    prefetch: bool = True
+    act8: bool = False
+    mtp: int = 0
+    timeout: int = 600
+
+
 class HybridAsrReq(BaseModel):
     """v1.5.0 Whisper-tiny 语音转写：audio 为 base64 或 data URI。"""
 
@@ -5155,6 +5179,16 @@ def hybrid_chat(req: HybridChatReq) -> dict[str, Any]:
     返回 ``real=true``，tok/s 为本机实测。
     """
     return hybrid_runtime.chat(req.model_dump())
+
+
+@app.post("/api/hybrid/moe-chat")
+def hybrid_moe_chat(req: HybridMoeReq) -> dict[str, Any]:
+    """Qwen3.5-35B-A3B / Qwen4-35B-A3B（GPTQ-Int4）真模型对话（v1.6.0+）。
+
+    权重需另行下载（约 24.5 GB / 67 GB），通过 QWEN35MOE_DIR / QWEN4MOE_DIR
+    或 models/ 子目录发现；未找到权重时如实返回 ok=false 与缺失原因。
+    """
+    return hybrid_runtime.moe35_chat(req.model_dump())
 
 
 @app.post("/api/hybrid/transcribe")

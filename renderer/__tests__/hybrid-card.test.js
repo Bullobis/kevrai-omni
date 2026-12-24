@@ -97,3 +97,29 @@ test("v1.1.0 wording: the real half is a real model, the simulator stays labelle
   // Release version comes from the changelog name, not the stale module field.
   assert.match(engines, /status\.release \|\| status\.runtime_version/);
 });
+
+test("v1.6–v1.10 35B MoE: weights drive availability and the chat route is wired", () => {
+  // The card asks status for moe35 readiness, never shows a dead button, and
+  // only shows the form when a GPTQ-Int4 checkpoint was actually found.
+  assert.match(engines, /id="hybrid-moe35"/);
+  assert.match(engines, /function paintMoe35\(status\)/);
+  assert.match(engines, /modalities\.moe35/);
+  assert.match(engines, /moeChatBox\.hidden = false/);
+  assert.match(engines, /api\.hybridMoeChat\(/);
+  assert.match(engines, /engine_kind: kind/);
+  assert.match(engines, /act8: kind === "qwen4moe"/);
+  assert.match(engines, /prefetch: true/);
+  // Only Qwen4 exposes --act8 / --mtp (v1.9.0).
+  assert.match(engines, /moeAct8Row\.hidden = k !== "qwen4moe"/);
+  assert.match(engines, /moeMtpRow\.hidden = k !== "qwen4moe"/);
+  for (const name of ["hybridMoeChat"]) {
+    assert.match(api, new RegExp(`${name}:\\s*wrap\\("${name}"`), `${name} wrap`);
+    assert.match(preload, new RegExp(`${name}:\\s*\\(`), `${name} preload`);
+  }
+  assert.match(main, /api:hybrid:moe-chat/);
+  assert.match(main, /api:hybrid:moe-chat[\s\S]{0,160}timeoutMs: 900_000/);
+  assert.ok(zh.hybridMoeHint.includes("QWEN35MOE_DIR"));
+  assert.ok(en.hybridMoeHint.includes("QWEN35MOE_DIR"));
+  assert.ok(zh.hybridMoeHint.includes("QWEN4MOE_DIR"));
+  assert.ok(zh.hybridMoeStats.includes("tok/s") && en.hybridMoeStats.includes("tok/s"));
+});

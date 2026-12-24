@@ -280,6 +280,7 @@ const api = {
   hybridGenerate: (payload) => invoke("api:hybrid:generate", payload || {}),
   hybridBench: (payload) => invoke("api:hybrid:bench", payload || {}),
   hybridChat: (payload) => invoke("api:hybrid:chat", payload || {}),
+  hybridMoeChat: (payload) => invoke("api:hybrid:moe-chat", payload || {}),
   hybridTranscribe: (payload) => invoke("api:hybrid:transcribe", payload || {}),
   hybridTts: (payload) => invoke("api:hybrid:tts", payload || {}),
   hybridImage: (payload) => invoke("api:hybrid:image", payload || {}),
