@@ -1,7 +1,7 @@
 {
-  "version": "4.19.7",
-  "updated": "2026-12-24",
-  "notice": "2026-12-23 增补经 HF API 核实的 8 个新模型：Mistral 5 Nano/Flash Preview（NemoChonk 95B-A7B / 422B-A24B，2026-12-17，Mistral 5 Ecosystem Open-Weight License）、Nemotron-Labs Cascade-3-30B-A3B（2026-12-18，OpenMDW-1.1）、Ling-3.2-flash（2026-12-07，MIT，560B-A25B）、ZAYA1.5-8B-Diffusion（2026-12-09，Apache-2.0）、Apple FLiTo（2026-12，apple-amlr 仅限非商业研究）、VisionPsy2-850M/490M（2026-12-03，Apache-2.0）。2026-12-17 增补 DeepSeek-V4.1-Flash-1214 / -1017（MIT，约 763B / 510.3 GB，1M 上下文，原生图像；含 unsloth GGUF 量化大小），旧版 v4.1-flash 标注为被取代；去掉源列表内 13 处重复链接。2026-12 增补 Qwen4-35B-A3B（Apache-2.0，35B MoE、约 3.8B 激活，1M 上下文）。",
+  "version": "4.19.8",
+  "updated": "2026-12-27",
+  "notice": "2026-12-23 增补经 HF API 核实的 8 个新模型：Mistral 5 Nano/Flash Preview（NemoChonk 95B-A7B / 422B-A24B，2026-12-17，Mistral 5 Ecosystem Open-Weight License）、Nemotron-Labs Cascade-3-30B-A3B（2026-12-18，OpenMDW-1.1）、Ling-3.2-flash（2026-12-07，MIT，560B-A25B）、ZAYA1.5-8B-Diffusion（2026-12-09，Apache-2.0）、Apple FLiTo（2026-12，apple-amlr 仅限非商业研究）、VisionPsy2-850M/490M（2026-12-03，Apache-2.0）。2026-12-17 增补 DeepSeek-V4.1-Flash-1214 / -1017（MIT，约 763B / 510.3 GB，1M 上下文，原生图像；含 unsloth GGUF 量化大小），旧版 v4.1-flash 标注为被取代；去掉源列表内 13 处重复链接。2026-12 增补 Qwen4-35B-A3B（Apache-2.0，35B MoE、约 3.8B 激活，1M 上下文）。 2026-12-27 增补 Qwen3.5-35B-A3B（Apache-2.0，官方 GPTQ-Int4 24.5GB，已用 Kevrai hybrid-engine 真权重实测）并在 Qwen4 条目补 hybrid-engine/社区 GPTQ-Int4 来源。",
   "categories": [
     {
       "id": "llm",
@@ -4628,6 +4628,82 @@
           "prompt"
         ],
         "source": "huggingface:Qwen/Qwen3.6-27B (pipeline_tag=image-text-to-text)",
+        "confidence": "official-pipeline"
+      }
+    },
+    {
+      "id": "qwen3.5-35b-a3b",
+      "category": "llm",
+      "name": "Qwen3.5 35B A3B (MoE, 多模态)",
+      "repo": "Qwen/Qwen3.5-35B-A3B",
+      "gguf_repo": "unsloth/Qwen3.5-35B-A3B-GGUF",
+      "size_gb": 24.5,
+      "engine": [
+        "llama.cpp",
+        "transformers",
+        "vllm",
+        "sglang"
+      ],
+      "license": "Apache-2.0",
+      "trending": false,
+      "description": "Qwen3.5 代 35B 总参 / 3B 激活 MoE，图文输入，Apache-2.0；官方 GPTQ-Int4 约 24.5GB。Kevrai hybrid-engine v1.6.0+ 可直接 mmap 该权重在纯 CPU 上运行。",
+      "sources": [
+        "https://huggingface.co/Qwen/Qwen3.5-35B-A3B/",
+        "https://hf-mirror.com/Qwen/Qwen3.5-35B-A3B/",
+        "https://huggingface.co/Qwen/Qwen3.5-35B-A3B-GPTQ-Int4/",
+        "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/"
+      ],
+      "primary_url": "https://huggingface.co/Qwen/Qwen3.5-35B-A3B/",
+      "hardware": {
+        "vram_gb": 28,
+        "min_vram_gb": 8,
+        "ram_gb": 32,
+        "disk_gb": 25,
+        "notes": "官方 GPTQ-Int4 24.46GB（14 分片）；BF16 仓库 71.9GB。官方 GPTQ-Int4 24.5GB（14 分片）；BF16 仓库 71.9GB。Kevrai hybrid-engine 纯 CPU 2 核/4GB 实测约 0.19–0.30 tok/s（mmap，无需转换，权重需自备）"
+      },
+      "modality": {
+        "multimodal": true,
+        "understand": [
+          "image"
+        ],
+        "generate": [
+          "text"
+        ],
+        "notes": "官方标注 image-text-to-text，支持图像输入；GGUF 路线当前只保证文本"
+      },
+      "tags": [
+        "VLM",
+        "multimodal",
+        "qwen3.5",
+        "image-text-to-text",
+        "MoE",
+        "Qwen",
+        "GPTQ-Int4",
+        "hybrid-engine",
+        "多模态"
+      ],
+      "capability": {
+        "tasks": [
+          "image-understanding"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          },
+          "image": {
+            "required": false,
+            "role": "reference",
+            "max": 4
+          }
+        },
+        "outputs": {
+          "text": {}
+        },
+        "controls": [
+          "prompt",
+          "image"
+        ],
+        "source": "huggingface:Qwen/Qwen3.5-35B-A3B (pipeline_tag=image-text-to-text)",
         "confidence": "official-pipeline"
       }
     },
@@ -13059,12 +13135,13 @@
       ],
       "license": "Apache-2.0",
       "trending": true,
-      "description": "通义千问 4 代首个中等规模开放权重：35B 主参数 / 约 3.8B 激活的 MoE，另含约 20.5B PLE 参数；原生文本、图片、视频输入，1M 上下文，Apache-2.0。",
+      "description": "通义千问 4 代首个中等规模开放权重：35B 主参数 / 约 3.8B 激活的 MoE，另含约 20.5B PLE 参数；原生文本、图片、视频输入，1M 上下文，Apache-2.0。 Kevrai hybrid-engine v1.7.0+ 可直接加载社区 GPTQ-Int4 权重（纯 CPU、mmap，无需转换）。",
       "sources": [
         "https://huggingface.co/Qwen/Qwen4-35B-A3B/",
         "https://hf-mirror.com/Qwen/Qwen4-35B-A3B/",
         "https://modelscope.cn/models/Qwen/Qwen4-35B-A3B",
-        "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/"
+        "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/",
+        "https://huggingface.co/palmfuture/Qwen4-35B-A3B-GPTQ-Int4/"
       ],
       "primary_url": "https://huggingface.co/Qwen/Qwen4-35B-A3B/",
       "hardware": {
@@ -13072,7 +13149,7 @@
         "min_vram_gb": 24,
         "ram_gb": 64,
         "disk_gb": 60,
-        "notes": "Q4_K_M 约 32.9GB（3 分片），Q2_K 约 27.9GB，Q8_0 约 49GB；MoE 每 token 激活约 3.8B，1M 上下文会显著吃内存"
+        "notes": "Q4_K_M 约 32.9GB（3 分片），Q2_K 约 27.9GB，Q8_0 约 49GB；MoE 每 token 激活约 3.8B，1M 上下文会显著吃内存；Kevrai 引擎页 hybrid-engine 可直接 mmap 社区 GPTQ-Int4（66.95GB，2 核/4GB 实测 0.14–0.55 tok/s，纯 CPU，权重需自备）"
       },
       "modality": {
         "multimodal": true,

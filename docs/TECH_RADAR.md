@@ -322,3 +322,54 @@
 | 未核实：sgl-project.github.io 503 | 2026-12-24 复访返回 200（SGLang 文档首页正常），确认为瞬时故障 | 已核实 |
 
 **剩余边界（非遗忘）**：Jinja 沙箱与 vLLM/llama.cpp 上游模板运行时仍有细微差异（仅支持标准过滤器/全局函数）；审阅界面是只读回放，不做 PR 级代码审阅；连接器以 MCP + 外部配置导入为主，不含各 SaaS 官方 OAuth 连接器与 IM 机器人插件。以上均记录在 `RELEASE_NOTES_4.19.7.md`。
+
+---
+
+### 2026-12-27 维护轮：16 组检索、hybrid-engine 35B MoE 发布与目录增补
+
+本轮实际检索词（16 组，分 4 轮，中英文混合，覆盖 8 个面）：
+1. `Electron latest stable release December 2026 security fixes`
+2. `Model Context Protocol specification latest 2026 changelog stateless`
+3. `llama.cpp release December 2026 github`
+4. `Qwen4-35B-A3B release December 2026 github license`
+5. `DeepSeek V4.1 Flash 1214 open weights MIT release`
+6. `open source 3D Gaussian Splatting photogrammetry release December 2026`
+7. `open source video generation model release December 2026 weights`
+8. `npm supply chain attack December 2026 compromised package`
+9. `LM Studio release December 2026 desktop local AI update`
+10. `Ollama release December 2026 github new version`
+11. `Qwen3.8-Flash-Next open weights release license`
+12. `Electron 45 CVE security advisory December 2026`
+13. `B站 视频投稿规范 2026 AI生成内容 标识 创作公约`
+14. `Cloudflare Pages 2026 update deployment release notes`
+15. `Model Context Protocol security advisory December 2026 CVE`
+16. `vLLM release December 2026 Qwen4 support`
+
+| 项 | 结论 | 说明（问题 / 接入点 / 成本 / 失败模式 / 回滚 / 证据） |
+|---|---|---|
+| **Electron 45.8.2（2026-12-18）** | **adopt（已在用）** | Latest Stable 45.8.2：Chromium 156.0.8078.159、Node 24.24.0；本仓库 `package.json`/lock 已是 45.8.2，`node_modules` 实测 45.8.2。12 月为 Quiet Month（计划内周二稳定版停发，安全更新继续）。近期 CVE-2026-113797（tabs.query 权限，CVSS 3.1 低危；修复线 44.13.0/45.8.2 区间）、CVE-2026-113798（pointerLock 跨域 iframe 权限归因，修复线在 45.0.0-alpha.13 之后）、CVE-2026-115570（eMudhra 中间证书，<45.0.0-beta.6 受影响）均不在 45.8.2 生效。无升级动作。来源：<https://releases.electronjs.org/release/v45.8.2>、<https://www.electronjs.org/blog/dec-quiet-period-26>、<https://o3.security/vulnerability/CVE-2026-113797>、<https://advisories.gitlab.com/npm/electron/CVE-2026-115570/> |
+| **MCP 2026-07-28 无状态核心** | **trial（兼容层评估继续）** | 官方博客再次确认：无 `initialize` 握手、无 `Mcp-Session-Id`，每请求带协议版本/能力，`Mcp-Method`/`Mcp-Name` 头路由，`server/discover`，MRTR `input_required`，list 可缓存，tasks 变扩展。Kevrai 4.19.6/4.19.7 已接 MRTR 交互输入与队列，但客户端仍按旧会话路径为主；新服务器若拒绝旧握手会失败。列为 P2，接入点 `mcp_manager.py`，回滚=保留旧协议 fallback。来源：<https://blog.modelcontextprotocol.io/posts/2026-07-28/>、<https://victordibia.com/explainers/mcp-updates/>、<https://scalar.com/learn/mcp/what-is-mcp> |
+| **MCP 生态安全（2026-11/12）** | **adopt（风险核对，无依赖变更）** | `@modelcontextprotocol/sdk` <1.32.0、`@modelcontextprotocol/server` <2.3.0 的 CVE-2026-111768（单请求数组/对象键校验耗尽内存，CVSS 7.5）已修复；另有 bearer token 未校验 audience 的公告（修复 1.32.0 / server 2.3.0，需显式开 audience 校验）、Okta MCP Server <1.1.9 提示注入 CVE-2026-135413、官方 MCP Registry v1.8.22 修复发布者冒名（CVSS 7.1）。本仓库 Python sidecar 不依赖 npm `@modelcontextprotocol/*`；外部 MCP 服务器仍应只连可信来源。来源：<https://cve.circl.lu/cve/CVE-2026-111768>、<https://osv.dev/vulnerability/DHI-fkbv-7vdo-jgsd-7nl6>、<https://www.cve.org/CVERecord?id=CVE-2026-135413>、<https://www.excellent.so/guides/mcp-registry-unauthorized-publishing-advisory> |
+| **llama.cpp v1.2.0（2026-12-16，MIT）** | **trial（等待引擎包切换）** | 无更新版本；service mode（`--service-sock`、`llama service`、`/service/*`）、MoE cache 扩展（图内 expert 查找、pipelined direct I/O、prefill scratch 复用）、ggml v1.3.0（PTQ1_0 ternary、Metal/Vulkan 原生 FP8）、Llama Chat 内置 MCP 扩展/工具权限模式/auto-compaction。Kevrai 走官方 Release 下载器，无需改代码；需在 2 核 4 GB 实测启动与 Qwen2.5-0.5B 后切默认。来源：<https://foorilla.com/code/updates/ggml-orgllamacpp-v120-94425/>、<https://traictory.com/news/2026-12-18-llama-cpp-v1-2-0>、<https://starstruk.ai/repository/ggml-org/llama.cpp/release/v1.2.0> |
+| **Qwen4-35B-A3B / Qwen3.5-35B-A3B** | **adopt（已接入 hybrid-engine + 目录增补）** | HF API 复核：两者均 Apache-2.0；Qwen4 仓库 113.7 GB（35B + 20B PLE，1M 上下文），社区 `palmfuture/Qwen4-35B-A3B-GPTQ-Int4` 66.95 GB；Qwen3.5 HF 仓库 71.9 GB，官方 GPTQ-Int4 24.46 GB（14 分片）。Kevrai hybrid-engine v1.6–v1.10 已用两份真权重实测（2 核/4 GB：Qwen3.5 0.19 tok/s、Qwen4 0.14 tok/s；上游口径 0.30 / 0.47–0.55 tok/s），本版 v4.19.8 正式打包。目录新增 `qwen3.5-35b-a3b` 并给 Qwen4 补 hybrid-engine 来源。来源：<https://huggingface.co/Qwen/Qwen4-35B-A3B>、<https://huggingface.co/Qwen/Qwen3.5-35B-A3B-GPTQ-Int4>、<https://vllm.ai/blog/2026-12-04-qwen4-35b-a3b>、<https://technode.com/2026/12/04/alibaba-opens-qwen4-35b-a3b-with-multimodal-input-and-million-token-context/> |
+| **DeepSeek-V4.1-Flash-1214（MIT，2026-12-14）** | **hold（个人机不可跑，目录已收录）** | 763B 参数（552B 主干 + 196B Engram）、510 GB 权重、1M 上下文、原生图像、computer use / 并行工具调用；API 名称仍 `deepseek-flash`、价格不变。Ollama 0.40.22 已支持 Apple 硬件但需 ≥300 GB 显存（512G Mac Studio 推荐）。无新目录动作。来源：<https://onthewire.ai/article/deepseek-moves-its-flash-api-to-v4-1-flash-1214-and-releases-mit-licensed-weight>、<https://trendblog.net/deepseek-releases-v4-1-flash-1214-with-mit-weights-and-stronger-computer-use-at-unchanged-api-prices/>、<https://rwatcher.yadoc.fr/components/3efe10e0-9fd5-436f-a6f5-361b8dec5119/0fa3d627-2f47-4add-b8d2-4319779fbe8b> |
+| **Qwen3.8-Flash-Next（Qwen Community License 1.0）** | **hold（目录已收录，许可需注意）** | HF 标注 `qwen-community-1.0`：可自由使用/修改/分发/微调，但月活 >1 亿或月营收 >2000 万美元需界面显著展示模型名；做 Model-as-a-Service 或 AI Work Assistant 需单独商用许可（仅内部使用除外）。125B 总参/6B 激活 + 51B n-gram + 4B MTP，BF16 仓库约 180B 参数。费用/硬件门槛不适合个人本地机，目录维持 hold。来源：<https://www.alibabacloud.com/blog/qwen-3-8-flash-next-a-new-architecture-towards-ultimate-cost-efficiency_603501>、<https://agidaily.cc/articles/qwen3-8-flash-next-qwen4-architecture-preview>、<https://huggingface.co/Qwen/Qwen3.8-Flash-Next> |
+| **vLLM v0.36.0（2026-12-25）** | **hold（仅外部服务端）** | Holiday Release：Qwen4 MoE 支持扩到 NVIDIA/AMD ROCm/Intel XPU（含 RedHat NVFP4、DGX Spark recipes）、Hopper 经 FlashAttention 4 原生 FP8-KV、Rust 前端 Anthropic 兼容端点；vLLM 官方 Qwen4 单 B300 FP8 单请求 514 tok/s、1M 上下文 NVFP4 KV cache 约 8 GiB。Kevrai 仅作 OpenAI 兼容外部后端，不打包、不改调用协议。来源：<https://foorilla.com/code/updates/vllm-projectvllm-v0360-108242/>、<https://vllm.ai/blog/2026-12-04-qwen4-35b-a3b>、<https://tsnmedia.org/vllm-v0-36-0-holiday-release/> |
+| **本地桌面竞品：LM Studio 0.4.30–0.4.32 / Ollama 0.40.22–0.40.26** | **hold（观察，借鉴点已记录）** | LM Studio 0.4.30（12-05）改进 Qwen4 35B-A3B GGUF 显存估算与默认参数、LM Link 后量子密钥交换；0.4.32（12-19）加 DeepSeek V4.1 reasoning/tool-call 解析、GGUF model-provided sampling defaults、自动选 flash attention/load-mode。Ollama 0.40.26（12-24）新增实验性 native agent runtime（`ollama run -x`，文件/Shell 工具，默认 Auto 模式下模型可自批命令，需 ≥128K 上下文；48 GiB 显存以上才默认放行），0.40.22 支持 Apple 端 DeepSeek V4.1 Flash（≥300GB 显存）。Kevrai 的模型市场/Agent 权限提示已有；不追云账号与跨设备路由。来源：<https://lmstudio.ai/changelog/lmstudio/lmstudio-v0.4.30>、<https://lmstudio.ai/changelog/lmstudio/lmstudio-v0.4.32>、<https://maccus.fr/en/ollama-agent-approves-own-commands/>、<https://technology.siften.com/ollama-v0-40-26-adds-native-agent-runtime-and-json-chats-with-workflow-limits-st-1798161204502> |
+| **3DGS / 摄影测量（2026-12-15~24）** | **hold（登记，不换轨）** | LichtFeld Studio 0.5.5（12-24）：原生 GPU SLAM 从普通/GoPro/Insta360/DJI 视频直接训练 splat、LiDAR（Tersus MVP-S1）、4DGS、Blender 插件、VR；5M splats 训练峰值 2,654 MiB（RTX 4080，此前 4,950 MiB）。Aertak Reality Studio 0.5.0（12-17，开源、Vulkan/D3D12 无 CUDA）支持 360° 视频/Insta360 `.insv` 输入，RTX 4090 上 116 帧→2.2M splats 约 74 s；ColmapView 0.26（12-15）在浏览器 WebGPU 从 COLMAP 模型训练 3DGS。继续作为外部独立工具登记，不链接进产品（LichtFeld GPLv3 等）。来源：<https://lichtfeld.io/blog/release-lichtfeld-studio-v0-5-5/>、<https://radiancefields.com/aertak-reality-studio-0-5-0-adds-360-video-input>、<https://streetvisit.com/news/colmapview-0-26-webgpu-splat-training-in-browser/> |
+| **开源视频生成（2026-12-07~09）** | **hold（显存门槛过高）** | Vidu S3 开放 Avatar/Editing 权重（Pro 132.8B/23.6B 激活、125B/15.8B 激活；Mini 19.2B/12.8B dense INT8），许可证为 Vidu S3 Community Model License（限制地区/收入，非 OSI）；官方 Studio 需 8×32GB GPU。NVIDIA SANA-Video 2.5（12-07）：16B（14B 视频 + 2B 音频）单次 5–15s 1344×768 带同步语音/音效/音乐，4/8 步，暂无 ComfyUI 节点。均不纳入本版。来源：<https://mlq.ai/news/shengshu-open-sources-vidu-s3-real-time-1080p-avatar-and-video-editing-ai/>、<https://mer.vin/news/vidu-s3-open-weights-real-time-1080p-avatar-video-editing/>、<https://comfyui-wiki.com/ru/news/2026-12-07-sana-video-2-5> |
+| **npm 供应链（2026-12-18/23）** | **adopt（已核对，无代码变更）** | 12-18 CryRaster：`raster-svg` 86 MB SVG metadata 内藏加密 64 MB Windows 安装包（假微软签名 Electron）；`raster-decode` 解包、`raster-run` 启动；SafeDep 5 分钟内标记。12-23 npm 下架 `codebuff-cli`、`orbitron-tui`、`orbitron-cli`、`agent-free`、`prime-coding-agent`、`replit-agent` 等仿冒 AI coding CLI（部分版本回传 API key/代码）。本仓库无这些包，`npm audit` 0 漏洞；继续用 `npm ci` 与锁定版本。来源：<https://safedep.io/blog/raster-svg-npm-svg-dropper>、<https://cybersecuritynews.com/crybound-rat/>、<https://corgea.com/research/ai-coding-cli-impersonation-npm-api-key-relay-december-2026> |
+| **B 站 / 短视频内容标注（2026-05 规则复核）** | **adopt（流程已符合）** | 网信办 2026-05-12 与 B 站 2026-06-01 公告：6 类必选标签、发布必经环节；「内容无需标注」面向真实生活记录类且页面不展示。2026-12-27 复核：BV1QmUBzeEMp 为 `creation_statement="内容无需标注"`、`ai_declare=false`（代码渲染+真实截图，无生成式 AI 画面）；BV1KTCczzEfV 平台仍保留「含AI生成内容」（`ai_declare=true`），不再反复编辑绕过。新视频按内容如实判定并在发布后核对 `upload status`。来源：<https://www.cac.gov.cn/2026-05/12/c_1780328273108117.htm>、<https://www.bilibili.com/opus/1208869908996161576>、<https://biegao.ai/bilibili-ai-video-label/> |
+| **Cloudflare Pages（2026-11-19 变更）** | **adopt（部署策略不变）** | Workers/Pages 自 11-19 起保留版本/部署 30 天（100 个最新与当前生产部署始终保留）；回滚仍可用 100 个最新 Worker 版本与未删除的 Pages 生产部署；预览 URL 在部署删除后失效。官网仍用 `wrangler pages deploy website` 直传；发布后保留当前生产部署即可，无需改 `_headers`/CSP。来源：<https://developers.cloudflare.com/changelog/product/pages/>、<https://developers.cloudflare.com/changelog/product-group/developer-platform/4/> |
+
+### 2026-12 月度判断：我们落后了吗（12-27 复核）
+
+| 对比对象 | 差距 | 可追平项 | 不值得追 / 未核实 |
+|---|---|---|---|
+| **LM Studio 0.4.32** | 对话侧对 DeepSeek V4.1 reasoning/tool-call 与 GGUF 自带 sampling defaults 的消费；模型级引擎版本选择 | 模板 Jinja 沙箱（4.19.7 已有）、GGUF 显存估算（已有量化表）；可补 model-provided sampling defaults 的读取 | Bionic 商业 Agent、LM Link 跨设备路由、后量子密钥交换——非本地优先定位 |
+| **Ollama 0.40.26** | 原生 CLI Agent 一键体验；Auto 权限模式 | 我们已有 Agent 工具调用与权限/沙箱；可评估“自动批准低风险文件/Shell 工具”的显式开关 | 云账号/网页搜索绑定；默认自动批准 Shell 的安全模型不值得照搬（其需 48 GiB 显存以上才默认放行） |
+| **LichtFeld Studio 0.5.5** | 视频→SLAM→3DGS 一体化、LiDAR/4DGS、Blender 插件 | 可作为外部工具登记/未来适配器；不在主程序内链接 GPLv3 代码 | 替代现有 Three.js/SparkJS 世界路线；大显存 CUDA 依赖 |
+| **DeepSeek Harness 0.3.0-rc.4** | 插件契约与代码审阅 UI 成熟度；MCP/CLI 连接器生态 | 4.19.6/4.19.7 已补轨迹审阅与外部 MCP 配置导入 | Cordis 插件容器、Worktree 编排对 4 GB 目标机过重（维持不采） |
+| **vLLM 0.36 / Ollama / LM Studio** | 单卡 Qwen4 1M 上下文的服务端优化（NVFP4 KV、host-memory n-gram） | 我们只作为外部 OpenAI 兼容后端，自动受益 | 不打包 vLLM/自建推理服务端 |
+
+结论（12-27）：核心差异仍成立；4.19.8 把自研 hybrid-engine v1.6–v1.10 的 35B MoE 纯 CPU 运行时正式打进安装包（此前只在 main 上），并在模型目录补齐 Qwen3.5-35B-A3B 与 Qwen4 GPTQ-Int4 来源。仍落后项：MCP 无状态全链路（P2）、对话侧新模型 reasoning/tool-call 解析与 GGUF sampling defaults（P2）、原生 Agent 的一键体验（P3）。未核实项：Qwen4 社区 GPTQ-Int4 在更多真实任务上的质量（仅实测 3 token，速度/内存已验证）；Vidu S3 许可证全文的商用边界（第三方转述，未逐条核原文）。
