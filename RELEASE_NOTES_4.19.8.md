@@ -54,6 +54,24 @@
 - 升级：安装 4.19.8 安装包（或替换 sidecar 与前端资源）。数据目录（会话 SQLite、MCP 配置、模型目录缓存）无破坏性变更。
 - 回滚：安装 4.19.7 即可；新增 `/api/hybrid/moe-chat` 端点与 UI 在旧版不存在，不迁移数据。
 
+## 安装包体积
+
+- Windows：`Kevrai-Omni-4.19.8-x64.exe` 213.8 MB，便携版 `.zip` 262.2 MB
+- macOS：`arm64.dmg` 207.1 MB，`x64.dmg` 211.1 MB
+- Linux：`amd64.deb` 253.6 MB，`x86_64.AppImage` 305.7 MB
+- 独立 sidecar：`sidecar-linux-x64.tar.gz` 191.3 MB
+- 以上 7 个主要资产合计约 1.61 GiB（1,644.9 MiB）；GitHub Release 全部 15 个文件合计约 1.65 GiB。
+
 ## 发布资产 SHA256（v4.19.8 实际构建）
 
-TBD — 由 release 工作流产物回填。
+```text
+0c297b0a9f240761f40e7404540f29f20a00e50e54808db8a68512bad458b77e  Kevrai-Omni-4.19.8-amd64.deb
+09ab581dc9c23126b86e5ea40d38c6c729898c616b616ca87dc84f6bc6399ccd  Kevrai-Omni-4.19.8-arm64.dmg
+e1a301fe9b7b0d180985ee689281eba155167fa3420f31e6dcb966a33e9c7ffe  Kevrai-Omni-4.19.8-x64.dmg
+2e253f4d24ede01eed1edd25fb2b708e469cd87fd86eea4c0b8ca31fe95af663  Kevrai-Omni-4.19.8-x64.exe
+ec2539ed5ad934f5b5cfa48405edaf808e7ecc3b706a4422e9c4818aa1aec2a5  Kevrai-Omni-4.19.8-x64.zip
+58fc0f27252faed030555cf65d6608c27512860f5efe7c67202e26b639d69272  Kevrai-Omni-4.19.8-x86_64.AppImage
+c38b8f60640701256b8762d93fa2cc486f6fcc09abe10dbe372d7b6640b8b11e  sidecar-linux-x64.tar.gz
+```
+
+下载：<https://github.com/Bullobis/kevrai-omni/releases/tag/v4.19.8>
