@@ -26,9 +26,11 @@
 - 模型目录/技术雷达未写入任何未核实模型或虚构数据。
 
 ### 4. B 站内容与评论
-- 登录态：账号「橙市橘」（UID 519355394）有效。
-- 复核稿件：`BV1QmUBzeEMp` 开放浏览，`creation_statement="内容无需标注"`、`ai_declare=false`；`BV1KTCczzEfV` 开放浏览，平台仍保留「含AI生成内容」（不绕过）。
-- 评论区：近期真实评论均已回复或有作者回复，无新提问需要补答；未批量回复、未刷屏。
+- 登录态：账号「橙市橘」（UID 519355394，level 4）有效。
+- **本轮新投稿**：`BV1ab2LzaE5d` —《纯 CPU 跑 35B MoE：Kevrai Omni 4.19.8 把自研引擎打进安装包｜2核4GB实测》，链接 <https://www.bilibili.com/video/BV1ab2LzaE5d>，公开（private=false），`state=0 开放浏览`；分区「人工智能」（zone=1011，tid=21）；标签：Kevrai Omni、hybrid-engine、本地大模型、Qwen、35B MoE、开源软件、端侧推理；封面 `video_4.19.8/cover-4.19.8.png`（代码绘制 + 打包版真实引擎页截图）；37.5 秒 1080×1920 30fps，带脚本合成音轨（mean -20.1 dB）；实际 AI 声明为 `ai_declare=false`、`creation_statement="内容无需标注"`（无生成式 AI 画面，按内容判定，未绕过平台）。
+- **首评**：主账号发布并置顶，rpid `324370525921`，`comment check` 返回 `visible=true, folded=false, hidden=false`，`comment pin` 返回 `pinned=true`，`comment list` 的 pinned 数组已核实；四段式内容见 `docs/bilibili-first-comments.md`。
+- 复核旧稿：`BV1QmUBzeEMp` 开放浏览，`creation_statement="内容无需标注"`、`ai_declare=false`；`BV1KTCczzEfV` 开放浏览，平台仍保留「含AI生成内容」（不绕过）。
+- 评论区：新稿首评后暂无观众提问；旧稿与 BV1KTCczzEfV 无新增未回复提问，本轮回复 0 条（无批量、无重复粘贴）。
 
 ## 验证方式与结果
 
