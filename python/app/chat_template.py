@@ -20,6 +20,7 @@ Rendering has three tiers, from most to least faithful:
 from __future__ import annotations
 
 import json
+import math
 import struct
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -133,7 +134,53 @@ _KEEP_PREFIXES = (
     "tokenizer.chat_template", "tokenizer.ggml.model", "tokenizer.ggml.bos_token_id",
     "tokenizer.ggml.eos_token_id", "tokenizer.ggml.unknown_token_id",
     "general.architecture", "general.name", "general.basename",
+    # Recommended sampler parameters written by recent gguf-py releases
+    # (ggml-org/llama.cpp gguf-py/gguf/constants.py: Keys.General.
+    # SAMPLING_*).  llama.cpp tools can consume these natively; we surface
+    # them so Kevrai's inspection/CLI paths do not silently drop them.
+    "general.sampling.",
 )
+
+# GGUF key → public sampling field name and validation range.
+_SAMPLING_FIELDS: tuple[tuple[str, str, tuple[float, float]], ...] = (
+    ("general.sampling.temp", "temperature", (0.0, 10.0)),
+    ("general.sampling.top_k", "top_k", (0, 1_000_000)),
+    ("general.sampling.top_p", "top_p", (0.0, 1.0)),
+    ("general.sampling.min_p", "min_p", (0.0, 1.0)),
+    ("general.sampling.xtc_probability", "xtc_probability", (0.0, 1.0)),
+    ("general.sampling.xtc_threshold", "xtc_threshold", (0.0, 1.0)),
+    ("general.sampling.penalty_repeat", "repeat_penalty", (0.0, 10.0)),
+    ("general.sampling.penalty_last_n", "repeat_last_n", (-1, 1_000_000)),
+    ("general.sampling.mirostat", "mirostat", (0, 2)),
+    ("general.sampling.mirostat_tau", "mirostat_tau", (0.0, 100.0)),
+    ("general.sampling.mirostat_eta", "mirostat_eta", (0.0, 1.0)),
+)
+
+
+def extract_sampling_defaults(meta: dict[str, Any]) -> dict[str, Any]:
+    """Pull validated ``general.sampling.*`` values from GGUF metadata.
+
+    Unknown keys, wrong types, NaN/inf and out-of-range values are ignored:
+    sampling metadata is advisory and must never make a model unloadable.
+    """
+    out: dict[str, Any] = {}
+    seq = meta.get("general.sampling.sequence")
+    if isinstance(seq, str) and 0 < len(seq) <= 64:
+        out["sequence"] = seq
+    for key, name, (lo, hi) in _SAMPLING_FIELDS:
+        raw = meta.get(key)
+        if isinstance(raw, bool) or raw is None:
+            continue
+        if not isinstance(raw, (int, float)):
+            continue
+        val = float(raw)
+        if not math.isfinite(val) or val < lo or val > hi:
+            continue
+        if name in ("top_k", "repeat_last_n", "mirostat"):
+            out[name] = int(val)
+        else:
+            out[name] = val
+    return out
 
 
 def read_gguf_metadata(path: str | Path) -> dict[str, Any]:
@@ -268,6 +315,8 @@ def inspect_chat_template(model_path: str | Path) -> dict[str, Any]:
         "reasoning_markers": [],
         "tool_calls": False,
         "tool_call_markers": [],
+        "sampling_defaults": {},
+        "sampling_source": "none",
         "gguf_files": [],
         "errors": [],
     }
@@ -310,6 +359,10 @@ def inspect_chat_template(model_path: str | Path) -> dict[str, Any]:
     result["eos_token_id"] = meta.get("tokenizer.ggml.eos_token_id")
     result["family"] = detect_family(tpl)
     result.update(detect_markers(tpl))
+    defaults = extract_sampling_defaults(meta)
+    if defaults:
+        result["sampling_defaults"] = defaults
+        result["sampling_source"] = "gguf_metadata"
     return result
 
 

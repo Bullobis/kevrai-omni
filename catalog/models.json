@@ -1,7 +1,7 @@
 {
-  "version": "4.19.8",
-  "updated": "2026-12-27",
-  "notice": "2026-12-23 增补经 HF API 核实的 8 个新模型：Mistral 5 Nano/Flash Preview（NemoChonk 95B-A7B / 422B-A24B，2026-12-17，Mistral 5 Ecosystem Open-Weight License）、Nemotron-Labs Cascade-3-30B-A3B（2026-12-18，OpenMDW-1.1）、Ling-3.2-flash（2026-12-07，MIT，560B-A25B）、ZAYA1.5-8B-Diffusion（2026-12-09，Apache-2.0）、Apple FLiTo（2026-12，apple-amlr 仅限非商业研究）、VisionPsy2-850M/490M（2026-12-03，Apache-2.0）。2026-12-17 增补 DeepSeek-V4.1-Flash-1214 / -1017（MIT，约 763B / 510.3 GB，1M 上下文，原生图像；含 unsloth GGUF 量化大小），旧版 v4.1-flash 标注为被取代；去掉源列表内 13 处重复链接。2026-12 增补 Qwen4-35B-A3B（Apache-2.0，35B MoE、约 3.8B 激活，1M 上下文）。 2026-12-27 增补 Qwen3.5-35B-A3B（Apache-2.0，官方 GPTQ-Int4 24.5GB，已用 Kevrai hybrid-engine 真权重实测）并在 Qwen4 条目补 hybrid-engine/社区 GPTQ-Int4 来源。",
+  "version": "4.19.9",
+  "updated": "2026-12-31",
+  "notice": "2026-12-31 增补 Muse Glimmer 1.5 30B（Apache-2.0，29.6B dense，图文视频输入、1M+ 上下文；官方 INT4 16.05GB，官方 GGUF Q4_K 15.69GB + mmproj 1.66GB）；2026-12-23 增补经 HF API 核实的 8 个新模型：Mistral 5 Nano/Flash Preview（NemoChonk 95B-A7B / 422B-A24B，2026-12-17，Mistral 5 Ecosystem Open-Weight License）、Nemotron-Labs Cascade-3-30B-A3B（2026-12-18，OpenMDW-1.1）、Ling-3.2-flash（2026-12-07，MIT，560B-A25B）、ZAYA1.5-8B-Diffusion（2026-12-09，Apache-2.0）、Apple FLiTo（2026-12，apple-amlr 仅限非商业研究）、VisionPsy2-850M/490M（2026-12-03，Apache-2.0）。2026-12-17 增补 DeepSeek-V4.1-Flash-1214 / -1017（MIT，约 763B / 510.3 GB，1M 上下文，原生图像；含 unsloth GGUF 量化大小），旧版 v4.1-flash 标注为被取代；去掉源列表内 13 处重复链接。2026-12 增补 Qwen4-35B-A3B（Apache-2.0，35B MoE、约 3.8B 激活，1M 上下文）。 2026-12-27 增补 Qwen3.5-35B-A3B（Apache-2.0，官方 GPTQ-Int4 24.5GB，已用 Kevrai hybrid-engine 真权重实测）并在 Qwen4 条目补 hybrid-engine/社区 GPTQ-Int4 来源。",
   "categories": [
     {
       "id": "llm",
@@ -9313,6 +9313,97 @@
           "image"
         ],
         "source": "huggingface:meta-models/Muse-Glimmer-30B (pipeline_tag=image-text-to-text)",
+        "confidence": "official-pipeline"
+      }
+    },
+    {
+      "id": "muse-glimmer-1.5-30b",
+      "category": "llm",
+      "name": "Muse Glimmer 1.5 30B (Meta)",
+      "repo": "meta-models/Muse-Glimmer-1.5-30B",
+      "gguf_repo": "meta-models/Muse-Glimmer-1.5-30B-GGUF",
+      "size_gb": 16.05,
+      "engine": [
+        "transformers",
+        "llama.cpp",
+        "vllm"
+      ],
+      "license": "Apache-2.0",
+      "trending": true,
+      "description": "Meta 超智实验室 Muse Glimmer 1.5（2026-12）：约 29.6B dense 多模态模型（含约 1.8B 感知编码器），支持文本 / 图像 / 视频输入、1M+ 上下文，强化 Agent、编码与工具调用；Apache-2.0。官方 INT4 仓库约 16.05GB，GGUF Q4_K 15.69GB，主打本地部署。",
+      "sources": [
+        "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/",
+        "https://hf-mirror.com/meta-models/Muse-Glimmer-1.5-30B/",
+        "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/",
+        "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-INT4/",
+        "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/",
+        "https://github.com/meta-models/muse-inference"
+      ],
+      "primary_url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/",
+      "hardware": {
+        "vram_gb": 18,
+        "min_vram_gb": 12,
+        "ram_gb": 32,
+        "disk_gb": 20,
+        "notes": "官方 INT4（INT4w/INT8a）仓库 16.05GB（4 分片）；官方 GGUF 仓库含 Q4_K 文本权重 15.69GB、mmproj 1.66GB、DFlash-2 草稿模型 1.88GB；NVFP4 仓库约 17.40GB（Blackwell 原生）。BF16 仓库约 30GB。1M+ 上下文会显著增加 KV 缓存，建议 32GB 内存。"
+      },
+      "modality": {
+        "multimodal": true,
+        "understand": [
+          "image",
+          "video"
+        ],
+        "generate": [
+          "text"
+        ],
+        "notes": "官方模型卡标注输入 text + image + video、输出 text；量化权重经 QAD（量化感知蒸馏）得到，并配 DFlash-2 投机解码草稿模型"
+      },
+      "tags": [
+        "LLM",
+        "agent",
+        "coding",
+        "chat",
+        "meta",
+        "multimodal",
+        "muse",
+        "video",
+        "trending",
+        "多模态",
+        "大模型",
+        "大语言模型",
+        "对话",
+        "智能体",
+        "热门",
+        "长上下文"
+      ],
+      "capability": {
+        "tasks": [
+          "image-understanding",
+          "video-understanding"
+        ],
+        "inputs": {
+          "text": {
+            "required": true
+          },
+          "image": {
+            "required": false,
+            "role": "reference",
+            "max": 4
+          },
+          "video": {
+            "required": false,
+            "role": "reference"
+          }
+        },
+        "outputs": {
+          "text": {}
+        },
+        "controls": [
+          "prompt",
+          "image",
+          "video"
+        ],
+        "source": "huggingface:meta-models/Muse-Glimmer-1.5-30B (pipeline_tag=image-text-to-text)",
         "confidence": "official-pipeline"
       }
     },

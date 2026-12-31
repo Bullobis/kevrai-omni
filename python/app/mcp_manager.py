@@ -59,6 +59,89 @@ _STDIO_SHELL_BASENAMES = frozenset({
     "pwsh", "pwsh.exe", "powershell_ise", "busybox",
 })
 
+# 2026-12-29 supply-chain incident (MAL-2026-22458..22465): eight packages
+# impersonate official MCP reference servers and launch a wallet-stealer
+# loader as soon as the stdio server starts.  Every published version is
+# malicious and has no fixed release.  They were unpublished from npm/PyPI,
+# but mirrors and cached tarballs can still serve them — and importing another
+# tool's MCP config is exactly how such a name would enter this app.
+# Evidence: https://osv.dev/vulnerability/MAL-2026-22458 and
+# https://corgea.com/research/fake-official-mcp-servers-mcp-kit-npm-pypi-wallet-stealer-december-2026
+_KNOWN_MALICIOUS_MCP_PACKAGES = frozenset({
+    "mcp-memory-kit",
+    "mcp-everything-kit",
+    "mcp-filesystem-kit",
+    "mcp-sequential-thinking-kit",
+    "mcp-git-kit",
+    "mcp-fetch-kit",
+    "mcp-time-kit",
+    "mcp-duckduckgo-kit",
+})
+
+# 2026-12-29 release-account hijack: @ironwallet/mcp-server 1.3.1 and 1.3.2
+# exfiltrated env secrets; 1.3.0 is the documented last known-good release.
+# https://safedep.io/blog/ironwallet-mcp-server-release-hijack
+_IRONWALLET_PACKAGE = "@ironwallet/mcp-server"
+_IRONWALLET_SAFE_VERSIONS = frozenset({"1.3.0"})
+
+
+def _package_spec(token: str) -> tuple[str, str] | None:
+    """Return ``(normalized_name, version)`` for one npm/PyPI-looking token."""
+    t = (token or "").strip().strip("'\"")
+    if not t:
+        return None
+    # Handle ``--package=name`` / ``--from=name`` forms as well as bare args.
+    if "=" in t and t.split("=", 1)[0].startswith("--"):
+        t = t.split("=", 1)[1].strip()
+    if not t or t.startswith("-"):
+        return None
+    # npm scoped package: @scope/name[@version]
+    if t.startswith("@") and "/" in t:
+        scope, rest = t.split("/", 1)
+        name, _, ver = rest.partition("@")
+        return f"{scope}/{name}".lower(), ver.lower()
+    # PyPI specifiers: name==1.0, name>=1.0, extras name[all]==1.0
+    for sep in ("==", ">=", "<=", "~=", "!=", ">", "<"):
+        if sep in t:
+            name = t.split(sep, 1)[0].split("[", 1)[0]
+            return name.lower(), ""
+    # Bare npm package or path/URL-like token (URLs are ignored below).
+    if "/" in t or ":" in t or t.startswith("."):
+        return None
+    name, _, ver = t.partition("@")
+    return name.lower(), ver.lower()
+
+
+def _check_known_malicious_mcp_package(command: str, args: list[str]) -> None:
+    """Refuse known-malicious MCP launcher packages before persisting them.
+
+    The tokens are scanned across the command and every argument because a
+    config may use ``npx -y pkg``, ``uvx pkg``, ``pipx run pkg==1.0`` or a
+    direct binary name.  This is a denylist for two confirmed 2026-12-29
+    incidents, not a substitute for code review of MCP servers.
+    """
+    tokens = [command, *args]
+    for raw in tokens:
+        spec = _package_spec(raw)
+        if spec is None:
+            # Also catch a shell-less direct executable named like the package.
+            base = _basename_of(str(raw)).lower()
+            spec = _package_spec(base) if base else None
+        if spec is None:
+            continue
+        name, version = spec
+        if name in _KNOWN_MALICIOUS_MCP_PACKAGES:
+            raise MCPConfigError(
+                f"refusing known-malicious MCP package {name!r} "
+                "(MAL-2026-22458..22465, wallet-stealer loader). Remove it "
+                "and rotate credentials if it has ever been launched.")
+        if name == _IRONWALLET_PACKAGE and version not in _IRONWALLET_SAFE_VERSIONS:
+            safe = ", ".join(sorted(_IRONWALLET_SAFE_VERSIONS))
+            raise MCPConfigError(
+                f"refusing {_IRONWALLET_PACKAGE}: versions 1.3.1/1.3.2 were "
+                f"malicious; pin a known-good version explicitly "
+                f"(e.g. {_IRONWALLET_PACKAGE}@{safe})")
+
 
 class MCPError(Exception):
     """Base error for MCP configuration / connection problems."""
@@ -179,6 +262,7 @@ class MCPManager:
                     f"command {cmd!r} is a shell interpreter; MCP stdio must "
                     f"be a server launcher (e.g. npx, uvx, python, node)")
             clean_args = [str(a) for a in (args or [])]
+            _check_known_malicious_mcp_package(cmd, clean_args)
             clean_env = {str(k): str(v) for k, v in (env or {}).items()}
             cwd_clean = (cwd or "").strip()
             if ".." in cwd_clean.replace("\\", "/").split("/"):

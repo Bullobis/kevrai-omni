@@ -373,3 +373,56 @@
 | **vLLM 0.36 / Ollama / LM Studio** | 单卡 Qwen4 1M 上下文的服务端优化（NVFP4 KV、host-memory n-gram） | 我们只作为外部 OpenAI 兼容后端，自动受益 | 不打包 vLLM/自建推理服务端 |
 
 结论（12-27）：核心差异仍成立；4.19.8 把自研 hybrid-engine v1.6–v1.10 的 35B MoE 纯 CPU 运行时正式打进安装包（此前只在 main 上），并在模型目录补齐 Qwen3.5-35B-A3B 与 Qwen4 GPTQ-Int4 来源。仍落后项：MCP 无状态全链路（P2）、对话侧新模型 reasoning/tool-call 解析与 GGUF sampling defaults（P2）、原生 Agent 的一键体验（P3）。未核实项：Qwen4 社区 GPTQ-Int4 在更多真实任务上的质量（仅实测 3 token，速度/内存已验证）；Vidu S3 许可证全文的商用边界（第三方转述，未逐条核原文）。
+
+---
+
+### 2026-12-31 维护轮：Electron 45.8.3、工具链漏洞归零、MCP 供应链拦截、Muse 1.5 入目录
+
+本轮实际检索词（19 组，分 6 轮，中英文混合，覆盖 8 个面）：
+1. `Electron latest stable release December 2026`
+2. `Model Context Protocol 2026-07-28 stateless server/discover specification`
+3. `GGUF general.sampling temperature metadata llama.cpp model-provided sampling defaults`
+4. `LM Studio 0.4.32 release notes GGUF sampling defaults`
+5. `2026年12月 开源大模型 发布 权重 许可证`
+6. `llama.cpp release v1.2.1 December 2026`
+7. `vLLM release December 2026 GitHub`
+8. `Muse Glimmer 1.5 30B Apache 2.0 Hugging Face December 2026`
+9. `3D Gaussian Splatting photogrammetry release December 2026`
+10. `npm supply chain attack December 2026 compromised package`
+11. `B站 AI生成内容 标识 规则 2026 创作声明`
+12. `Cloudflare Pages changelog December 2026`
+13. `open source video generation model December 2026 weights`
+14. `Ollama release December 2026`
+15. `Electron CVE security advisory December 2026 45.8.3`
+16. `Model Context Protocol security advisory December 2026 CVE`
+17. `mcp-*-kit @ironwallet/mcp-server npm malicious packages December 2026`
+18. `CryRaster npm raster-svg raster-decode raster-run December 2026`
+19. `llama-server general.sampling temp GGUF metadata default sampling params`
+
+| 项 | 结论 | 说明（问题 / 接入点 / 成本 / 失败模式 / 回滚 / 证据） |
+|---|---|---|
+| **Electron 45.8.3（2026-12-30）** | **adopt（已升级并验证）** | 修复 `setIgnoreMouseEvents(true, {forward:true})` 在 Windows 偶发假事件、`protocol.registerSource()` 跟随 asar 链接越出服务根。Chromium/Node 仍为 156.0.8078.159 / 24.24.0。本仓库已从 45.8.2 升至 45.8.3 并完成 Linux 打包实机冒烟（窗口与 sidecar v4.19.9 正常）。上游 changelog 声称 Linux 打包剔除 `libvulkan.so.1` 与 `ffmpeg.zip`，但本机 `build/output/linux-unpacked` 仍存在 `libvulkan.so.1` 与 `libffmpeg.so`，该体积收益未核实。来源：<https://releases.electronjs.org/release/v45.8.3>、<https://whattopatch.com/platform/electron> |
+| **electron-builder 26.18.1 / minimatch 11.0.31 / tar 8.2.3** | **adopt（已升级，审计归零）** | 12-31 `npm audit` 对旧工具链报 13 项（minimatch 11.0.0–11.0.24 moderate、tar ≤8.2.1 low 等），修复指向 electron-builder 26.18.1；同步把 overrides 的 minimatch 升 11.0.31、tar 升 8.2.3、plist 升 6.0.3。重装后 `npm audit` = 0、`npm ls --all` invalid=0，12-27 记录的 minimatch `invalid` 遗留随之关闭。失败模式=electron-builder 新版本改变打包参数；回滚=退回 26.18.0 + 旧 overrides（但 audit 会重新报 13 项）。|
+| **MCP 2026-07-28 无状态核心（纠偏）** | **adopt（4.19.6/4.19.7 已接，12-27 表述过时）** | 复核 `mcp_manager._session`：mcp≥2 时优先 `session.discover()`（server/discover，无 initialize/session），旧服务器返回 -32601 才回退 `initialize()`；MRTR `input_required` 循环与 UI 表单已在 4.19.6/4.19.7 落地；当前运行 SDK 为 mcp 2.3.0。剩余为 list 缓存/头路由等可选优化，不再列为“兼容层未做”。来源：<https://modelcontextprotocol.io/specification/2026-07-28/changelog>、<https://blog.modelcontextprotocol.io/posts/2026-07-28/> |
+| **MCP 供应链（2026-12-29 两次事件）** | **adopt（已加拦截，P0→已缓解）** | ① `mcp-*-kit` 8 个包（npm：memory/everything/filesystem/sequential-thinking；PyPI：git/fetch/time/duckduckgo）抄袭官方 server，启动即释放钱包窃取器，所有版本恶意无修复；② `@ironwallet/mcp-server` 1.3.1/1.3.2 经被劫持发布账号外传环境变量密钥，1.3.0 为已知安全版。Kevrai 在 `add_server` 持久化前扫描命令与全部参数，拒绝 8 个包名；IronWallet 仅允许显式 `@1.3.0`，外部配置导入同样被拦；测试覆盖 npm/uvx/`--package=`/import。失败模式=新事件需更新名单；回滚=移除 `_check_known_malicious_mcp_package` 调用。来源：<https://osv.dev/vulnerability/MAL-2026-22458>、<https://phoenix.security/fake-mcp-servers-mal-2026-22463/>、<https://safedep.io/blog/ironwallet-mcp-server-release-hijack> |
+| **MCP 官方 server 漏洞（12-05/25/29）** | **adopt（风险登记，不捆绑）** | 官方 server 12-05 集中修复 32 条公告（mcp-server-git 20 条含 5 critical：gpg.program/子模块 filter 等仓库配置执行）；12-25 git server 仍修凭据泄露。CVE-2026-160880（npm MCP TypeScript SDK <1.30.1 / 2.0.0–2.1.0 Streamable HTTP 无界内存，CVSS 8.7），本仓库 Python SDK 不受影响。用户导入的外部配置应升级到修复版本。来源：<https://www.excellent.so/guides/official-mcp-servers-security-advisories-dec-2026>、<https://github.com/modelcontextprotocol/servers/security/advisories>、<https://nvd.nist.gov/vuln/detail/cve-2026-160880> |
+| **GGUF `general.sampling.*` 元数据** | **trial（已读取并暴露，部分追平 LM Studio）** | 官方 gguf-py 定义 `general.sampling.sequence/top_k/top_p/min_p/xtc_probability/xtc_threshold/temp/penalty_last_n/penalty_repeat/mirostat/mirostat_tau/mirostat_eta`；`inspect_chat_template` 现读这些键并输出 `sampling_defaults`/`sampling_source`，越界/NaN/未知键静默忽略。llama-server 原生消费这些元数据；本应用的自研 Transformers/hybrid 路径尚未按模型默认值改变采样（仍只读展示），不夸大追平。回滚=移除 `general.sampling.` 前缀即可。来源：<https://raw.githubusercontent.com/ggml-org/llama.cpp/master/gguf-py/gguf/constants.py>、<https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md>、<https://lmstudio.ai/changelog/lmstudio/lmstudio-v0.4.32> |
+| **Muse Glimmer 1.5 30B（Meta，2026-12）** | **adopt（已入目录）** | HF API + 模型卡：Apache-2.0，约 29.6B dense + ~1.8B 感知编码器，文本/图像/视频输入、1M+ 上下文，强化 Agent/编码；官方 INT4 仓库 16.05 GB（4 分片），官方 GGUF 仓库含 Q4_K 15.69 GB + mmproj 1.66 GB + DFlash-2 1.88 GB，NVFP4 17.40 GB（Blackwell）。目录新增 `muse-glimmer-1.5-30b`（总数 273），旧 1.0 保留。失败模式=官方标注上游引擎原生支持尚未全面落地，需按其 GETTING_STARTED 配置；回滚=删除目录项。来源：<https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B>、<https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF>、<https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-INT4> |
+| **MAGI-2 482B（Sand AI，2026-12-28）** | **hold（不可本地普惠，未入目录）** | 482B/约 27B 激活音视频同步生成，权重约 965 GB、约 1.024 TB 全套，需 8×约 240 GB 显存；MAGI Model Community License v1.0 禁止商用（含企业内部评测需书面许可），与 Apache-2.0 预览版不同。Higgsfield 单卡 96 GB 路径需大量 host 内存与逐层读盘，不纳入。来源：<https://www.sandbase.ai/blog/magi-2-open-weights-hardware-license-2026/>、<https://news.sulat.com/2026/12/29/magi-2-open-weights/>、<https://explainx.ai/blog/sand-ai-magi-2-482b-open-weights-audio-video-8-gpus-non-commercial-license-december-2026> |
+| **vLLM v0.36.x / Ollama 0.40.25–0.40.26 / llama.cpp** | **hold（观察）** | Ollama 0.40.25（12-19）加 muse-glimmer-1.5、升级 llama.cpp b13494；0.40.26（12-24）实验性 CLI Agent（`ollama run -x`，默认 Auto 可自批命令）继续不照搬。llama.cpp 未发现 v1.2.1，仍 v1.2.0；vLLM 12-31 未见比 v0.36.0 更新的版本（未核实是否有新 tag）。Kevrai 只作外部 OpenAI 兼容后端。来源：<https://opennavo.com/apps/ollama-app/versions>、<https://github.com/ollama/ollama/releases>、<https://technology.siften.com/ollama-v0-40-26-adds-native-agent-runtime-and-json-chats-with-workflow-limits-st-1798161204502> |
+| **npm 供应链（12-18 CryRaster / 12-29 mcp-kit）** | **adopt（仓库未见，代码已加 MCP 拦截）** | 12-18 `raster-svg`/`raster-decode`/`raster-run` 用 SVG metadata 藏加密 64 MB Windows 安装包投 CryBound RAT；12-29 若从缓存/镜像安装 mcp-kit 仍会中招。本仓库 package.json/lock 无相关包，`npm audit` 0；本轮新增的 MCP 配置拦截直接覆盖 mcp-kit 经“导入其他 AI 配置”进入应用的路径。来源：<https://safedep.io/blog/raster-svg-npm-svg-dropper>、<https://undercodenews.com/cryraster-malware-campaign-weaponizes-three-npm-packages-to-deploy-crybound-rat-while-december-ci-breaches-expose-critical-software-supply-chains-video/>、<https://corgea.com/research/fake-official-mcp-servers-mcp-kit-npm-pypi-wallet-stealer-december-2026> |
+| **B 站内容标注（12-11 口径复核）** | **adopt（流程不变）** | 网信办 6 类必选标签与 B 站 2026-06-01 公告一致；第三方 12-11 解读强调实拍中合成旁白、AI 插图也需声明，按最终成片判断。本轮不发布新视频（12-27 已发 1 条，每周上限 1 条），仅检查旧稿评论与声明状态。来源：<https://www.cac.gov.cn/2026-05/12/c_1780328273108117.htm>、<https://www.bilibili.com/opus/1208869908996161576>、<https://biegao.ai/bilibili-ai-video-label/> |
+| **Cloudflare Pages / 静态站** | **adopt（无迁移动作）** | 12 月变更主要是 Workers 保留版本 30 天、Browser Run `/crawl`、AI Gateway；Pages 静态部署与回滚策略不变。官网仍用 `wrangler pages deploy website`，当前生产部署保留即可。来源：<https://developers.cloudflare.com/changelog/product/pages/>、<https://developers.cloudflare.com/changelog/product/workers/> |
+| **3DGS / 摄影测量** | **hold（观察，不换轨）** | 本轮未见 12-24 之后的新开源发布能降低 2 核/4 GB 门槛；LichtFeld 0.5.5 / Aertak 0.5.0 / ColmapView 0.26 仍需 CUDA/Vulkan/WebGPU，维持外部工具登记。来源：<https://lichtfeld.io/blog/release-lichtfeld-studio-v0-5-5/>、<https://radiancefields.com/aertak-reality-studio-0-5-0-adds-360-video-input> |
+
+### 2026-12 月度判断：我们落后了吗（12-31 复核）
+
+| 对比对象 | 差距 | 可追平项 | 不值得追 / 未核实 |
+|---|---|---|---|
+| **LM Studio 0.4.32** | 对话侧 reasoning/tool-call 解析、模型级引擎版本选择 | GGUF `general.sampling.*` 已能读取并暴露（本轮），llama-server 原生消费；模板 Jinja 沙箱已有 | Bionic、LM Link 跨设备路由 |
+| **Ollama 0.40.26** | 原生 CLI Agent 一键体验 | 已有 Agent 工具/权限/沙箱；是否加“低风险工具自动批准”开关待评估 | Auto 默认自批 Shell、云账号 |
+| **DeepSeek Harness 0.3.0-rc.4** | 代码审阅 UI、连接器生态 | 轨迹审阅、外部 MCP 导入已有；本轮加恶意包拦截 | Cordis 插件容器、Worktree 编排（4 GB 目标机过重） |
+| **LichtFeld Studio 0.5.5** | 视频→SLAM→3DGS 一体化 | 外部工具登记 | 主程序内链接 GPLv3、大显存 CUDA 硬依赖 |
+| **MAGI-2 / Vidu S3 / vLLM 0.36** | 音视频同步生成、超大显存服务端优化 | 不纳入本地安装包；vLLM 仅外部后端 | 8×240 GB、非商用/地区限制许可、服务端打包 |
+
+结论（12-31）：上一轮“仍落后：MCP 无状态全链路”表述已过时并纠正（discover 优先 + 旧版回退在 4.19.6/4.19.7 已实现）。本轮真正推进：Electron 45.8.3、electron-builder/minimatch/tar 工具链升级使 `npm audit` 与 `npm ls invalid` 同时归零；MCP 恶意包拦截（P1 安全）；GGUF sampling defaults 读取（P2 部分追平）；Muse Glimmer 1.5 入目录。未核实：vLLM 12-31 是否有更新 tag；Muse 1.5 在本机 llama.cpp/Transformers 的实际可运行性（仅核实仓库与元数据，未下载 16–19 GB 权重）；MAGI-2 单卡 96 GB 路径性能未复现。
