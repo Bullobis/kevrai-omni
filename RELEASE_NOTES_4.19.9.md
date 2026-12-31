@@ -63,15 +63,20 @@
 - 升级：安装 4.19.9 安装包（或替换 sidecar 与前端资源）。数据目录（会话 SQLite、MCP 配置、模型目录缓存）无破坏性变更。
 - 回滚：安装 4.19.8 即可；新增的 sampling_defaults 字段与 MCP 拦截规则不涉及数据迁移。
 
-## 安装包体积与 SHA256
+## 安装包体积与 SHA256（GitHub Actions 三平台实际资产）
 
-本机 Linux 构建（与 GitHub Actions 三平台独立构建，Windows / macOS 体积与校验值以 Release 页面和 `SHA256SUMS.txt` 为准）：
+| 资产 | 体积（字节） | SHA256 |
+| --- | ---: | --- |
+| Kevrai-Omni-4.19.9-x64.exe | 225098342 | `7d3bdf13ec041f1aa145ed5910872a3a39103582d2612bce8f4a542b96f96f70` |
+| Kevrai-Omni-4.19.9-x64.zip | 276290043 | `e6c19afb292d445aead9b5e450690668504bfb36dafcaa8077d0ea6b792060a3` |
+| Kevrai-Omni-4.19.9-arm64.dmg | 216969412 | `682f9964cdc688945d7d91d08ade5909328301fe1691e3053811095db51edd8f` |
+| Kevrai-Omni-4.19.9-x64.dmg | 221587560 | `125a9e264670702b9ff5ea427a63c704220f2b5b808f462d6ffe22a432bf4d01` |
+| Kevrai-Omni-4.19.9-amd64.deb | 265994404 | `830573471ca77faa4366de33b83146889a61fb74bae6a641d2fbd94a55870b21` |
+| Kevrai-Omni-4.19.9-x86_64.AppImage | 320663195 | `51375c9c2bee558eafa0c98152bc28f07f62f7cd3d3d4f02d6af497acbee96b5` |
+| sidecar-linux-x64.tar.gz | 201192630 | `21efc191861c652c9f9045d404457f43f25aa13f1550c7b3905f6095a4ccde8c` |
 
-| 资产 | 体积 | SHA256 |
-| --- | --- | --- |
-| Kevrai-Omni-4.19.9-amd64.deb | 244 MB | `6104e43d0de9194c9e6a24827d2ab07827edacbdeeedf01909695c1f8c4dd2c0` |
-| Kevrai-Omni-4.19.9-x86_64.AppImage | 295 MB | `d2e79258f24d7e56108232978102b265d23d231445d8ff133aec7eec635b20de` |
+本机 Linux 构建（仅作交叉核对，与 CI 资产哈希不同）：deb `6104e43d0de9194c9e6a24827d2ab07827edacbdeeedf01909695c1f8c4dd2c0`，AppImage `d2e79258f24d7e56108232978102b265d23d231445d8ff133aec7eec635b20de`。
 
-完整跨平台资产校验值：<https://github.com/Bullobis/kevrai-omni/releases/download/v4.19.9/SHA256SUMS.txt>
+完整校验值：<https://github.com/Bullobis/kevrai-omni/releases/download/v4.19.9/SHA256SUMS.txt>
 
 下载：<https://github.com/Bullobis/kevrai-omni/releases/tag/v4.19.9>
