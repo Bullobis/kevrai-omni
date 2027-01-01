@@ -48,8 +48,12 @@ the GitHub repository.
 }
 ```
 
-Domestic signed links can expire; the client falls back to the release assets
-when a mirror fails, so a fresh `urls` entry is recommended for each release.
+Prefer the stable Doubao short link (`https://aka.doubaocdn.com/s/...`): it
+redirects to a freshly signed `byteimg.com` URL, so the short link itself has
+no visible expiry parameter. Direct `p3-flow-sign.byteimg.com/...?x-expires=...`
+links are temporary and should not be used as the only source. The client
+allows redirects within `doubaocdn.com` and `byteimg.com` and still verifies
+size/sha256 before installing.
 
 ## Local and offline testing
 

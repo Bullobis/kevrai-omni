@@ -375,6 +375,7 @@ function bootstrapProgress(stage, pct, text) {
 const BOOTSTRAP_HOST_SUFFIXES = [
   "python.org", "pypi.org", "npmmirror.com", "huaweicloud.com",
   "github.com", "githubusercontent.com", "gh-proxy.com", "ghproxy.net",
+  "doubaocdn.com", "byteimg.com",
 ];
 
 function isBootstrapHostAllowed(hostname) {
