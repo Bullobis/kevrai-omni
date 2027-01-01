@@ -164,16 +164,9 @@ jobs:
       - name: Package downloadable sidecar runtime
         shell: bash
         run: |
-          RUNTIME_VER=$(python -c "import json; d=json.load(open('package.json', encoding='utf-8')); print(d.get('kevraiSidecarRuntime') or d['version'])")
-          ASSET="sidecar-${RUNTIME_VER}-${{ matrix.runtime_platform }}-${{ matrix.runtime_arch }}.tar.gz"
-          mkdir -p runtime-asset
-          tar -C python/dist/sidecar -czf "runtime-asset/${ASSET}" .
-          SHA=$(python -c "import hashlib; print(hashlib.sha256(open('runtime-asset/${ASSET}','rb').read()).hexdigest())")
-          SIZE=$(python -c "import os; print(os.path.getsize('runtime-asset/${ASSET}'))")
-          cat > runtime-asset/runtime-entry.json <<EOF
-          {"version":"${RUNTIME_VER}","platform":"${{ matrix.runtime_platform }}","arch":"${{ matrix.runtime_arch }}","file":"${ASSET}","sha256":"${SHA}","size":${SIZE}}
-          EOF
-          echo "runtime asset: ${ASSET} (${SIZE} bytes, sha256=${SHA})"
+          python scripts/package_runtime.py \
+            --platform "${{ matrix.runtime_platform }}" \
+            --arch "${{ matrix.runtime_arch }}"
           ls -lh runtime-asset
 
       # ----------------------------------------------------------------
@@ -287,11 +280,15 @@ jobs:
               d = json.load(open(f, encoding="utf-8"))
               ver = str(d["version"])
               key = f'{d["platform"]}-{d["arch"]}'
-              out["runtimes"].setdefault(ver, {"platforms": {}})["platforms"][key] = {
+              entry = {
                   "file": d["file"],
                   "sha256": d["sha256"],
                   "size": int(d["size"]),
               }
+              urls = [u for u in (d.get("urls") or []) if str(u).startswith("https://")]
+              if urls:
+                  entry["urls"] = urls
+              out["runtimes"].setdefault(ver, {"platforms": {}})["platforms"][key] = entry
           with open("release-files/sidecar-manifest.json", "w", encoding="utf-8") as fh:
               json.dump(out, fh, indent=2, ensure_ascii=False)
               fh.write("\n")

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "runtimes": {
+    "4.19.9": {
+      "linux-x64": {
+        "urls": [
+          "https://aka.doubaocdn.com/s/Wt96aYaD6Y"
+        ],
+        "sha256": "02dac0d884b8973357c1ba51855698b9f8fa8779103c1dc826cd7e3da8a5452b",
+        "size": 164963422,
+        "canonical": true
+      }
+    }
+  }
+}
