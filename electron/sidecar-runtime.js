@@ -76,18 +76,33 @@ function selectRuntimeAsset(manifest, version, platform = process.platform, arch
   if (!file) throw new Error(`sidecar runtime ${version} ${key}: missing file`);
   if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error(`sidecar runtime ${version} ${key}: invalid sha256`);
   const size = Number(asset.size);
+  const extra = [];
+  for (const raw of [].concat(asset.urls || [], asset.mirrors || [])) {
+    const u = String(raw || "").trim();
+    if (/^https:\/\//i.test(u) && !extra.includes(u)) extra.push(u);
+  }
   return {
     version: String(version),
     key,
     file,
+    urls: extra,
     sha256,
     size: Number.isFinite(size) && size > 0 ? size : null,
   };
 }
 
 function resolveAssetUrls(asset, baseCandidates) {
-  if (/^https:\/\//i.test(asset.file)) return [asset.file];
-  return baseCandidates.map((base) => normalizeBase(base) + asset.file);
+  const out = [];
+  const add = (u) => { if (u && !out.includes(u)) out.push(u); };
+  for (const u of Array.isArray(asset.urls) ? asset.urls : []) {
+    if (/^https:\/\//i.test(u)) add(u);
+  }
+  if (/^https:\/\//i.test(asset.file)) {
+    add(asset.file);
+  } else {
+    for (const base of baseCandidates) add(normalizeBase(base) + asset.file);
+  }
+  return out;
 }
 
 function isSafeTarEntry(entry) {

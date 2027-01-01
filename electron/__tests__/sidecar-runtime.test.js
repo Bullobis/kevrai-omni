@@ -96,3 +96,25 @@ test("sha256File hashes file contents", async () => {
   try { assert.equal(await rt.sha256File(f), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"); }
   finally { fs.rmSync(f, { force: true }); }
 });
+
+test('resolveAssetUrls prefers CDN mirrors and keeps release fallbacks', () => {
+  const asset = rt.selectRuntimeAsset({
+    runtimes: {
+      '4.19.9': {
+        platforms: {
+          'linux-x64': {
+            file: 'sidecar-4.19.9-linux-x64.tar.gz',
+            urls: ['https://cdn.example.com/sidecar.tar.gz', 'http://insecure.example.com/x'],
+            sha256: 'a'.repeat(64),
+            size: 123,
+          },
+        },
+      },
+    },
+  }, '4.19.9', 'linux', 'x64');
+  const urls = rt.resolveAssetUrls(asset, ['https://github.com/a/b/releases/download/v4.19.9/']);
+  assert.deepEqual(urls, [
+    'https://cdn.example.com/sidecar.tar.gz',
+    'https://github.com/a/b/releases/download/v4.19.9/sidecar-4.19.9-linux-x64.tar.gz',
+  ]);
+});

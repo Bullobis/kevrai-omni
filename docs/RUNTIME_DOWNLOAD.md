@@ -24,10 +24,32 @@ Each release publishes:
 
 Supported keys: `win32-x64`, `linux-x64`, `darwin-x64`, `darwin-arm64`.
 
-Download order: GitHub release → `gh-proxy.com` → `ghproxy.net`. A custom
-mirror can be forced with `KEVRAI_RUNTIME_FEED` (a base URL that serves
+Download order: optional per-platform `urls` mirrors (for example a domestic
+CDN link) → GitHub release → `gh-proxy.com` → `ghproxy.net`. Each mirror is
+still verified against the same `size` and `sha256`. A custom mirror can be
+forced with `KEVRAI_RUNTIME_FEED` (a base URL that serves
 `sidecar-manifest.json` and the asset files). `KEVRAI_RUNTIME_REPO` overrides
 the GitHub repository.
+
+```json
+{
+  "runtimes": {
+    "4.19.9": {
+      "platforms": {
+        "linux-x64": {
+          "file": "sidecar-4.19.9-linux-x64.tar.gz",
+          "urls": ["https://cdn.example.com/sidecar-4.19.9-linux-x64.tar.gz"],
+          "sha256": "…",
+          "size": 164963422
+        }
+      }
+    }
+  }
+}
+```
+
+Domestic signed links can expire; the client falls back to the release assets
+when a mirror fails, so a fresh `urls` entry is recommended for each release.
 
 ## Local and offline testing
 
