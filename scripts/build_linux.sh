@@ -55,14 +55,14 @@ else
   echo "           first-run runtime download (run scripts/build_sidecar.sh to test offline)"
 fi
 
-step "4. Clean prior artifacts"
+step "4. Clean prior Linux artifacts"
 # build/output is shared with build_windows.sh (electron-builder.yml hardcodes
-# `directories.output`).  The Windows script no longer wipes it wholesale so the
-# two can run in either order without destroying each other's output; this one
-# still does, which is the asymmetry to be aware of when running them back to
-# back.  To keep both platforms' artifacts, build them into separate checkouts
-# or move the outputs aside between runs.
-rm -rf build/output dist
+# `directories.output`).  Only remove Linux-owned outputs here: wiping the
+# whole directory deleted freshly built Windows installers when release.sh ran
+# build_windows.sh before build_linux.sh.
+mkdir -p build/output
+rm -rf build/output/linux-unpacked dist
+rm -f build/output/*.AppImage build/output/*.deb build/output/latest-linux.yml
 
 step "5. electron-builder --linux AppImage deb"
 export ELECTRON_BUILDER_BINARIES_MIRROR="${ELECTRON_BUILDER_BINARIES_MIRROR:-https://registry.npmmirror.com/-/binary/electron-builder-binaries/}"

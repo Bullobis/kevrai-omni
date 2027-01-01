@@ -8,43 +8,81 @@
   <meta name="color-scheme" content="dark light" />
   <title>Kevrai Omni — 环境准备</title>
   <style>
-    :root { color-scheme: dark light; }
+    :root {
+      color-scheme: dark;
+      --bg: #14171b;
+      --panel: #1b1f25;
+      --card: #22272e;
+      --fg: #e8ecf0;
+      --mut: #98a2ae;
+      --bord: rgba(255,255,255,.10);
+      --bord-2: rgba(255,255,255,.20);
+      --acc: #4ca97a;
+      --ok: #4ade80;
+      --warn: #fbbf24;
+      --err: #f87171;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        color-scheme: light;
+        --bg: #e8ebee;
+        --panel: #fafafa;
+        --card: #ffffff;
+        --fg: #16181d;
+        --mut: #5b626e;
+        --bord: rgba(17,19,24,.12);
+        --bord-2: rgba(17,19,24,.22);
+        --acc: #2f7d55;
+        --ok: #1f8a4c;
+        --warn: #9a6700;
+        --err: #c0392b;
+      }
+    }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
       font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
-      background: linear-gradient(160deg, #0b1020 0%, #101a33 60%, #0d1526 100%);
-      color: #e8ecf5;
+      background: var(--bg); color: var(--fg);
+      -webkit-font-smoothing: antialiased;
     }
     .card {
-      width: min(680px, 92vw); background: rgba(255,255,255,.04);
-      border: 1px solid rgba(255,255,255,.09); border-radius: 16px;
-      padding: 36px 40px; box-shadow: 0 18px 60px rgba(0,0,0,.45);
+      width: min(680px, 92vw); background: var(--panel);
+      border: 1px solid var(--bord); border-radius: 12px;
+      padding: 32px 36px;
     }
-    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-    .brand img { width: 40px; height: 40px; border-radius: 10px; }
-    h1 { font-size: 20px; margin: 0; font-weight: 650; }
-    .sub { color: #9aa7c0; font-size: 13px; margin: 0 0 22px; }
-    .status { font-size: 14px; line-height: 1.9; margin-bottom: 20px; }
-    .status b { color: #fff; }
-    .ok { color: #4ade80; } .warn { color: #fbbf24; } .err { color: #f87171; }
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+    .brand img { width: 40px; height: 40px; border-radius: 8px; }
+    h1 { font-size: 20px; margin: 0; font-weight: 600; }
+    .sub { color: var(--mut); font-size: 13px; margin: 4px 0 0; }
+    .status { font-size: 14px; line-height: 1.9; margin: 22px 0 16px; }
+    .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
     .btn {
-      appearance: none; border: 0; border-radius: 10px; padding: 12px 22px;
-      font-size: 15px; font-weight: 600; cursor: pointer; margin-right: 10px; margin-bottom: 10px;
-      background: linear-gradient(135deg, #4f7cff, #7a5cff); color: #fff;
+      appearance: none; border: 1px solid transparent; border-radius: 6px;
+      height: 36px; padding: 0 16px; font-size: 14px; font-weight: 500;
+      cursor: pointer; margin: 0 8px 8px 0;
+      background: var(--acc); color: #fff;
+      transition: background-color .12s ease, border-color .12s ease;
     }
-    .btn:hover { filter: brightness(1.1); }
-    .btn:disabled { opacity: .55; cursor: not-allowed; }
-    .btn.ghost { background: rgba(255,255,255,.08); color: #cdd6ea; }
-    .bar { height: 10px; border-radius: 6px; background: rgba(255,255,255,.08); overflow: hidden; margin: 16px 0 8px; }
-    .bar > div { height: 100%; width: 0%; background: linear-gradient(90deg, #4f7cff, #9f7cff); transition: width .25s; }
-    .stage { font-size: 13px; color: #9aa7c0; min-height: 20px; }
+    .btn:hover { background: color-mix(in srgb, var(--acc) 88%, #000); }
+    .btn:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 70%, transparent); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn.ghost { background: transparent; color: var(--fg); border-color: var(--bord); }
+    .btn.ghost:hover { background: var(--card); border-color: var(--bord-2); }
+    .bar { height: 8px; border-radius: 4px; background: var(--card); overflow: hidden; margin: 16px 0 8px; }
+    .bar > div { height: 100%; width: 0%; background: var(--acc); transition: width .2s linear; }
+    .stage { font-size: 13px; color: var(--mut); min-height: 20px; font-variant-numeric: tabular-nums; }
     .log {
-      margin-top: 14px; font-size: 12px; color: #7f8ba3; background: rgba(0,0,0,.25);
-      border-radius: 8px; padding: 10px 12px; max-height: 200px; overflow: auto;
-      font-family: Consolas, monospace; white-space: pre-wrap; word-break: break-all;
+      margin-top: 14px; font-size: 12px; color: var(--mut); background: var(--card);
+      border: 1px solid var(--bord); border-radius: 6px; padding: 10px 12px;
+      max-height: 180px; overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      white-space: pre-wrap; word-break: break-all;
     }
-    .tip { margin-top: 18px; font-size: 12.5px; color: #8b98b3; line-height: 1.8; }
+    .tip { margin-top: 18px; font-size: 12.5px; color: var(--mut); line-height: 1.8; }
+    @media (prefers-reduced-motion: reduce) {
+      .bar > div, .btn { transition: none; }
+    }
   </style>
 </head>
 <body>
@@ -53,11 +91,11 @@
       <img src="../assets/icons/icon-256.png" alt="Kevrai Omni" />
       <div>
         <h1 id="bs-title">欢迎使用 Kevrai Omni</h1>
-        <p class="sub" id="bs-sub">准备 Python 运行环境（一次性，约 1-5 分钟）</p>
+        <p class="sub" id="bs-sub">准备运行环境（首次一次性下载，约 1–5 分钟）</p>
       </div>
     </div>
 
-    <div class="status" id="bs-status">正在检测 Python 运行环境…</div>
+    <div class="status" id="bs-status">正在检测运行环境…</div>
 
     <div class="bar" id="bs-bar" hidden><div id="bs-bar-fill"></div></div>
     <div class="stage" id="bs-stage"></div>
@@ -66,15 +104,14 @@
       <button class="btn" id="btn-runtime" hidden>下载运行环境</button>
       <button class="btn" id="btn-install" hidden>一键安装 Python 环境（仅 Windows）</button>
       <button class="btn" id="btn-deps" hidden>一键安装运行依赖</button>
-      <button class="btn ghost" id="btn-retry">重试启动</button>
+      <button class="btn ghost" id="btn-retry" hidden>重试启动</button>
     </div>
 
     <div class="log" id="bs-log"></div>
 
     <p class="tip" id="bs-tip">
-      Kevrai Omni 的推理后端需要 Python 3.10+。为了保持安装包小巧，
-      Python 与推理引擎一样按需下载：点上方按钮即可在软件内自动完成，全程无需命令行。
-      下载源为国内镜像，安装位置在用户数据目录，不污染系统。
+      Kevrai Omni 的本地后端需要运行环境。为了保持安装包小巧，运行环境会在首次启动时下载并保存到用户数据目录；
+      后续应用更新只要运行环境版本没变就会直接复用，不会重复下载。
     </p>
   </div>
   <script src="bootstrap.js"></script>

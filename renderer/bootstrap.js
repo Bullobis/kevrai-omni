@@ -166,6 +166,13 @@ async function refreshStatus() {
   // emergencies, but normal users only see the frozen-runtime download.
   $("#btn-install").hidden = true;
   $("#btn-deps").hidden = true;
+  // "Retry startup" is only meaningful once a runtime is present; showing it
+  // before the first download just produces a confusing "still failing" error.
+  const retryBtn = $("#btn-retry");
+  if (retryBtn) {
+    retryBtn.hidden = !runtime.installed;
+    retryBtn.disabled = !!st.busy;
+  }
   $("#bs-tip").innerHTML = fill("tip");
 
   if (st.stderr_tail && st.stderr_tail.length) {

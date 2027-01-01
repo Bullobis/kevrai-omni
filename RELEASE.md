@@ -1,7 +1,34 @@
 # Release Runbook — Kevrai Omni
 
-本文件是发布到 GitHub Releases 的操作手册。实际发布逻辑由
-[`scripts/release.sh`](scripts/release.sh) 实现，本文件描述其前置条件与步骤。
+本文件是发布到 GitHub Releases 的操作手册。
+
+## 正式发布：GitHub Actions（推荐）
+
+新版安装包不再内置 sidecar 运行时，正式 Release 必须同时包含：
+
+- 四平台安装包（Windows / Linux / macOS x64 / macOS arm64）
+- `sidecar-<runtimeVersion>-<platform>-<arch>.tar.gz`
+- `sidecar-manifest.json`
+- 各平台 `latest*.yml` 自动更新元数据
+
+这些资产由 [`.github/workflows/release.yml`](.github/workflows/release.yml)
+在推送 `v*` tag 时自动构建并上传。流程：
+
+1. 更新 `package.json` 的 `version`；如果 sidecar 代码有变化，同时更新
+   `kevraiSidecarRuntime`。
+2. 写 `RELEASE_NOTES_<VERSION>.md`，跑完测试并提交。
+3. 打 tag 并推送：
+   ```bash
+   git tag v4.20.0
+   git push origin v4.20.0
+   ```
+4. 到 GitHub Actions 等待 `release` workflow 完成。
+
+[`scripts/release.sh`](scripts/release.sh) 是旧版本地发布脚本，已默认停用，
+避免上传缺少全平台 runtime 清单的资产；仅调试旧流程时设置
+`KEVRAI_LEGACY_LOCAL_RELEASE=1`。
+
+下面的旧流程保留作历史参考。
 
 ## ⚠️ 发布前：轮换 / 使用新 token
 

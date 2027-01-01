@@ -122,3 +122,16 @@ def test_pill_vram_desaturated_in_calm_mode():
     block = m.group(1)
     assert "--acc" not in block, "VRAM pill 不得引用强调色"
     assert "--mut" in block or "neutral" in block
+
+
+def test_bootstrap_uses_calm_tokens_and_solid_progress():
+    """首启引导页也要和 calm 主题一致：不用蓝紫渐变、进度条用纯色、浅色有独立令牌。"""
+    html = (ROOT / "renderer" / "bootstrap.html").read_text(encoding="utf-8")
+    assert "linear-gradient" not in html, "引导页不得使用渐变背景/按钮/进度条"
+    assert "radial-gradient" not in html
+    assert "prefers-color-scheme: light" in html, "引导页需要浅色令牌"
+    assert re.search(r"\.bar\s*>\s*div\s*\{[^}]*background:\s*var\(--acc\)", html, re.S), (
+        "引导页进度条必须是纯色强调色"
+    )
+    assert "prefers-reduced-motion" in html
+    assert 'id="btn-retry" hidden' in html, "未安装运行环境时不应显示「重试启动」"

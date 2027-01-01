@@ -32,6 +32,7 @@ const sidecarRuntime = require("./sidecar-runtime");
 const { normalizeMeasureArgs } = require("./measure-args");
 const { engineRecordsFromFetch } = require("./engine-records.js");
 const { normalizeProgress } = require("./download-progress.js");
+const { resumePlan, formatDownloadText } = require("./download-resume.js");
 const {
   KvService, SlotClient, loadKvConfig, saveKvConfig, normalizeConfig, buildLlamaArgs,
 } = require("./kv_cache.js");
@@ -363,9 +364,22 @@ function requirementsPath() {
   return path.join(path.dirname(path.dirname(SIDECAR_PY)), "requirements.txt");
 }
 
+let lastBootstrapProgress = { stage: "", pct: -1, at: 0 };
+
 function bootstrapProgress(stage, pct, text) {
-  logInfo(`[bootstrap] ${stage} ${pct}% ${text || ""}`);
-  notifyRenderer("bootstrap:progress", { stage, pct, text: String(text || "").slice(0, 300) });
+  const clean = String(text || "").slice(0, 300);
+  const now = Date.now();
+  const last = lastBootstrapProgress;
+  // A 158 MB download arrives in many small chunks; forwarding every chunk
+  // floods the log and the renderer.  Cap intermediate updates to ~4/s while
+  // always letting stage boundaries and 0%/100% through.
+  if (stage === last.stage) {
+    if (pct === last.pct && now - last.at < 750) return;
+    if (pct > 0 && pct < 100 && now - last.at < 250) return;
+  }
+  lastBootstrapProgress = { stage, pct, at: now };
+  logInfo(`[bootstrap] ${stage} ${pct}% ${clean}`);
+  notifyRenderer("bootstrap:progress", { stage, pct, text: clean });
 }
 
 // https download with redirect follow + mirror fallback.
@@ -407,8 +421,25 @@ async function verifyDownloadedFile(dest, expected = {}) {
 
 function downloadFile(urls, dest, stage, expected = {}) {
   const https = require("node:https");
+  const expectedSize = Number(expected.size) || 0;
+  const resumable = Boolean(expectedSize || expected.sha256);
+
   const tryOne = (url, redirectsLeft) => new Promise((resolve, reject) => {
-    const req = https.get(url, { headers: { "User-Agent": kevraiUserAgent() }, timeout: 60000 }, (res) => {
+    let existing = 0;
+    if (resumable) {
+      try {
+        const st = fs.statSync(dest);
+        existing = st.isFile() ? st.size : 0;
+      } catch (_) {}
+      if (expectedSize && existing > expectedSize) {
+        try { fs.unlinkSync(dest); } catch (_) {}
+        existing = 0;
+      }
+    }
+    const headers = { "User-Agent": kevraiUserAgent() };
+    if (resumable && existing > 0) headers.Range = `bytes=${existing}-`;
+
+    const req = https.get(url, { headers, timeout: 60000 }, (res) => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirectsLeft > 0) {
         res.resume();
         let next = res.headers.location;
@@ -418,36 +449,96 @@ function downloadFile(urls, dest, stage, expected = {}) {
         }
         return tryOne(next.toString(), redirectsLeft - 1).then(resolve, reject);
       }
-      if (res.statusCode !== 200) {
+
+      const plan = resumable
+        ? resumePlan({
+            statusCode: res.statusCode,
+            existingSize: existing,
+            contentRange: res.headers["content-range"] || "",
+            contentLength: res.headers["content-length"] || "",
+          })
+        : (res.statusCode === 200
+            ? { ok: true, append: false, offset: 0, total: parseInt(res.headers["content-length"] || "0", 10) || 0 }
+            : { ok: false, reason: `HTTP ${res.statusCode}` });
+      if (!plan.ok) {
         res.resume();
-        return reject(new Error(`HTTP ${res.statusCode}: ${url}`));
+        return reject(new Error(`${plan.reason}: ${url}`));
       }
-      const total = parseInt(res.headers["content-length"] || "0", 10);
-      let got = 0;
-      const out = fs.createWriteStream(dest);
+      if (plan.complete) {
+        res.resume();
+        return resolve();
+      }
+
+      const total = plan.total || expectedSize || 0;
+      let got = plan.offset || 0;
+      const startGot = got;
+      const startedAt = Date.now();
+      const out = fs.createWriteStream(dest, { flags: plan.append ? "a" : "w" });
+      let settled = false;
+      const done = (err) => {
+        if (settled) return;
+        settled = true;
+        if (err) {
+          try { out.destroy(); } catch (_) {}
+          reject(err);
+        } else {
+          resolve();
+        }
+      };
       res.on("data", (c) => {
         got += c.length;
-        if (total > 0) bootstrapProgress(stage, Math.min(99, Math.round(got / total * 100)),
-          `${(got / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB`);
+        const elapsed = Math.max(0.001, (Date.now() - startedAt) / 1000);
+        const speed = (got - startGot) / elapsed;
+        const left = total > got ? total - got : 0;
+        const eta = speed > 0 && left > 0 ? left / speed : NaN;
+        bootstrapProgress(stage, total > 0 ? Math.min(99, Math.round(got / total * 100)) : 0,
+          formatDownloadText(got, total, speed, eta));
       });
+      res.on("aborted", () => done(new Error(`download aborted: ${url}`)));
+      res.on("error", (e) => done(e));
+      out.on("error", (e) => done(e));
+      out.on("finish", () => out.close(() => done()));
       res.pipe(out);
-      out.on("finish", () => out.close(() => resolve()));
-      out.on("error", reject);
     });
     req.on("timeout", () => req.destroy(new Error("download timeout: " + url)));
-    req.on("error", reject);
+    req.on("error", (e) => reject(e));
   });
+
   return (async () => {
-    let lastErr = null;
-    for (const u of urls) {
+    if (!resumable) {
+      try { fs.unlinkSync(dest); } catch (_) {}
+    } else if (fs.existsSync(dest)) {
+      // A previous run may already have finished the download (e.g. extraction
+      // failed); reuse it if it still verifies, otherwise drop a bad complete
+      // file and resume/restart as needed.
       try {
-        await tryOne(u, 5);
         await verifyDownloadedFile(dest, expected);
         return;
-      } catch (e) {
-        lastErr = e;
-        logWarn(`download failed ${u}: ${e.message}`);
-        try { fs.unlinkSync(dest); } catch (_) {}
+      } catch (_) {
+        try {
+          const st = fs.statSync(dest);
+          if (expectedSize && st.size >= expectedSize) fs.unlinkSync(dest);
+        } catch (_) {}
+      }
+    }
+
+    let lastErr = null;
+    for (const u of urls) {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          await tryOne(u, 5);
+          await verifyDownloadedFile(dest, expected);
+          return;
+        } catch (e) {
+          lastErr = e;
+          logWarn(`download failed ${u} (attempt ${attempt}/2): ${e.message}`);
+          // Only discard the partial when it is complete but corrupt. Network
+          // failures keep the partial file so the next mirror/run can resume.
+          if (/sha256 mismatch|size mismatch/.test(String(e && e.message))) {
+            try { fs.unlinkSync(dest); } catch (_) {}
+          }
+          if (attempt < 2) await new Promise((r) => setTimeout(r, 600));
+        }
       }
     }
     throw lastErr || new Error("no download url");
@@ -593,7 +684,11 @@ async function ensureSidecarRuntime({ force = false } = {}) {
   const runtimeRootBase = path.join(userDataDir(), "runtimes", "sidecar");
   fs.mkdirSync(runtimeRootBase, { recursive: true });
   const tmpDir = fs.mkdtempSync(path.join(runtimeRootBase, ".tmp-"));
-  const archive = path.join(tmpDir, path.basename(asset.file));
+  // Keep the verified archive in a stable cache directory so a dropped 158 MB
+  // download can resume after app restart, not only within one attempt.
+  const downloadsDir = path.join(runtimeRootBase, ".downloads");
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const archive = path.join(downloadsDir, path.basename(asset.file));
   const staging = path.join(tmpDir, "extract");
   try {
     bootstrapProgress("runtime-download", 0, "");
@@ -636,6 +731,7 @@ async function ensureSidecarRuntime({ force = false } = {}) {
     bootstrapProgress("runtime-ready", 100, "");
     const status = sidecarRuntimeStatus();
     if (!status.installed) throw new Error("sidecar runtime installed but executable not found");
+    try { fs.unlinkSync(archive); } catch (_) {}
     logInfo(`[runtime] ready: ${status.path}`);
     return status;
   } finally {

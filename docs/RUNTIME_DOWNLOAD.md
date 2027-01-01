@@ -58,6 +58,10 @@ size/sha256 before installing.
 ## Local and offline testing
 
 - Normal build: no frozen sidecar in the installer; first launch downloads it.
+- Downloads support HTTP Range resume: partial archives live in
+  `<userData>/runtimes/sidecar/.downloads/` and survive app restarts; failed
+  mirrors retry twice before falling back, and the bootstrap page shows
+  transferred size, MB/s and remaining time.
 - `bash scripts/build_sidecar.sh` builds `python/dist/sidecar` and
   `scripts/build_linux.sh` packages it as
   `build/output/sidecar-<runtime>-linux-x64.tar.gz`.

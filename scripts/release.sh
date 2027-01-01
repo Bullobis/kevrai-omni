@@ -43,6 +43,19 @@ fail() { printf "\n\033[31m==>\033[0m %s\n" "$1" >&2; exit 1; }
 info() { printf "  %s\n" "$1"; }
 
 # ----------------------------------------------------------------------
+step "0a. Official release path"
+# ----------------------------------------------------------------------
+# Since the sidecar runtime is downloaded on first launch, a valid release
+# must include sidecar-manifest.json plus runtime tarballs for win32-x64,
+# linux-x64, darwin-x64 and darwin-arm64.  This local script can only build
+# the host platform, so uploading its output would leave fresh installs on
+# other platforms unable to bootstrap.  Use the GitHub Actions release
+# workflow (tag push) instead.
+if [ "${KEVRAI_LEGACY_LOCAL_RELEASE:-0}" != "1" ]; then
+  fail "本地 release.sh 不再用于正式发布：请推送版本 tag（例如 v4.20.0）触发 .github/workflows/release.yml，由 CI 构建四平台 runtime、sidecar-manifest.json 和安装包。仅调试旧流程时设置 KEVRAI_LEGACY_LOCAL_RELEASE=1。"
+fi
+
+# ----------------------------------------------------------------------
 step "0. Pre-flight: required env"
 # ----------------------------------------------------------------------
 : "${GITHUB_TOKEN:?Set GITHUB_TOKEN (rotate the old one first!)}"
