@@ -1,8 +1,8 @@
 # Kevrai Omni
 
-> **官网：** <https://kevrai.dpdns.org/> · <https://kevrai-omni.pages.dev/> · **当前源码版本：v4.19.9** · 一键本地 AI 工作站：LLM / TTS / 图像 / 视频 / 3D / 音频 / 超分辨率 / 音乐 / 音源分离 / ASR，多引擎（llama.cpp + MNN + vLLM + ComfyUI），硬件感知推荐，内置 LTX-2.5 视频、Agent 助手、知识库与超级搜索。
+> **官网：** <https://kevrai.dpdns.org/> · <https://kevrai-omni.pages.dev/> · **当前源码版本：v4.20.0** · 一键本地 AI 工作站：LLM / TTS / 图像 / 视频 / 3D / 音频 / 超分辨率 / 音乐 / 音源分离 / ASR，多引擎（llama.cpp + MNN + vLLM + ComfyUI），硬件感知推荐，内置 LTX-2.5 视频、Agent 助手、知识库与超级搜索。
 >
-> v4.19.9 已发布 Linux（deb / AppImage）、macOS（arm64 / x64 dmg）和 Windows（x64 exe / zip）安装包：<https://github.com/Bullobis/kevrai-omni/releases/tag/v4.19.9>。安装包内置完整的 PyInstaller onedir sidecar 与自研 hybrid-engine v1.10 的 35B MoE 纯 CPU 运行时（Qwen3.5-35B-A3B / Qwen4-35B-A3B，权重自备、原权重 mmap）；升级 Electron 45.8.3 并将打包工具链漏洞清零，模型目录增至 273 条（新增 Meta Muse Glimmer 1.5 30B）。
+> v4.20.0 已发布 Linux（deb / AppImage）、macOS（arm64 / x64 dmg / zip）和 Windows（x64 exe / zip）轻量安装包：<https://github.com/Bullobis/kevrai-omni/releases/tag/v4.20.0>。安装包不再内置约 366 MB 的 PyInstaller sidecar，首次启动按平台下载并校验 4.19.9 运行环境（Windows 约 118 MB、Linux 约 165 MB、macOS 约 89–95 MB），提供豆包 CDN 优先源与 GitHub 兜底、HTTP Range 断点续传和并行清单竞速；后续应用更新只要运行环境版本不变就直接复用本地文件。完整说明见 [RELEASE_NOTES_4.20.0.md](RELEASE_NOTES_4.20.0.md)。
 
 Kevrai Omni 是一个 **Electron + 原生 HTML/CSS/JS** 的桌面应用，搭配一个本地 Python（FastAPI）sidecar 负责模型目录、下载、引擎与推理。所有数据默认落在本机，不依赖远程服务即可使用已下载的模型。
 
