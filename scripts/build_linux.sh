@@ -44,14 +44,16 @@ PY="$(command -v python || command -v python3)"
 ${PY} -m pip install -i "${INDEX}" --disable-pip-version-check \
   -r python/requirements.txt || fail "pip install failed"
 
-step "3. Verify frozen sidecar"
-# electron-builder packs python/dist/sidecar as extraResources. A bundle
-# missing pip-runner installs fine but every engine/env install is broken at
-# runtime (pip falls back to re-launching the sidecar and hits port 17890).
-# Validate BEFORE deleting old artifacts: a failed check must not destroy the
-# last known-good installers.
-[ -x python/dist/sidecar/sidecar ] || fail "python/dist/sidecar/sidecar missing; run scripts/build_sidecar.sh first"
-[ -x python/dist/sidecar/pip-runner ] || fail "python/dist/sidecar/pip-runner missing; rebuild with scripts/build_sidecar.sh"
+step "3. Check frozen sidecar (optional runtime asset)"
+# The default installer no longer bundles the sidecar; the app downloads it on
+# first run. If a frozen sidecar exists we still package it into
+# build/output/sidecar-<runtime>-linux-x64.tar.gz for local testing / release.
+if [ -x python/dist/sidecar/sidecar ] && [ -x python/dist/sidecar/pip-runner ]; then
+  echo "  frozen sidecar found; will package it as a runtime asset"
+else
+  echo "  warning: python/dist/sidecar not built; installer will rely on the"
+  echo "           first-run runtime download (run scripts/build_sidecar.sh to test offline)"
+fi
 
 step "4. Clean prior artifacts"
 # build/output is shared with build_windows.sh (electron-builder.yml hardcodes
@@ -70,7 +72,15 @@ npx --yes electron-builder --linux AppImage deb --x64 --publish never \
   --config.extraMetadata.main="electron/main.js" \
   || fail "electron-builder failed"
 
-step "6. Verify outputs"
+step "6. Package optional sidecar runtime asset"
+RUNTIME_VER="$(node -p "require('./package.json').kevraiSidecarRuntime || require('./package.json').version" 2>/dev/null || echo "${VERSION}")"
+if [ -x python/dist/sidecar/sidecar ] && [ -x python/dist/sidecar/pip-runner ]; then
+  RUNTIME_TAR="build/output/sidecar-${RUNTIME_VER}-linux-x64.tar.gz"
+  tar -C python/dist/sidecar -czf "${RUNTIME_TAR}" .
+  echo "  $(basename "${RUNTIME_TAR}")  $(stat -c %s "${RUNTIME_TAR}") bytes"
+fi
+
+step "7. Verify outputs"
 [ -f "${APPIMAGE}" ] || fail "AppImage missing at ${APPIMAGE}"
 [ -f "${DEB}" ]      || fail ".deb missing at ${DEB}"
 

@@ -28,6 +28,7 @@ const { spawn } = require("node:child_process");
 const http = require("node:http");
 const { URL } = require("node:url");
 const windowState = require("./window-state");
+const sidecarRuntime = require("./sidecar-runtime");
 const { normalizeMeasureArgs } = require("./measure-args");
 const { engineRecordsFromFetch } = require("./engine-records.js");
 const { normalizeProgress } = require("./download-progress.js");
@@ -65,14 +66,56 @@ const SIDECAR_PY = app.isPackaged
   : path.join(__dirname, "..", "python", "app", "main.py");
 
 // PyInstaller onedir bundle of the sidecar. When present it needs no Python
-// interpreter at all. Dev: <repo>/python/dist/sidecar/sidecar; packaged:
-// process.resourcesPath/sidecar/sidecar (.exe on Windows).
-function frozenSidecarExe() {
-  const exe = process.platform === "win32" ? "sidecar.exe" : "sidecar";
-  const candidate = app.isPackaged
-    ? path.join(process.resourcesPath, "sidecar", exe)
-    : path.join(__dirname, "..", "python", "dist", "sidecar", exe);
+// interpreter at all.
+// Resolution order:
+//   1. bundled <resources>/sidecar (old full installer / offline build)
+//   2. managed <userData>/runtimes/sidecar/<runtimeVersion>/<platform>-<arch>/
+//      (downloaded on first run; survives app updates)
+//   3. <repo>/python/dist/sidecar in dev
+const PACKAGE_JSON = require("../package.json");
+
+function requiredSidecarRuntimeVersion() {
+  const v = String((PACKAGE_JSON && PACKAGE_JSON.kevraiSidecarRuntime) || "").trim();
+  return v || String((PACKAGE_JSON && PACKAGE_JSON.version) || "bundled");
+}
+
+function bundledSidecarExe() {
+  const exe = sidecarRuntime.runtimeExeName();
+  const candidate = path.join(process.resourcesPath, "sidecar", exe);
   try { return fs.existsSync(candidate) ? candidate : null; } catch (_) { return null; }
+}
+
+function managedSidecarExe() {
+  const exe = sidecarRuntime.runtimeExePath(userDataDir(), requiredSidecarRuntimeVersion());
+  try { return fs.existsSync(exe) ? exe : null; } catch (_) { return null; }
+}
+
+function devSidecarExe() {
+  const exe = sidecarRuntime.runtimeExeName();
+  const candidate = path.join(__dirname, "..", "python", "dist", "sidecar", exe);
+  try { return fs.existsSync(candidate) ? candidate : null; } catch (_) { return null; }
+}
+
+function frozenSidecarExe() {
+  if (!app.isPackaged) return devSidecarExe();
+  return bundledSidecarExe() || managedSidecarExe();
+}
+
+function sidecarRuntimeStatus() {
+  const version = requiredSidecarRuntimeVersion();
+  const bundled = app.isPackaged ? bundledSidecarExe() : null;
+  const managed = app.isPackaged ? managedSidecarExe() : null;
+  const dev = !app.isPackaged ? devSidecarExe() : null;
+  const exe = bundled || managed || dev;
+  return {
+    required_version: version,
+    platform: process.platform,
+    arch: process.arch,
+    platform_key: sidecarRuntime.platformKey(),
+    installed: Boolean(exe),
+    source: bundled ? "bundled" : managed ? "managed" : dev ? "dev" : null,
+    path: exe || null,
+  };
 }
 
 // Catalog location passed to a frozen sidecar (its __file__ cannot locate it).
@@ -331,15 +374,37 @@ function bootstrapProgress(stage, pct, text) {
 // not be able to point the downloader at an arbitrary host.
 const BOOTSTRAP_HOST_SUFFIXES = [
   "python.org", "pypi.org", "npmmirror.com", "huaweicloud.com",
-  "github.com", "githubusercontent.com",
+  "github.com", "githubusercontent.com", "gh-proxy.com", "ghproxy.net",
 ];
 
 function isBootstrapHostAllowed(hostname) {
   const h = String(hostname || "").toLowerCase();
-  return BOOTSTRAP_HOST_SUFFIXES.some((d) => h === d || h.endsWith(`.${d}`));
+  if (BOOTSTRAP_HOST_SUFFIXES.some((d) => h === d || h.endsWith(`.${d}`))) return true;
+  for (const key of ["KEVRAI_RUNTIME_FEED", "KEVRAI_UPDATE_FEED"]) {
+    try {
+      const feed = process.env[key];
+      if (feed && new URL(feed).hostname.toLowerCase() === h) return true;
+    } catch (_) {}
+  }
+  return false;
 }
 
-function downloadFile(urls, dest, stage) {
+async function verifyDownloadedFile(dest, expected = {}) {
+  if (expected.size) {
+    const st = await fsp.stat(dest);
+    if (st.size !== expected.size) {
+      throw new Error(`size mismatch: expected ${expected.size}, got ${st.size}`);
+    }
+  }
+  if (expected.sha256) {
+    const actual = await sidecarRuntime.sha256File(dest);
+    if (actual.toLowerCase() !== String(expected.sha256).toLowerCase()) {
+      throw new Error(`sha256 mismatch: expected ${expected.sha256}, got ${actual}`);
+    }
+  }
+}
+
+function downloadFile(urls, dest, stage, expected = {}) {
   const https = require("node:https");
   const tryOne = (url, redirectsLeft) => new Promise((resolve, reject) => {
     const req = https.get(url, { headers: { "User-Agent": kevraiUserAgent() }, timeout: 60000 }, (res) => {
@@ -374,8 +439,15 @@ function downloadFile(urls, dest, stage) {
   return (async () => {
     let lastErr = null;
     for (const u of urls) {
-      try { await tryOne(u, 5); return; }
-      catch (e) { lastErr = e; logWarn(`download failed ${u}: ${e.message}`); }
+      try {
+        await tryOne(u, 5);
+        await verifyDownloadedFile(dest, expected);
+        return;
+      } catch (e) {
+        lastErr = e;
+        logWarn(`download failed ${u}: ${e.message}`);
+        try { fs.unlinkSync(dest); } catch (_) {}
+      }
     }
     throw lastErr || new Error("no download url");
   })();
@@ -448,6 +520,126 @@ async function installDepsWith(pyExe) {
     "-r", req, "-i", BOOTSTRAP_PIP_INDEX, "--extra-index-url", "https://pypi.org/simple"],
     { onLine: (t) => bootstrapProgress("deps", 50, t) });
   bootstrapProgress("deps", 100, "");
+}
+
+function runCapture(cmd, args, opts = {}) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { windowsHide: true, ...opts });
+    let out = "";
+    let err = "";
+    p.stdout.on("data", (d) => { if (out.length < 4 * 1024 * 1024) out += d.toString(); });
+    p.stderr.on("data", (d) => { if (err.length < 64 * 1024) err += d.toString(); });
+    p.on("error", reject);
+    p.on("exit", (code) => {
+      if (code === 0) resolve(out);
+      else reject(new Error(`${cmd} exit ${code}: ${err.slice(-300)}`));
+    });
+  });
+}
+
+function runtimeFeedConfig() {
+  return {
+    appVersion: app.getVersion(),
+    repo: String(process.env.KEVRAI_RUNTIME_REPO || sidecarRuntime.GITHUB_REPO).trim(),
+    feedBase: String(process.env.KEVRAI_RUNTIME_FEED || "").trim(),
+  };
+}
+
+async function fetchRuntimeManifest(baseCandidates) {
+  let lastErr = null;
+  for (const base of baseCandidates) {
+    const url = sidecarRuntime.normalizeBase(base) + sidecarRuntime.MANIFEST_FILE;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(url, {
+        redirect: "follow",
+        signal: controller.signal,
+        headers: { "User-Agent": kevraiUserAgent() },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const manifest = await res.json();
+      return { manifest, base };
+    } catch (e) {
+      lastErr = e;
+      logWarn(`[runtime] manifest failed ${url}: ${(e && e.message) || e}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastErr || new Error("sidecar runtime manifest unavailable");
+}
+
+function findTarCommand() {
+  // Windows 10+ ships bsdtar as tar.exe; macOS/Linux also provide tar.
+  return process.platform === "win32" ? "tar.exe" : "tar";
+}
+
+async function ensureSidecarRuntime({ force = false } = {}) {
+  const existing = sidecarRuntimeStatus();
+  if (existing.installed && !force) return existing;
+
+  const runtimeVersion = requiredSidecarRuntimeVersion();
+  const { appVersion, repo, feedBase } = runtimeFeedConfig();
+  const bases = sidecarRuntime.manifestCandidates({ version: appVersion, repo, feedBase });
+  bootstrapProgress("runtime-manifest", 0, "");
+  const { manifest, base: manifestBase } = await fetchRuntimeManifest(bases);
+  const asset = sidecarRuntime.selectRuntimeAsset(manifest, runtimeVersion);
+  // Prefer the base that served the manifest, then any other mirror.
+  const orderedBases = [manifestBase, ...bases.filter((b) => b !== manifestBase)];
+  const assetUrls = sidecarRuntime.resolveAssetUrls(asset, orderedBases);
+
+  const runtimeRootBase = path.join(userDataDir(), "runtimes", "sidecar");
+  fs.mkdirSync(runtimeRootBase, { recursive: true });
+  const tmpDir = fs.mkdtempSync(path.join(runtimeRootBase, ".tmp-"));
+  const archive = path.join(tmpDir, path.basename(asset.file));
+  const staging = path.join(tmpDir, "extract");
+  try {
+    bootstrapProgress("runtime-download", 0, "");
+    logInfo(`[runtime] downloading ${asset.file} (${asset.key}, ${asset.size || "?"} bytes)`);
+    await downloadFile(assetUrls, archive, "runtime-download", {
+      sha256: asset.sha256,
+      size: asset.size,
+    });
+
+    bootstrapProgress("runtime-verify", 100, "");
+    const entries = (await runCapture(findTarCommand(), ["-tzf", archive])).split(/\r?\n/);
+    sidecarRuntime.validateTarEntries(entries);
+
+    bootstrapProgress("runtime-extract", 0, "");
+    fs.mkdirSync(staging, { recursive: true });
+    await runCmd(findTarCommand(), ["-xzf", archive, "-C", staging], { windowsHide: true });
+    const sourceDir = sidecarRuntime.findExtractedRuntimeDir(staging);
+    if (!sourceDir) throw new Error(`sidecar executable missing from ${asset.file}`);
+    const exePath = path.join(sourceDir, sidecarRuntime.runtimeExeName());
+    try { fs.chmodSync(exePath, 0o755); } catch (_) {}
+
+    const finalDir = sidecarRuntime.runtimeRoot(userDataDir(), runtimeVersion);
+    fs.mkdirSync(path.dirname(finalDir), { recursive: true });
+    const backup = `${finalDir}.bak-${Date.now()}`;
+    let movedOld = false;
+    try {
+      if (fs.existsSync(finalDir)) {
+        fs.renameSync(finalDir, backup);
+        movedOld = true;
+      }
+      fs.renameSync(sourceDir, finalDir);
+      if (movedOld) { try { fs.rmSync(backup, { recursive: true, force: true }); } catch (_) {} }
+    } catch (e) {
+      if (movedOld && !fs.existsSync(finalDir)) {
+        try { fs.renameSync(backup, finalDir); } catch (_) {}
+      }
+      throw e;
+    }
+
+    bootstrapProgress("runtime-ready", 100, "");
+    const status = sidecarRuntimeStatus();
+    if (!status.installed) throw new Error("sidecar runtime installed but executable not found");
+    logInfo(`[runtime] ready: ${status.path}`);
+    return status;
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}
+  }
 }
 
 async function relaunchAfterBootstrap() {
@@ -3227,12 +3419,22 @@ function registerIpc() {
     const tail = sidecarStderrTail.join("\n");
     return {
       platform: process.platform,
+      runtime: sidecarRuntimeStatus(),
       python: resolvePython(),
       managed_python: findManagedPython(),
       deps_missing: /ModuleNotFoundError|No module named|ImportError/.test(tail),
       stderr_tail: sidecarStderrTail.slice(-8),
       busy: bootstrapBusy,
     };
+  });
+  ipcMain.handle("kevrai:install-runtime", async () => {
+    if (bootstrapBusy) throw new Error("安装进行中，请稍候");
+    bootstrapBusy = true;
+    try {
+      await ensureSidecarRuntime({ force: true });
+      await relaunchAfterBootstrap();
+      return { ok: true, runtime: sidecarRuntimeStatus() };
+    } finally { bootstrapBusy = false; }
   });
   ipcMain.handle("kevrai:install-python", async () => {
     if (bootstrapBusy) throw new Error("安装进行中，请稍候");
@@ -3600,6 +3802,15 @@ async function bootstrap() {
   // budget against a port that is not ours.
   const portFree = await waitForPortFree();
   if (!portFree) logWarn("sidecar port still busy after 8s; spawning anyway");
+  // Lightweight installers do not bundle the frozen sidecar. Go straight to
+  // the download page instead of wasting 30s trying a system Python that may
+  // not have the backend dependencies. KEVRAI_ALLOW_SOURCE_SIDECAR=1 keeps the
+  // old source-Python fallback available for development/emergency.
+  if (app.isPackaged && !frozenSidecarExe() && process.env.KEVRAI_ALLOW_SOURCE_SIDECAR !== "1") {
+    logInfo("no sidecar runtime installed; entering in-app bootstrap mode");
+    createWindow(true);
+    return;
+  }
   const sc = startSidecar();
   if (sc === "no-python") {
     // 没有任何 Python：进引导页，软件内一键安装运行环境。

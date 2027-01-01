@@ -7,17 +7,27 @@ const EN = String((navigator.languages && navigator.languages[0]) || navigator.l
 
 const L = EN ? {
   title: "Welcome to Kevrai Omni",
-  sub: "Preparing the Python runtime (one-time, about 1–5 minutes)",
-  checking: "Checking the Python runtime…",
+  sub: "Preparing the runtime (one-time download, about 1–5 minutes)",
+  checking: "Checking the runtime…",
+  installRuntime: "Download runtime",
+  reinstallRuntime: "Re-download runtime",
+  runtimeFound: "Runtime: <b class=\"ok\">installed</b> ({version})",
+  runtimeNotFound: "Runtime: <b class=\"err\">not installed</b>",
+  runtimeStarting: "Downloading the runtime…",
   installPython: "Install Python (Windows only)",
   installDeps: "Install runtime dependencies",
   retry: "Retry startup",
-  tip: "Kevrai Omni's inference backend needs Python 3.10+. To keep the installer small, Python and inference engines download on demand: use the buttons above and everything happens inside the app, with no terminal. Downloads use a mirror, and the runtime lives in your user data directory without touching the system Python.",
+  tip: "Kevrai Omni's local backend needs a runtime. To keep the installer small, the runtime downloads on first launch and lives in your user data directory. Later app updates reuse it unless the runtime version changes, so it is not downloaded again.",
   found: "Python interpreter: <b class=\"ok\">found</b> ({path})",
   notFound: "Python interpreter: <b class=\"err\">not found</b>",
   depsMissing: "Runtime dependencies: <b class=\"warn\">missing</b> (the backend reports ModuleNotFoundError on startup)",
   depsVerify: "Runtime dependencies: <b>not verified</b> (use the button below to install or verify)",
   stageDownload: "Downloading the Python runtime",
+  stageRuntimeManifest: "Fetching runtime manifest",
+  stageRuntimeDownload: "Downloading the runtime",
+  stageRuntimeVerify: "Verifying the runtime",
+  stageRuntimeExtract: "Extracting the runtime",
+  stageRuntimeReady: "Finalizing the runtime",
   stageExtract: "Extracting",
   stagePatch: "Configuring",
   stagePip: "Installing pip",
@@ -38,17 +48,27 @@ const L = EN ? {
   retryStillFailed: "Still failing: finish the environment setup first",
 } : {
   title: "欢迎使用 Kevrai Omni",
-  sub: "准备 Python 运行环境（一次性，约 1–5 分钟）",
-  checking: "正在检测 Python 运行环境…",
+  sub: "准备运行环境（首次一次性下载，约 1–5 分钟）",
+  checking: "正在检测运行环境…",
+  installRuntime: "下载运行环境",
+  reinstallRuntime: "重新下载运行环境",
+  runtimeFound: "运行环境：<b class=\"ok\">已安装</b>（{version}）",
+  runtimeNotFound: "运行环境：<b class=\"err\">未安装</b>",
+  runtimeStarting: "正在下载运行环境…",
   installPython: "一键安装 Python 环境（仅 Windows）",
   installDeps: "一键安装运行依赖",
   retry: "重试启动",
-  tip: "Kevrai Omni 的推理后端需要 Python 3.10+。为了保持安装包小巧，Python 与推理引擎一样按需下载：点上方按钮即可在软件内自动完成，全程无需命令行。下载源为国内镜像，安装位置在用户数据目录，不污染系统。",
+  tip: "Kevrai Omni 的本地后端需要运行环境。为了保持安装包小巧，运行环境在首次启动时下载并保存到用户数据目录；后续应用更新只要运行环境版本没变就会直接复用，不会重复下载。",
   found: "Python 解释器：<b class=\"ok\">已找到</b>（{path}）",
   notFound: "Python 解释器：<b class=\"err\">未找到</b>",
   depsMissing: "运行依赖：<b class=\"warn\">缺失</b>（后端启动时报 ModuleNotFoundError）",
   depsVerify: "运行依赖：<b>待验证</b>（点下方按钮自动安装/验证）",
   stageDownload: "下载 Python 运行环境",
+  stageRuntimeManifest: "获取运行环境清单",
+  stageRuntimeDownload: "下载运行环境",
+  stageRuntimeVerify: "校验运行环境",
+  stageRuntimeExtract: "解压运行环境",
+  stageRuntimeReady: "完成运行环境安装",
   stageExtract: "解压",
   stagePatch: "配置",
   stagePip: "安装 pip",
@@ -82,6 +102,7 @@ function applyStaticText() {
   set("#bs-title", "title");
   set("#bs-sub", "sub");
   set("#bs-status", "checking");
+  set("#btn-runtime", "installRuntime");
   set("#btn-install", "installPython");
   set("#btn-deps", "installDeps");
   set("#btn-retry", "retry");
@@ -103,6 +124,11 @@ function appendLog(text) {
 function stageText(stage) {
   return ({
     download: fill("stageDownload"),
+    "runtime-manifest": fill("stageRuntimeManifest"),
+    "runtime-download": fill("stageRuntimeDownload"),
+    "runtime-verify": fill("stageRuntimeVerify"),
+    "runtime-extract": fill("stageRuntimeExtract"),
+    "runtime-ready": fill("stageRuntimeReady"),
     extract: fill("stageExtract"),
     patch: fill("stagePatch"),
     "get-pip": fill("stagePip"),
@@ -125,22 +151,22 @@ async function refreshStatus() {
   catch (e) { $("#bs-status").innerHTML = `<span class="err">${fill("statusFail", { err: e.message })}</span>`; return; }
 
   const lines = [];
-  if (st.python) lines.push(fill("found", { path: st.python }));
-  else lines.push(fill("notFound"));
-  if (st.deps_missing) lines.push(fill("depsMissing"));
-  else if (st.python) lines.push(fill("depsVerify"));
+  const runtime = st.runtime || {};
+  if (runtime.installed) lines.push(fill("runtimeFound", { version: runtime.required_version || "" }));
+  else lines.push(fill("runtimeNotFound"));
   $("#bs-status").innerHTML = lines.join("<br/>");
 
-  const isWin = st.platform === "win32";
-  $("#btn-install").hidden = !!st.python || !isWin;
-  $("#btn-install").disabled = !!st.python;
-
-  $("#btn-deps").hidden = false;
-  $("#btn-deps").disabled = !st.python;
-  $("#btn-deps").textContent = st.deps_missing ? fill("installDepsBtn") : fill("reinstallDepsBtn");
-
-  if (!st.python && !isWin) $("#bs-tip").innerHTML = fill("tipLinux");
-  else if (!st.python && isWin) $("#bs-tip").innerHTML = fill("tipWindows");
+  const runtimeBtn = $("#btn-runtime");
+  if (runtimeBtn) {
+    runtimeBtn.hidden = false;
+    runtimeBtn.disabled = !!st.busy;
+    runtimeBtn.textContent = runtime.installed ? fill("reinstallRuntime") : fill("installRuntime");
+  }
+  // The legacy Python/pip path stays available in main for development and
+  // emergencies, but normal users only see the frozen-runtime download.
+  $("#btn-install").hidden = true;
+  $("#btn-deps").hidden = true;
+  $("#bs-tip").innerHTML = fill("tip");
 
   if (st.stderr_tail && st.stderr_tail.length) {
     appendLog("--- sidecar stderr (last " + st.stderr_tail.length + " lines) ---");
@@ -158,6 +184,19 @@ function wire() {
       ? `${stageText(p.stage)}… ${detail}`
       : `${stageText(p.stage)}…`;
     appendLog(p.text);
+  });
+
+  $("#btn-runtime").addEventListener("click", async () => {
+    setBusy(true);
+    $("#bs-stage").textContent = fill("runtimeStarting");
+    try {
+      await window.kevrai.installSidecarRuntime();
+      $("#bs-stage").textContent = fill("done");
+    } catch (e) {
+      appendLog(fill("installFailed", { err: e.message }));
+      $("#bs-stage").textContent = fill("installFailedStage");
+      setBusy(false);
+    }
   });
 
   $("#btn-install").addEventListener("click", async () => {

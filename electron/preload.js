@@ -858,6 +858,7 @@ const api = {
 
   // ----- v2.5.0 Python runtime bootstrap -----
   bootstrapStatus: () => invoke("kevrai:bootstrap-status"),
+  installSidecarRuntime: () => invoke("kevrai:install-runtime"),
   installPythonRuntime: () => invoke("kevrai:install-python"),
   installPythonDeps: () => invoke("kevrai:install-deps"),
   bootstrapRetry: () => invoke("kevrai:bootstrap-retry"),

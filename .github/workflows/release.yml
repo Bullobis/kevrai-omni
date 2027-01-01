@@ -28,30 +28,42 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: linux
+          - name: linux-x64
             # ubuntu-latest 已升到 26.04（glibc 2.38），打出的 sidecar 在
             # Ubuntu 22.04/24.04（glibc 2.35/2.39? 24.04=2.39）之外会报
             # "GLIBC_2.38 not found" 无法启动；22.04 构建的二进制兼容面更广。
             os: ubuntu-22.04
             target: "--linux AppImage deb"
             archflags: "--x64"
-          - name: windows
+            runtime_platform: linux
+            runtime_arch: x64
+          - name: windows-x64
             os: windows-latest
             target: "--win nsis zip"
             archflags: "--x64"
-          - name: mac
+            runtime_platform: win32
+            runtime_arch: x64
+          # macOS runners are architecture-specific; each job also freezes the
+          # matching Python sidecar, so arm64 and x64 get their own runtime.
+          - name: mac-arm64
             os: macos-15
-            target: "--mac dmg"
-            archflags: "--x64 --arm64"
+            target: "--mac dmg zip"
+            archflags: "--arm64"
+            runtime_platform: darwin
+            runtime_arch: arm64
+          - name: mac-x64
+            os: macos-15-intel
+            target: "--mac dmg zip"
+            archflags: "--x64"
+            runtime_platform: darwin
+            runtime_arch: x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
       # ----------------------------------------------------------------
-      # Python sidecar 构建 —— 必须在 electron-builder 之前跑完，
-      # 因为 electron-builder.yml 的 extraResources 硬依赖
-      # python/dist/sidecar/ 目录存在，sidecar 会被 bundle 进每个
-      # 平台的安装包/AppImage/便携版。
+      # Python sidecar 构建 —— 默认安装包不再内置 sidecar；这里构建后
+      # 单独打成 runtime 归档，随 Release 上传，由客户端首次启动下载。
       # ----------------------------------------------------------------
       - uses: actions/setup-python@v5
         with:
@@ -149,6 +161,21 @@ jobs:
           fi || { echo "::error::pip-runner missing — packaged engine install would be broken"; exit 1; }
           echo "::notice::pip-runner OK"
 
+      - name: Package downloadable sidecar runtime
+        shell: bash
+        run: |
+          RUNTIME_VER=$(python -c "import json; d=json.load(open('package.json', encoding='utf-8')); print(d.get('kevraiSidecarRuntime') or d['version'])")
+          ASSET="sidecar-${RUNTIME_VER}-${{ matrix.runtime_platform }}-${{ matrix.runtime_arch }}.tar.gz"
+          mkdir -p runtime-asset
+          tar -C python/dist/sidecar -czf "runtime-asset/${ASSET}" .
+          SHA=$(python -c "import hashlib; print(hashlib.sha256(open('runtime-asset/${ASSET}','rb').read()).hexdigest())")
+          SIZE=$(python -c "import os; print(os.path.getsize('runtime-asset/${ASSET}'))")
+          cat > runtime-asset/runtime-entry.json <<EOF
+          {"version":"${RUNTIME_VER}","platform":"${{ matrix.runtime_platform }}","arch":"${{ matrix.runtime_arch }}","file":"${ASSET}","sha256":"${SHA}","size":${SIZE}}
+          EOF
+          echo "runtime asset: ${ASSET} (${SIZE} bytes, sha256=${SHA})"
+          ls -lh runtime-asset
+
       # ----------------------------------------------------------------
       # Node + Electron —— 同原 workflow
       # ----------------------------------------------------------------
@@ -179,25 +206,31 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: Verify sidecar bundled in app
+      - name: Verify installer stays lightweight (no bundled sidecar)
         shell: bash
         run: |
-          # sidecar 应出现在 unpacked 目录的 resources/sidecar/ 下
-          # —— 证明 electron-builder.yml 的 extraResources 正确命中
-          if [ -d "build/output/linux-unpacked/resources/sidecar" ]; then
-            RES="build/output/linux-unpacked/resources"
-          elif [ -d "build/output/win-unpacked/resources/sidecar" ]; then
-            RES="build/output/win-unpacked/resources"
-          elif [ -d "build/output/mac/Kevrai Omni.app/Contents/Resources/sidecar" ]; then
-            RES="build/output/mac/Kevrai Omni.app/Contents/Resources"
-          else
-            echo "::warning::could not locate bundled sidecar — skipping verify"
-            exit 0
+          # 默认安装包只带 Electron + renderer + catalog。sidecar 作为独立
+          # runtime 资产下载；如果这里又出现 resources/sidecar，说明
+          # extraResources 或旧配置把 300+ MB 的运行库重新塞回去了。
+          FOUND=""
+          for d in \
+            "build/output/linux-unpacked/resources/sidecar" \
+            "build/output/win-unpacked/resources/sidecar" \
+            "build/output/mac/Kevrai Omni.app/Contents/Resources/sidecar"; do
+            if [ -d "$d" ]; then FOUND="$d"; break; fi
+          done
+          if [ -n "$FOUND" ]; then
+            echo "::error::sidecar unexpectedly bundled at $FOUND"
+            exit 1
           fi
-          test -f "$RES/sidecar/sidecar" \
-            || test -f "$RES/sidecar/sidecar.exe" \
-            && echo "::notice::sidecar correctly bundled in $RES" \
-            || { echo "::error::sidecar NOT bundled in $RES"; exit 1; }
+          echo "::notice::no bundled sidecar in app resources (expected)"
+
+      - name: Split macOS update metadata by architecture
+        if: matrix.runtime_platform == 'darwin'
+        shell: bash
+        run: |
+          test -f build/output/latest-mac.yml
+          mv build/output/latest-mac.yml "build/output/latest-mac-${{ matrix.runtime_arch }}.yml"
 
       - name: List build output
         shell: bash
@@ -209,7 +242,7 @@ jobs:
           name: dist-${{ matrix.name }}
           path: |
             build/output/
-            python/dist/sidecar/
+            runtime-asset/
           if-no-files-found: error
 
   release:
@@ -233,37 +266,92 @@ jobs:
           echo "=== downloaded artifacts ==="
           find dist -maxdepth 2 -type d
           echo ""
-          echo "=== collecting Kevrai-Omni-* products ==="
-          # 品牌产物（安装包/AppImage/便携版/更新元数据）
+          echo "=== collecting installers and update metadata ==="
           find dist -type f \
             \( -name "Kevrai-Omni-*" -o -name "latest*.yml" \) \
             -exec cp {} release-files/ \;
           echo ""
-          echo "=== collecting sidecar onedir (from linux build) ==="
-          # PyInstaller --onedir is not a single executable: the binary needs
-          # its sibling `_internal/` (libpython3.12.so.1.0, shared libs and
-          # package data). Copying only `sidecar` produced a 17.6 MB asset that
-          # could never start. Publish the whole directory as a tarball and
-          # smoke-test the extracted tree, not the bare ELF.
-          SIDECAR_LINUX=$(find dist/dist-linux -path "*/python/dist/sidecar/sidecar" -type f 2>/dev/null | head -1)
-          if [ -n "$SIDECAR_LINUX" ]; then
-            SIDECAR_DIR=$(dirname "$SIDECAR_LINUX")
-            tar -C "$SIDECAR_DIR" -czf release-files/sidecar-linux-x64.tar.gz .
-            echo "  packaged sidecar onedir: $SIDECAR_DIR ($(du -sh "$SIDECAR_DIR" | cut -f1))"
-          else
-            echo "::warning::linux sidecar onedir not found in dist/dist-linux"
-          fi
-          # 对安装包/归档生成 SHA256SUMS（不含 latest*.yml 与 blockmap）
-          ( cd release-files \
-            && sha256sum $(ls | grep -vE '^(latest|.*\.blockmap$)') > SHA256SUMS.txt ) || true
+          echo "=== collecting downloadable sidecar runtimes ==="
+          find dist -type f -path "*/runtime-asset/sidecar-*.tar.gz" \
+            -exec cp {} release-files/ \;
+          ls -lh release-files/sidecar-*.tar.gz || true
           echo ""
-          echo "=== final release-files/ ==="
-          ls -lh release-files/
+          echo "=== merging sidecar manifest ==="
+          python3 - <<'PY'
+          import glob, json
+          out = {"schema": 1, "runtimes": {}}
+          files = sorted(glob.glob("dist/*/runtime-asset/runtime-entry.json"))
+          if not files:
+              raise SystemExit("no runtime-entry.json artifacts found")
+          for f in files:
+              d = json.load(open(f, encoding="utf-8"))
+              ver = str(d["version"])
+              key = f'{d["platform"]}-{d["arch"]}'
+              out["runtimes"].setdefault(ver, {"platforms": {}})["platforms"][key] = {
+                  "file": d["file"],
+                  "sha256": d["sha256"],
+                  "size": int(d["size"]),
+              }
+          with open("release-files/sidecar-manifest.json", "w", encoding="utf-8") as fh:
+              json.dump(out, fh, indent=2, ensure_ascii=False)
+              fh.write("\n")
+          print(json.dumps(out, indent=2, ensure_ascii=False))
+          PY
+          echo ""
+          echo "=== merging macOS update metadata ==="
+          python3 - <<'PY'
+          import glob, os, re
+          parts = sorted(glob.glob("release-files/latest-mac-*.yml"))
+          if parts:
+              # Each macOS job emits one arch-specific latest-mac.yml. Merge
+              # their files[] blocks into one feed; Squirrel.Mac picks the
+              # matching arch/zip from files[].
+              merged_files = []
+              version = path = sha512 = release_date = ""
+              for part in parts:
+                  text = open(part, encoding="utf-8").read()
+                  m = re.search(r"^version:\s*(\S+)", text, re.M)
+                  if m and not version: version = m.group(1)
+                  m = re.search(r"^path:\s*(\S+)", text, re.M)
+                  if m and not path: path = m.group(1)
+                  m = re.search(r"^sha512:\s*(\S+)", text, re.M)
+                  if m and not sha512: sha512 = m.group(1)
+                  m = re.search(r"^releaseDate:\s*(\S+)", text, re.M)
+                  if m: release_date = m.group(1)
+                  lines = text.splitlines()
+                  in_files = False
+                  cur = []
+                  for line in lines:
+                      if line.startswith("files:"):
+                          in_files = True
+                          continue
+                      if in_files and line and not line.startswith(" "):
+                          break
+                      if in_files:
+                          if line.startswith("  - "):
+                              if cur: merged_files.append(cur)
+                              cur = [line]
+                          elif cur:
+                              cur.append(line)
+                  if cur: merged_files.append(cur)
+                  os.remove(part)
+              if not merged_files or not version:
+                  raise SystemExit("latest-mac parts were found but could not be merged")
+              body = [f"version: {version}", "files:"]
+              for block in merged_files:
+                  body.extend(block)
+              body += [f"path: {path}", f"sha512: {sha512}", f"releaseDate: {release_date}"]
+              open("release-files/latest-mac.yml", "w", encoding="utf-8").write("\n".join(body) + "\n")
+              print("merged", len(parts), "mac metadata parts -> latest-mac.yml")
+          else:
+              print("no split mac metadata found; keeping existing latest-mac.yml")
+          PY
           echo ""
           echo "=== sidecar smoke test (extracted onedir) ==="
-          if [ -f release-files/sidecar-linux-x64.tar.gz ]; then
+          SIDECAR_TAR=$(find release-files -maxdepth 1 -name 'sidecar-*-linux-x64.tar.gz' | head -1)
+          if [ -n "$SIDECAR_TAR" ]; then
             SMOKE_DIR=$(mktemp -d)
-            tar -xzf release-files/sidecar-linux-x64.tar.gz -C "$SMOKE_DIR"
+            tar -xzf "$SIDECAR_TAR" -C "$SMOKE_DIR"
             chmod +x "$SMOKE_DIR/sidecar"
             set +e
             timeout 8 "$SMOKE_DIR/sidecar" > "$SMOKE_DIR/smoke.log" 2>&1
@@ -277,9 +365,15 @@ jobs:
             echo "::notice::sidecar tarball starts correctly"
             rm -rf "$SMOKE_DIR"
           else
-            echo "::error::sidecar-linux-x64.tar.gz missing from release files"
+            echo "::error::linux sidecar runtime tarball missing from release files"
             exit 1
           fi
+          # 对安装包/归档生成 SHA256SUMS（不含 latest*.yml、manifest 与 blockmap）
+          ( cd release-files \
+            && sha256sum $(ls | grep -vE '^(latest|sidecar-manifest\.json$|.*\.blockmap$)') > SHA256SUMS.txt ) || true
+          echo ""
+          echo "=== final release-files/ ==="
+          ls -lh release-files/
 
       - name: Resolve tag
         id: rtag

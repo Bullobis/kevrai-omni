@@ -1,0 +1,40 @@
+# On-demand sidecar runtime
+
+Kevrai Omni's default installer contains only Electron, the renderer and the
+catalog. The Python sidecar (FastAPI backend + PyInstaller runtime, including
+ffmpeg) is published as a release asset and installed on first launch.
+
+## Versioning and reuse
+
+- `package.json` → `kevraiSidecarRuntime` is the required runtime version.
+- Installed runtimes live in
+  `<userData>/runtimes/sidecar/<runtimeVersion>/<platform>-<arch>/`.
+- App updates do not touch `userData`. If an updated app requires the same
+  `kevraiSidecarRuntime`, the existing runtime is reused and **not downloaded
+  again**.
+- Bump `kevraiSidecarRuntime` only when the frozen sidecar or its dependencies
+  change; the app fetches the new runtime once.
+
+## Release assets
+
+Each release publishes:
+
+- `sidecar-manifest.json` — runtime version → platform/arch → file, size, sha256
+- `sidecar-<runtimeVersion>-<platform>-<arch>.tar.gz` — frozen onedir tree
+
+Supported keys: `win32-x64`, `linux-x64`, `darwin-x64`, `darwin-arm64`.
+
+Download order: GitHub release → `gh-proxy.com` → `ghproxy.net`. A custom
+mirror can be forced with `KEVRAI_RUNTIME_FEED` (a base URL that serves
+`sidecar-manifest.json` and the asset files). `KEVRAI_RUNTIME_REPO` overrides
+the GitHub repository.
+
+## Local and offline testing
+
+- Normal build: no frozen sidecar in the installer; first launch downloads it.
+- `bash scripts/build_sidecar.sh` builds `python/dist/sidecar` and
+  `scripts/build_linux.sh` packages it as
+  `build/output/sidecar-<runtime>-linux-x64.tar.gz`.
+- A full/offline installer can add the sidecar back as an `extraResources`
+  entry (`from: python/dist/sidecar`, `to: sidecar`); the app prefers a bundled
+  sidecar over the downloaded runtime.

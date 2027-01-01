@@ -16,12 +16,11 @@ extraResources:
   - from: "catalog"
     to: "catalog"
     filter: ["**/*"]
-  # Frozen PyInstaller sidecar (platform onedir). Built in CI before packaging;
-  # a bundled .gitkeep keeps this path present on fresh checkouts. The main
-  # process prefers this over the source sidecar when it exists.
-  - from: "python/dist/sidecar"
-    to: "sidecar"
-    filter: ["**/*"]
+  # The frozen PyInstaller sidecar is NOT bundled in the default installer.
+  # It is published as a per-platform release asset and downloaded on first
+  # launch into userData/runtimes/sidecar/<runtimeVersion>/<platform>-<arch>/.
+  # Keeping it out of the package is what makes the installer ~100 MB instead
+  # of 200-300 MB. An offline/full build can re-add it explicitly.
   - from: "python"
     to: "python"
     # Include only the runtime sidecar sources; exclude the test suite,
@@ -110,6 +109,13 @@ mac:
   target:
     - target: dmg
       arch: [x64, arm64]
+    # electron-updater's MacUpdater requires a zip feed (it serves update.zip
+    # to Squirrel.Mac); a dmg-only release fails with ERR_UPDATER_ZIP_FILE_NOT_FOUND.
+    - target: zip
+      arch: [x64, arm64]
+  # Keep mac zips distinct from the Windows portable zip (same version/arch
+  # would otherwise collide on Kevrai-Omni-<version>-<arch>.zip).
+  artifactName: Kevrai-Omni-${version}-mac-${arch}.${ext}
   category: public.app-category.developer-tools
   icon: assets/icons/icon-1024.png
 
