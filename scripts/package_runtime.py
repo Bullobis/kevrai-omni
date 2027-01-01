@@ -33,14 +33,49 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def download(url: str, dest: Path, timeout: int = 120) -> None:
-    req = urllib.request.Request(url, headers={"User-Agent": "kevrai-omni-release-builder"})
-    with urllib.request.urlopen(req, timeout=timeout) as res, dest.open("wb") as out:
-        while True:
-            chunk = res.read(1024 * 1024)
-            if not chunk:
-                break
-            out.write(chunk)
+def download(url: str, dest: Path, expected_size: int = 0, timeout: int = 45, attempts: int = 6) -> None:
+    """Download ``url`` to ``dest``, resuming partial files and retrying drops.
+
+    GitHub-hosted macOS runners occasionally time out during the TLS handshake
+    or receive an early EOF from the domestic CDN.  The client already resumes
+    downloads with HTTP Range, so the release builder must do the same instead
+    of trusting a single ``urlopen().read()`` stream.
+    """
+    import time
+    last_err = None
+    for attempt in range(1, attempts + 1):
+        existing = dest.stat().st_size if dest.exists() else 0
+        if expected_size and existing == expected_size:
+            return
+        headers = {"User-Agent": "kevrai-omni-release-builder"}
+        mode = "wb"
+        if existing > 0:
+            headers["Range"] = f"bytes={existing}-"
+            mode = "ab"
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as res:
+                status = getattr(res, "status", 200)
+                if existing > 0 and status != 206:
+                    # Server ignored Range and sent the whole file again.
+                    existing = 0
+                    mode = "wb"
+                with dest.open(mode) as out:
+                    while True:
+                        chunk = res.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+            got = dest.stat().st_size if dest.exists() else 0
+            if not expected_size or got == expected_size:
+                return
+            raise IOError(f"incomplete download: got {got} of {expected_size} bytes")
+        except Exception as e:  # noqa: BLE001 - retry transient TLS/EOF failures
+            last_err = e
+            print(f"canonical runtime download attempt {attempt}/{attempts} failed: {e}", file=sys.stderr)
+            if attempt < attempts:
+                time.sleep(min(2 * attempt, 8))
+    raise IOError(f"download failed after {attempts} attempts: {last_err}")
 
 
 def mirror_entry(version: str, key: str) -> dict:
@@ -94,7 +129,7 @@ def main() -> int:
             tmp = asset.with_suffix(asset.suffix + ".part")
             try:
                 print(f"downloading canonical runtime from {url}")
-                download(url, tmp)
+                download(url, tmp, expected_size=entry_size)
                 verify(tmp, entry_sha, entry_size)
                 tmp.replace(asset)
                 canonical_ok = True
