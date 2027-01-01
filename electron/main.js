@@ -638,28 +638,49 @@ function runtimeFeedConfig() {
 }
 
 async function fetchRuntimeManifest(baseCandidates) {
-  let lastErr = null;
-  for (const base of baseCandidates) {
-    const url = sidecarRuntime.normalizeBase(base) + sidecarRuntime.MANIFEST_FILE;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    try {
-      const res = await fetch(url, {
+  // Race all manifest sources instead of trying them one by one: GitHub can
+  // hang for the full 15 s timeout in mainland China before gh-proxy is even
+  // attempted. The first valid manifest wins; losing requests are aborted.
+  if (!Array.isArray(baseCandidates) || !baseCandidates.length) {
+    throw new Error("no sidecar runtime manifest source");
+  }
+  return await new Promise((resolve, reject) => {
+    const controllers = [];
+    let pending = baseCandidates.length;
+    let settled = false;
+    let lastErr = null;
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      for (const c of controllers) {
+        try { c.abort(); } catch (_) {}
+      }
+      if (err) reject(err); else resolve(value);
+    };
+    for (const base of baseCandidates) {
+      const url = sidecarRuntime.normalizeBase(base) + sidecarRuntime.MANIFEST_FILE;
+      const controller = new AbortController();
+      controllers.push(controller);
+      const timer = setTimeout(() => controller.abort(), 15000);
+      fetch(url, {
         redirect: "follow",
         signal: controller.signal,
         headers: { "User-Agent": kevraiUserAgent() },
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const manifest = await res.json();
-      return { manifest, base };
-    } catch (e) {
-      lastErr = e;
-      logWarn(`[runtime] manifest failed ${url}: ${(e && e.message) || e}`);
-    } finally {
-      clearTimeout(timer);
+      }).then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const manifest = await res.json();
+        if (!manifest || typeof manifest !== "object" || !manifest.runtimes) {
+          throw new Error("invalid sidecar manifest");
+        }
+        finish(null, { manifest, base });
+      }).catch((e) => {
+        lastErr = e;
+        pending -= 1;
+        if (!settled) logWarn(`[runtime] manifest failed ${url}: ${(e && e.message) || e}`);
+        if (!settled && pending === 0) finish(lastErr || new Error("sidecar runtime manifest unavailable"));
+      }).finally(() => clearTimeout(timer));
     }
-  }
-  throw lastErr || new Error("sidecar runtime manifest unavailable");
+  });
 }
 
 function findTarCommand() {
@@ -690,6 +711,22 @@ async function ensureSidecarRuntime({ force = false } = {}) {
   fs.mkdirSync(downloadsDir, { recursive: true });
   const archive = path.join(downloadsDir, path.basename(asset.file));
   const staging = path.join(tmpDir, "extract");
+  // Download + extract needs roughly 2.5x the archive size. Fail early with a
+  // clear message instead of filling the disk halfway through extraction.
+  if (asset.size) {
+    try {
+      const statfs = fs.statfsSync(runtimeRootBase);
+      const free = Number(statfs.bavail) * Number(statfs.bsize);
+      const need = Math.ceil(asset.size * 2.5) + 128 * 1024 * 1024;
+      if (Number.isFinite(free) && free > 0 && free < need) {
+        const mb = (n) => Math.ceil(n / 1048576);
+        throw new Error(`insufficient disk space: need about ${mb(need)} MB, only ${mb(free)} MB available`);
+      }
+    } catch (e) {
+      if (/insufficient disk space/.test(String(e && e.message))) throw e;
+      logWarn("[runtime] disk space check skipped:", e && e.message);
+    }
+  }
   try {
     bootstrapProgress("runtime-download", 0, "");
     logInfo(`[runtime] downloading ${asset.file} (${asset.key}, ${asset.size || "?"} bytes)`);

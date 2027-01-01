@@ -12,7 +12,7 @@ const L = EN ? {
   installRuntime: "Download runtime",
   reinstallRuntime: "Re-download runtime",
   runtimeFound: "Runtime: <b class=\"ok\">installed</b> ({version})",
-  runtimeNotFound: "Runtime: <b class=\"err\">not installed</b>",
+  runtimeNotFound: "Runtime: <b class=\"err\">not installed</b> (requires {version})",
   runtimeStarting: "Downloading the runtime…",
   installPython: "Install Python (Windows only)",
   installDeps: "Install runtime dependencies",
@@ -53,7 +53,7 @@ const L = EN ? {
   installRuntime: "下载运行环境",
   reinstallRuntime: "重新下载运行环境",
   runtimeFound: "运行环境：<b class=\"ok\">已安装</b>（{version}）",
-  runtimeNotFound: "运行环境：<b class=\"err\">未安装</b>",
+  runtimeNotFound: "运行环境：<b class=\"err\">未安装</b>（需要 {version}）",
   runtimeStarting: "正在下载运行环境…",
   installPython: "一键安装 Python 环境（仅 Windows）",
   installDeps: "一键安装运行依赖",
@@ -153,7 +153,7 @@ async function refreshStatus() {
   const lines = [];
   const runtime = st.runtime || {};
   if (runtime.installed) lines.push(fill("runtimeFound", { version: runtime.required_version || "" }));
-  else lines.push(fill("runtimeNotFound"));
+  else lines.push(fill("runtimeNotFound", { version: runtime.required_version || "" }));
   $("#bs-status").innerHTML = lines.join("<br/>");
 
   const runtimeBtn = $("#btn-runtime");
