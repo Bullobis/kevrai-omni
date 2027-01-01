@@ -1,0 +1,244 @@
+/* Kevrai Omni — 去 AI 感样式层（ui-calm）
+ *
+ * 背景：4.19.9 实机截图评审把「AI 感」定位到具体来源，而不是笼统的审美问题：
+ *   1. 浅色主题 stack-1/2/3 全是 #ffffff —— 没有画布/卡片之分，层级只能靠细灰线；
+ *   2. 任何按钮悬停都把描边换成品牌绿（--bord-strong），整屏到处泛绿；
+ *   3. 进度条是 #4f8cff→#7c5cff 蓝紫渐变；生成等待页是青/紫霓虹光斑；
+ *   4. 卡片悬停上浮 3px + 品牌描边 + 阴影，属于模板动效；
+ *   5. 圆角档位偏大（18px）、胶囊标签多；数字不用等宽字形，扫视时对不齐。
+ *
+ * 依据（2027-01 调研）：优设网《15 条 AI 审美黑名单》（禁蓝紫渐变/发光/毛玻璃、
+ * 全页 1 底色 + 1 主字色 + 1 点缀色、拒绝胶囊标签与厚重投影）、Impeccable 设计
+ * 语言规范（8px 网格、7 级字号梯度、阴影仅两级、圆角 ≤ 8px 工具化）、以及即梦 /
+ * 可灵 / 千问公开首页实测（画布-容器分离、弱边框、单一强调色只用于主操作）。
+ *
+ * 约束：本层只改呈现，不改结构与行为；全部规则挂在 html[data-ui="calm"] 下，
+ * 把 data-ui 改成 classic（或删掉）即可完全回退，便于 A/B 对比。
+ */
+
+/* ── 1. 令牌：几何与阴影（两套主题共用）────────────────────────────── */
+html[data-ui="calm"] {
+  /* 工具类软件圆角克制：4 / 6 / 8 / 10 / 12，最多 12px */
+  --r-1: 4px; --r-2: 6px; --r-3: 8px; --r-4: 10px; --r-5: 12px;
+  --radius: var(--r-3);
+  --radius-sm: var(--r-2);
+  --radius-lg: var(--r-4);
+  /* 胶囊标签是 AI 模板的重灾区：统一降为小圆角 */
+  --radius-pill: 6px;
+
+  /* 阴影只有两级：卡片贴地、浮层悬浮 */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+
+  /* 悬停描边保持中性（深色） */
+  --bord-2: rgba(255, 255, 255, 0.18);
+  --focus: 0 0 0 2px rgba(76, 169, 122, 0.7);
+
+  /* 数字一律等宽字形，扫视时列对齐 */
+  --num-font: var(--mono);
+}
+
+/* ── 2. 浅色主题：画布 / 面板 / 卡片三层分离（原来全是纯白）────────── */
+html[data-ui="calm"][data-theme="light"] {
+  /* 浅色画布必须和面板/卡片拉开层级：
+     canvas #e8ebee（明显中性灰）→ panel #fafafa → card #ffffff。
+     上一版用 #f3f4f6 和 #fafafa 的差值只有 7 点，截图里看不出来。 */
+  --stack-0: #e8ebee;
+  --stack-1: #fafafa;
+  --stack-2: #ffffff;
+  --stack-3: #ffffff;
+  --bg-2: #eef0f4;
+  --fg: #16181d;
+  --mut: #5b626e;
+  --card: rgba(17, 19, 24, 0.02);
+  --card-hover: rgba(17, 19, 24, 0.06);
+  --bord: rgba(17, 19, 24, 0.10);
+  --bord-2: rgba(17, 19, 24, 0.22);
+  --line: rgba(17, 19, 24, 0.08);
+  --sel: rgba(17, 19, 24, 0.08);
+  /* 卡片默认投影增加 1px 中性边线，让白卡片在灰画布上“看得见自己”；
+     悬停时只加深投影，不浮动（避免模板化的 lift 动效）。 */
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.08), 0 0 0 1px rgba(16, 24, 40, 0.04);
+  --shadow: 0 6px 20px rgba(16, 24, 40, 0.14);
+  --focus: 0 0 0 2px rgba(44, 122, 87, 0.75);
+}
+
+/* ── 3. 排版：字重收敛、等宽数字、链接不用下划线装饰 ───────────────── */
+html[data-ui="calm"] body {
+  font-feature-settings: "kern" 1, "liga" 1;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+html[data-ui="calm"] .card-meta,
+html[data-ui="calm"] .ow-meta,
+html[data-ui="calm"] .mut,
+html[data-ui="calm"] td,
+html[data-ui="calm"] .num,
+html[data-ui="calm"] .stat {
+  font-variant-numeric: tabular-nums;
+}
+html[data-ui="calm"] .card-meta .pill,
+html[data-ui="calm"] .chip,
+html[data-ui="calm"] .badge {
+  border-radius: var(--r-1);
+  font-weight: 500;
+}
+
+/* ── 4. 按钮：完整四态，悬停不再变品牌色 ───────────────────────────── */
+html[data-ui="calm"] button {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--r-2);
+  font-weight: 500;
+  background: var(--stack-2);
+  border: 1px solid var(--bord);
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+}
+html[data-ui="calm"] button:hover {
+  background: var(--card-hover);
+  border-color: var(--bord-2);
+}
+html[data-ui="calm"] button:active { transform: none; background: var(--sel); }
+html[data-ui="calm"] button:focus-visible { outline: none; box-shadow: var(--focus); }
+html[data-ui="calm"] button:disabled { opacity: .45; cursor: not-allowed; }
+html[data-ui="calm"] button.primary {
+  background: var(--acc);
+  border-color: transparent;
+  color: #ffffff;
+}
+html[data-ui="calm"] button.primary:hover { filter: none; background: color-mix(in srgb, var(--acc) 88%, #000); }
+html[data-ui="calm"] button.primary:active { background: color-mix(in srgb, var(--acc) 78%, #000); }
+html[data-ui="calm"] button.ghost { background: transparent; border-color: transparent; }
+html[data-ui="calm"] button.ghost:hover { background: var(--sel); border-color: transparent; }
+html[data-ui="calm"] button.small { height: 28px; padding: 0 10px; }
+html[data-ui="calm"] button.icon { height: 32px; padding: 0 8px; }
+
+/* ── 5. 输入控件：1px 中性描边，聚焦才出现强调色 ───────────────────── */
+html[data-ui="calm"] input,
+html[data-ui="calm"] select,
+html[data-ui="calm"] textarea {
+  border-radius: var(--r-2);
+  border: 1px solid var(--bord);
+  background: var(--stack-2);
+}
+html[data-ui="calm"] input:hover,
+html[data-ui="calm"] select:hover,
+html[data-ui="calm"] textarea:hover { border-color: var(--bord-2); }
+html[data-ui="calm"] input:focus,
+html[data-ui="calm"] select:focus,
+html[data-ui="calm"] textarea:focus {
+  outline: none;
+  border-color: var(--acc);
+  box-shadow: var(--focus);
+}
+
+/* ── 6. 卡片：贴地、不上浮、悬停只加深描边 ─────────────────────────── */
+html[data-ui="calm"] .vgrid-item {
+  background: var(--stack-2);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-sm);
+  transition: border-color .12s ease, box-shadow .12s ease;
+}
+html[data-ui="calm"] .vgrid-item:hover {
+  transform: none;
+  border-color: var(--bord-2);
+  background: var(--stack-2);
+  box-shadow: var(--shadow);
+}
+html[data-ui="calm"] .vgrid-item:focus-visible { transform: none; }
+
+/* ── 7. 侧栏：选中态用表面色 + 字重，不用品牌色描边 ────────────────── */
+html[data-ui="calm"] .sidebar { background: var(--stack-1); }
+html[data-ui="calm"] .sidebar .pane-tab:hover { background: var(--sel); color: var(--fg); }
+html[data-ui="calm"] .sidebar .pane-tab.active {
+  background: var(--stack-2);
+  color: var(--fg);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ── 8. 标题栏：与侧栏同层，不抢视觉 ───────────────────────────────── */
+html[data-ui="calm"] .titlebar {
+  background: var(--stack-1);
+  border-bottom: 1px solid var(--line);
+}
+html[data-ui="calm"] .title { font-weight: 600; letter-spacing: 0; }
+
+/* ── 9. 进度条：纯色强调色（去掉 #4f8cff→#7c5cff 蓝紫渐变）────────── */
+html[data-ui="calm"] .progress-bar {
+  background: var(--acc);
+  transition: width .3s ease;
+}
+html[data-ui="calm"] .gw-progress-bar { background: var(--acc); }
+
+/* ── 10. 骨架屏：去掉扫光渐变，改成低频呼吸 ───────────────────────── */
+html[data-ui="calm"] .skeleton-card::after { content: none; }
+html[data-ui="calm"] .skeleton-card { animation: kevrai-calm-pulse 1.8s ease-in-out infinite; }
+@keyframes kevrai-calm-pulse { 50% { opacity: .72; } }
+
+/* ── 11. 生成等待页：去掉霓虹光斑与粒子，只留信息 ─────────────────── */
+html[data-ui="calm"] .generation-wait-overlay {
+  background: var(--stack-0);
+  color: var(--fg);
+}
+html[data-ui="calm"] .gw-fluid,
+html[data-ui="calm"] .gw-blob,
+html[data-ui="calm"] .gw-particles { display: none; }
+html[data-ui="calm"] .gw-logo-ring { animation: none; border-color: var(--bord); }
+html[data-ui="calm"] .gw-logo { animation: none; }
+html[data-ui="calm"] .gw-cancel {
+  background: transparent;
+  border: 1px solid var(--bord);
+  color: var(--fg);
+}
+html[data-ui="calm"] .gw-cancel:hover { background: var(--sel); }
+
+/* ── 12. 图标：统一 1.6 描边（原来各图标 2 / 1.5 / 1.75 混用）────── */
+html[data-ui="calm"] svg.ic {
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── 13. 空状态：去掉几何占位块，用图标 + 一句话 ───────────────────── */
+html[data-ui="calm"] .empty-state-iconwrap {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-3);
+  background: transparent;
+  border-color: var(--line);
+}
+html[data-ui="calm"] .empty-state { padding: 32px 20px; }
+
+/* ── 14. 浮层：投影承担层级，表面保持最亮 ─────────────────────────── */
+html[data-ui="calm"] .overlay-card,
+html[data-ui="calm"] .toast,
+html[data-ui="calm"] .dropdown,
+html[data-ui="calm"] .cmd-palette {
+  background: var(--stack-3);
+  border: 1px solid var(--bord);
+  box-shadow: var(--shadow);
+}
+
+/* ── 15. 动效纪律：同一时刻只有一个焦点在动；尊重系统减弱动效 ─────── */
+html[data-ui="calm"] * { transition-duration: .12s; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui="calm"] *,
+  html[data-ui="calm"] *::before,
+  html[data-ui="calm"] *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+  }
+}
+
+/* ── 16. VRAM / hub 元信息标签去饱和 ──────────────────────────────
+ * 4.19.9 实机评审指出：.pill.vram 用高饱和青色（--acc2）在小字号下像霓虹装饰。
+ * calm 模式下一律用中性描边 + 中性字色，只保留信息功能，不参与配色竞争。 */
+html[data-ui="calm"] .card-meta .pill.vram,
+html[data-ui="calm"] .card-meta .pill.hub-hf,
+html[data-ui="calm"] .card-meta .pill.hub-modelscope {
+  color: var(--mut);
+  background: transparent;
+  border: 1px solid var(--bord-2);
+  font-weight: 500;
+}
