@@ -9,6 +9,30 @@
         "sha256": "02dac0d884b8973357c1ba51855698b9f8fa8779103c1dc826cd7e3da8a5452b",
         "size": 164963422,
         "canonical": true
+      },
+      "win32-x64": {
+        "urls": [
+          "https://aka.doubaocdn.com/s/z0w9CfDkY0"
+        ],
+        "sha256": "0e0752159e22459c79a96990f26ca4414cec27f91a8fa17c627b4c188d3de5f2",
+        "size": 117864377,
+        "canonical": true
+      },
+      "darwin-arm64": {
+        "urls": [
+          "https://aka.doubaocdn.com/s/UsoCcYhXAw"
+        ],
+        "sha256": "b2242b6d058da6ba268862f2ec731c8af996c49d71c315be919b7a060ea140a4",
+        "size": 88826205,
+        "canonical": true
+      },
+      "darwin-x64": {
+        "urls": [
+          "https://aka.doubaocdn.com/s/ZnlWlP5jGZ"
+        ],
+        "sha256": "67195d6c631a465c7cc5c009455eca11861bf25a9ff55ee6a6d8bc313d4abd77",
+        "size": 94767899,
+        "canonical": true
       }
     }
   }
